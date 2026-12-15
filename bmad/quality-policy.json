@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "environment_reference": "bmad/PROJECT-POLICY.md",
+  "max_lines": 800,
+  "languages": [
+    "css",
+    "javascript",
+    "json",
+    "shell",
+    "sql",
+    "typescript",
+    "yaml"
+  ],
+  "commands": {
+    "environment": [
+      "rtk",
+      "bun",
+      "--version"
+    ],
+    "dependencies": [
+      "rtk",
+      "bun",
+      "audit",
+      "--audit-level=high"
+    ],
+    "typecheck": [
+      "rtk",
+      "bun",
+      "x",
+      "tsc",
+      "--noEmit"
+    ],
+    "lint": [
+      "rtk",
+      "bun",
+      "x",
+      "oxlint",
+      "--type-aware",
+      "--type-check",
+      "--deny-warnings",
+      "--max-warnings",
+      "0",
+      "."
+    ],
+    "tests": [
+      "rtk",
+      "bun",
+      "x",
+      "vitest",
+      "run"
+    ]
+  },
+  "rules": {},
+  "typescript_configs": [
+    "tsconfig.json"
+  ],
+  "typescript_linter": "oxlint"
+}
