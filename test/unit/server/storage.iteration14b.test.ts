@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -40,7 +40,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -99,23 +99,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 14b branding config coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -135,7 +133,8 @@ describe('server/storage.js - iteration 14b branding config coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(configRow);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(configRow);
     }
     expect(runDbQueryMock).toHaveBeenCalledWith(expect.any(Function), 'quick');
   });
@@ -215,7 +214,8 @@ describe('server/storage.js - iteration 14b branding config coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
   });
 
@@ -259,7 +259,8 @@ describe('server/storage.js - iteration 14b branding config coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
   });
 

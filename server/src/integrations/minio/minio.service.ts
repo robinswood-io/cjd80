@@ -1,5 +1,4 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Client } from 'minio';
 import { promises as fs } from 'fs';
 import { join } from 'path';
@@ -20,20 +19,20 @@ export class MinIOService implements OnModuleInit {
   private bucketAssets: string;
   private initialized: boolean = false;
 
-  constructor(private configService: ConfigService) {
-    this.endpoint = process.env.MINIO_ENDPOINT || 'localhost';
-    this.port = parseInt(process.env.MINIO_PORT || '9000', 10);
-    this.externalPort = parseInt(process.env.MINIO_EXTERNAL_PORT || '9002', 10);
-    this.useSSL = process.env.MINIO_USE_SSL === 'true';
-    this.accessKey = process.env.MINIO_ACCESS_KEY || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
-    this.secretKey = process.env.MINIO_SECRET_KEY || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
-    this.bucketLoanItems = process.env.MINIO_BUCKET_LOAN_ITEMS || 'loan-items';
-    this.bucketAssets = process.env.MINIO_BUCKET_ASSETS || 'assets';
+  constructor() {
+    this.endpoint = process.env['MINIO_ENDPOINT'] || 'localhost';
+    this.port = parseInt(process.env['MINIO_PORT'] || '9000', 10);
+    this.externalPort = parseInt(process.env['MINIO_EXTERNAL_PORT'] || '9002', 10);
+    this.useSSL = process.env['MINIO_USE_SSL'] === 'true';
+    this.accessKey = process.env['MINIO_ACCESS_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
+    this.secretKey = process.env['MINIO_SECRET_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
+    this.bucketLoanItems = process.env['MINIO_BUCKET_LOAN_ITEMS'] || 'loan-items';
+    this.bucketAssets = process.env['MINIO_BUCKET_ASSETS'] || 'assets';
   }
 
   async onModuleInit() {
     // Initialisation optionnelle non bloquante
-    void this.initialize().catch((error) => {
+    void this.initialize().catch((error: unknown) => {
       logger.warn('MinIO initialization failed at module init, will retry on first use', { error });
     });
   }

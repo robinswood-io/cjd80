@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -48,6 +56,18 @@ interface CreateRequestPayload {
 
 interface UpdateRequestPayload extends CreateRequestPayload {
   id: string;
+}
+
+function isRequestType(value: string): value is RequestType {
+  return value === 'bug' || value === 'feature';
+}
+
+function isRequestPriority(value: string): value is RequestPriority {
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'critical';
+}
+
+function isRequestStatus(value: string): value is RequestStatus {
+  return value === 'pending' || value === 'in_progress' || value === 'done' || value === 'cancelled';
 }
 
 export default function AdminDevelopmentRequestsPage() {
@@ -104,7 +124,9 @@ export default function AdminDevelopmentRequestsPage() {
   }, [statusFilter, toast, typeFilter]);
 
   useEffect(() => {
-    void loadRequests();
+    queueMicrotask(() => {
+      void loadRequests();
+    });
   }, [loadRequests]);
 
   const handleStatusChange = async (id: string, nextStatus: RequestStatus) => {
@@ -318,7 +340,10 @@ export default function AdminDevelopmentRequestsPage() {
                 <select
                   id="type-filter"
                   value={typeFilter}
-                  onChange={(event) => setTypeFilter(event.target.value as RequestType | 'all')}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    if (val === 'all' || isRequestType(val)) setTypeFilter(val);
+                  }}
                   className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="all">Tous</option>
@@ -331,7 +356,10 @@ export default function AdminDevelopmentRequestsPage() {
                 <select
                   id="status-filter"
                   value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value as RequestStatus | 'all')}
+                  onChange={(event) => {
+                    const val = event.target.value;
+                    if (val === 'all' || isRequestStatus(val)) setStatusFilter(val);
+                  }}
                   className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                   <option value="all">Tous</option>
@@ -357,22 +385,22 @@ export default function AdminDevelopmentRequestsPage() {
             <p className="text-sm text-muted-foreground">Aucune demande disponible.</p>
           ) : (
             <div className="overflow-auto border rounded-md">
-              <table className="min-w-full text-sm">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Type</th>
-                    <th className="px-3 py-2 text-left font-medium">Titre</th>
-                    <th className="px-3 py-2 text-left font-medium">Priorité</th>
-                    <th className="px-3 py-2 text-left font-medium">Statut</th>
-                    <th className="px-3 py-2 text-left font-medium">GitHub</th>
-                    <th className="px-3 py-2 text-left font-medium">Créée le</th>
-                    <th className="px-3 py-2 text-left font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader className="bg-muted/50">
+                  <TableRow>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Titre</TableHead>
+                    <TableHead>Priorité</TableHead>
+                    <TableHead>Statut</TableHead>
+                    <TableHead>GitHub</TableHead>
+                    <TableHead>Créée le</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {requests.map((request) => (
-                    <tr key={request.id} className="border-t">
-                      <td className="px-3 py-2">
+                    <TableRow key={request.id}>
+                      <TableCell>
                         <div className="flex items-center gap-2">
                           {request.type === 'bug' ? (
                             <Bug className="h-4 w-4 text-destructive" />
@@ -381,20 +409,23 @@ export default function AdminDevelopmentRequestsPage() {
                           )}
                           {request.type}
                         </div>
-                      </td>
-                      <td className="px-3 py-2">{request.title}</td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell>{request.title}</TableCell>
+                      <TableCell>
                         <Badge variant={request.priority === 'critical' ? 'destructive' : 'secondary'}>
                           {request.priority}
                         </Badge>
-                      </td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell>
                         <select
                           aria-label="Statut demande"
                           value={request.status}
-                          onChange={(event) =>
-                            handleStatusChange(request.id, event.target.value as RequestStatus)
-                          }
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            if (isRequestStatus(val)) {
+                              void handleStatusChange(request.id, val);
+                            }
+                          }}
                           className="h-9 rounded-md border border-input bg-background px-2 py-1 text-xs"
                           disabled={actionLoadingId === request.id}
                         >
@@ -404,8 +435,8 @@ export default function AdminDevelopmentRequestsPage() {
                             </option>
                           ))}
                         </select>
-                      </td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell>
                         {request.githubIssueUrl ? (
                           <a
                             href={request.githubIssueUrl}
@@ -423,11 +454,11 @@ export default function AdminDevelopmentRequestsPage() {
                             {request.githubStatus}
                           </Badge>
                         ) : null}
-                      </td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell>
                         {request.createdAt ? new Date(request.createdAt).toLocaleDateString() : '—'}
-                      </td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell>
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
                             variant="outline"
@@ -459,11 +490,11 @@ export default function AdminDevelopmentRequestsPage() {
                             Supprimer
                           </Button>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </CardContent>
@@ -485,9 +516,10 @@ export default function AdminDevelopmentRequestsPage() {
                 id="request-type"
                 name="type"
                 value={formData.type}
-                onChange={(event) =>
-                  setFormData((prev) => ({ ...prev, type: event.target.value as RequestType }))
-                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (isRequestType(val)) setFormData((prev) => ({ ...prev, type: val }));
+                }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="bug">Bug</option>
@@ -526,9 +558,10 @@ export default function AdminDevelopmentRequestsPage() {
                 id="request-priority"
                 name="priority"
                 value={formData.priority}
-                onChange={(event) =>
-                  setFormData((prev) => ({ ...prev, priority: event.target.value as RequestPriority }))
-                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (isRequestPriority(val)) setFormData((prev) => ({ ...prev, priority: val }));
+                }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="low">Low</option>
@@ -567,9 +600,10 @@ export default function AdminDevelopmentRequestsPage() {
                 id="edit-request-type"
                 name="type"
                 value={editFormData.type}
-                onChange={(event) =>
-                  setEditFormData((prev) => ({ ...prev, type: event.target.value as RequestType }))
-                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (isRequestType(val)) setEditFormData((prev) => ({ ...prev, type: val }));
+                }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="bug">Bug</option>
@@ -608,9 +642,10 @@ export default function AdminDevelopmentRequestsPage() {
                 id="edit-request-priority"
                 name="priority"
                 value={editFormData.priority}
-                onChange={(event) =>
-                  setEditFormData((prev) => ({ ...prev, priority: event.target.value as RequestPriority }))
-                }
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (isRequestPriority(val)) setEditFormData((prev) => ({ ...prev, priority: val }));
+                }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               >
                 <option value="low">Low</option>

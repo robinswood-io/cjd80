@@ -1,10 +1,11 @@
 import { ExecutionContext } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
-import { describe, expect, it } from 'vitest';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import { describe, expect, it } from 'bun:test';
+import { asRecord, hasObjectKeys } from '../../../../test/utils/bun-test-compat';
 import { User } from './user.decorator';
 
 type RequestLike = { user?: unknown };
-type HttpHostLike = { getRequest: () => RequestLike };
 type UserDecoratorFactory = (
   data: string | undefined,
   ctx: ExecutionContext,
@@ -12,25 +13,23 @@ type UserDecoratorFactory = (
 type RouteParamMetadata = {
   factory?: UserDecoratorFactory;
 };
-type RouteArgsMetadata = Record<string, RouteParamMetadata>;
 
 const getUserDecoratorFactory = (): UserDecoratorFactory => {
   class TestController {
-    test(@User('email') _user: unknown): void {
-      void _user;
-    }
+    test(@User('email') _user: unknown): void {}
   }
 
-  const metadata = Reflect.getMetadata(
+  const rawMetadata: unknown = Reflect.getMetadata(
     ROUTE_ARGS_METADATA,
     TestController,
     'test',
-  ) as RouteArgsMetadata | undefined;
+  );
 
-  if (!metadata) {
+  if (!rawMetadata || typeof rawMetadata !== 'object') {
     throw new Error('Missing route args metadata for @User decorator');
   }
 
+  const metadata = asRecord(rawMetadata);
   const metadataKeys = Object.keys(metadata);
   const firstMetadataKey = metadataKeys[0];
 
@@ -38,31 +37,26 @@ const getUserDecoratorFactory = (): UserDecoratorFactory => {
     throw new Error('No metadata key found for @User decorator');
   }
 
-  const factory = metadata[firstMetadataKey]?.factory;
-
-  if (!factory) {
+  const entry = metadata[firstMetadataKey];
+  if (!hasObjectKeys<RouteParamMetadata>(entry, ['factory']) || typeof entry.factory !== 'function') {
     throw new Error('No factory found for @User decorator');
   }
 
-  return factory;
+  return entry.factory;
 };
 
 const createExecutionContext = (request: RequestLike): ExecutionContext => {
-  const context: Pick<ExecutionContext, 'switchToHttp'> = {
-    switchToHttp: (): HttpHostLike => ({
-      getRequest: (): RequestLike => request,
-    }),
-  };
-
-  return context as ExecutionContext;
+  const context = new ExecutionContextHost([request]);
+  context.setType('http');
+  return context;
 };
 
 const createMalformedExecutionContext = (): ExecutionContext => {
-  const context: Pick<ExecutionContext, 'switchToHttp'> = {
-    switchToHttp: (): { getRequest?: () => RequestLike } => ({}),
-  };
-
-  return context as ExecutionContext;
+  const context = new ExecutionContextHost([]);
+  Object.defineProperty(context, 'switchToHttp', {
+    value: () => undefined,
+  });
+  return context;
 };
 
 describe('User decorator', () => {

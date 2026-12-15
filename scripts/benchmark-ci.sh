@@ -20,7 +20,7 @@ time_command() {
     
     echo -e "${BLUE}📊 Test: $name${NC}"
     START=$(date +%s.%N)
-    eval $cmd > /dev/null 2>&1
+    eval "$cmd" > /dev/null 2>&1
     END=$(date +%s.%N)
     DURATION=$(echo "$END - $START" | bc)
     echo -e "${GREEN}✅ Temps: ${DURATION}s${NC}"
@@ -83,16 +83,16 @@ echo ""
 if [ "$BUN_INSTALL_TIME" != "0" ] && [ "$NPM_INSTALL_TIME" != "0" ]; then
     # Installation
     echo "Installation des dépendances:"
-    printf "  npm ci:       %.2fs\n" $NPM_INSTALL_TIME
-    printf "  bun install:  %.2fs\n" $BUN_INSTALL_TIME
+    printf "  npm ci:       %.2fs\n" "$NPM_INSTALL_TIME"
+    printf "  bun install:  %.2fs\n" "$BUN_INSTALL_TIME"
     INSTALL_SPEEDUP=$(echo "scale=2; $NPM_INSTALL_TIME / $BUN_INSTALL_TIME" | bc)
     echo -e "  ${GREEN}Gain Bun: ${INSTALL_SPEEDUP}x plus rapide${NC}"
     echo ""
 
     # Build
     echo "Build de l'application:"
-    printf "  npm build:    %.2fs\n" $NPM_BUILD_TIME
-    printf "  bun build:    %.2fs\n" $BUN_BUILD_TIME
+    printf "  npm build:    %.2fs\n" "$NPM_BUILD_TIME"
+    printf "  bun build:    %.2fs\n" "$BUN_BUILD_TIME"
     BUILD_SPEEDUP=$(echo "scale=2; $NPM_BUILD_TIME / $BUN_BUILD_TIME" | bc)
     echo -e "  ${GREEN}Gain Bun: ${BUILD_SPEEDUP}x plus rapide${NC}"
     echo ""
@@ -104,10 +104,10 @@ if [ "$BUN_INSTALL_TIME" != "0" ] && [ "$NPM_INSTALL_TIME" != "0" ]; then
     TIME_SAVED=$(echo "$NPM_TOTAL - $BUN_TOTAL" | bc)
     
     echo "Temps total (install + build):"
-    printf "  npm:          %.2fs\n" $NPM_TOTAL
-    printf "  bun:          %.2fs\n" $BUN_TOTAL
+    printf "  npm:          %.2fs\n" "$NPM_TOTAL"
+    printf "  bun:          %.2fs\n" "$BUN_TOTAL"
     echo -e "  ${GREEN}Gain Bun: ${TOTAL_SPEEDUP}x plus rapide${NC}"
-    printf "  ${GREEN}Temps économisé: %.2fs${NC}\n" $TIME_SAVED
+    printf "  ${GREEN}Temps économisé: %.2fs${NC}\n" "$TIME_SAVED"
     echo ""
 
     # Projection CI/CD
@@ -129,9 +129,9 @@ if [ "$BUN_INSTALL_TIME" != "0" ] && [ "$NPM_INSTALL_TIME" != "0" ]; then
     BUN_CI_CACHED=$(echo "$BUN_TOTAL + $CI_OVERHEAD + $DOCKER_BUILD_CACHED + $DEPLOY_TIME" | bc)
     
     echo "Build CI/CD complet (estimé):"
-    printf "  npm (actuel):           %.0fs (~%.0f min)\n" $NPM_CI_TOTAL $(echo "$NPM_CI_TOTAL / 60" | bc)
-    printf "  bun (premier build):    %.0fs (~%.0f min)\n" $BUN_CI_TOTAL $(echo "$BUN_CI_TOTAL / 60" | bc)
-    printf "  bun (avec cache):       %.0fs (~%.0f min)\n" $BUN_CI_CACHED $(echo "$BUN_CI_CACHED / 60" | bc)
+    printf "  npm (actuel):           %.0fs (~%.0f min)\n" "$NPM_CI_TOTAL" "$(echo "$NPM_CI_TOTAL / 60" | bc)"
+    printf "  bun (premier build):    %.0fs (~%.0f min)\n" "$BUN_CI_TOTAL" "$(echo "$BUN_CI_TOTAL / 60" | bc)"
+    printf "  bun (avec cache):       %.0fs (~%.0f min)\n" "$BUN_CI_CACHED" "$(echo "$BUN_CI_CACHED / 60" | bc)"
     echo ""
     
     FIRST_BUILD_SAVING=$(echo "$NPM_CI_TOTAL - $BUN_CI_TOTAL" | bc)
@@ -139,8 +139,8 @@ if [ "$BUN_INSTALL_TIME" != "0" ] && [ "$NPM_INSTALL_TIME" != "0" ]; then
     PERCENT_SAVING=$(echo "scale=0; ($CACHED_BUILD_SAVING / $NPM_CI_TOTAL) * 100" | bc)
     
     echo "Économies de temps:"
-    printf "  Premier build: %.0fs économisés\n" $FIRST_BUILD_SAVING
-    printf "  Avec cache:    %.0fs économisés (${PERCENT_SAVING}%%)\n" $CACHED_BUILD_SAVING
+    printf "  Premier build: %.0fs économisés\n" "$FIRST_BUILD_SAVING"
+    printf "  Avec cache:    %.0fs économisés (${PERCENT_SAVING}%%)\n" "$CACHED_BUILD_SAVING"
     echo ""
     
     # Projection mensuelle
@@ -152,7 +152,7 @@ if [ "$BUN_INSTALL_TIME" != "0" ] && [ "$NPM_INSTALL_TIME" != "0" ]; then
     MONTHLY_SAVING_HR=$(echo "scale=1; $MONTHLY_SAVING / 3600" | bc)
     
     echo "📅 Projection mensuelle ($MONTHLY_BUILDS builds):"
-    printf "  Temps économisé: %.0f minutes (~%.1f heures)\n" $MONTHLY_SAVING_MIN $MONTHLY_SAVING_HR
+    printf "  Temps économisé: %.0f minutes (~%.1f heures)\n" "$MONTHLY_SAVING_MIN" "$MONTHLY_SAVING_HR"
     echo ""
 fi
 

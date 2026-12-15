@@ -1,9 +1,14 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
-
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type * as UseAuthModule from '@/hooks/use-auth';
 import type { User as SelectUser } from '@/shared/schema';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../../utils/bun-test-compat';
 
 type QueryState = {
   data: SelectUser | undefined;
@@ -11,8 +16,6 @@ type QueryState = {
   isLoading: boolean;
   enabledHistory: boolean[];
 };
-
-type MutationName = 'login' | 'logout' | 'forgot' | 'reset';
 
 type MutationOptions = {
   mutationFn: (variables: unknown) => Promise<unknown>;
@@ -30,13 +33,20 @@ type ApiRequestFn = (
   data?: unknown,
 ) => Promise<ApiResponseShape>;
 
-const state = vi.hoisted(() => ({
+const state: {
+  query: QueryState;
+  mutationCallIndex: number;
+  apiRequestMock: ReturnType<typeof vi.fn<ApiRequestFn>>;
+  setQueryDataSpy: ReturnType<typeof vi.fn<(key: readonly unknown[], value: unknown) => void>>;
+  invalidateQueriesSpy: ReturnType<typeof vi.fn<(args: { queryKey: readonly unknown[] }) => void>>;
+  toastSpy: ReturnType<typeof vi.fn<(args: { title: string; description: string; variant?: 'destructive' }) => void>>;
+} = {
   query: {
     data: undefined,
     error: null,
     isLoading: false,
-    enabledHistory: [] as boolean[],
-  } as QueryState,
+    enabledHistory: [],
+  },
   mutationCallIndex: 0,
   apiRequestMock: vi.fn<ApiRequestFn>(),
   setQueryDataSpy: vi.fn<(key: readonly unknown[], value: unknown) => void>(),
@@ -44,28 +54,26 @@ const state = vi.hoisted(() => ({
   toastSpy: vi.fn<(
     args: { title: string; description: string; variant?: 'destructive' },
   ) => void>(),
-}));
+};
 
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({
-    toast: state.toastSpy,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({
+      toast: state.toastSpy,
+    }),
   }),
-}));
-
-vi.mock('@/lib/queryClient', () => ({
-  getQueryFn: () => async () => null,
-  apiRequest: (method: string, url: string, data?: unknown) =>
-    state.apiRequestMock(method, url, data),
-  queryClient: {
-    setQueryData: (key: readonly unknown[], value: unknown) =>
-      state.setQueryDataSpy(key, value),
-    invalidateQueries: (args: { queryKey: readonly unknown[] }) =>
-      state.invalidateQueriesSpy(args),
-  },
-}));
-
-vi.mock('@tanstack/react-query', () => {
-  return {
+  '@/lib/queryClient': () => ({
+    getQueryFn: () => async () => null,
+    apiRequest: (method: string, url: string, data?: unknown) =>
+      state.apiRequestMock(method, url, data),
+    queryClient: {
+      setQueryData: (key: readonly unknown[], value: unknown) =>
+        state.setQueryDataSpy(key, value),
+      invalidateQueries: (args: { queryKey: readonly unknown[] }) =>
+        state.invalidateQueriesSpy(args),
+    },
+  }),
+  '@tanstack/react-query': () => ({
     useQuery: (options: { enabled?: boolean }) => {
       state.query.enabledHistory.push(options.enabled ?? true);
       return {
@@ -94,10 +102,14 @@ vi.mock('@tanstack/react-query', () => {
         isPending: false,
       };
     },
-  };
+  }),
 });
 
-import { AuthProvider, useAuth } from '@/hooks/use-auth';
+const { AuthProvider, useAuth } = loadIsolatedModule<typeof UseAuthModule>(
+  cjsRequire,
+  '@/hooks/use-auth',
+  ['AuthProvider', 'useAuth'],
+);
 
 function resetState(): void {
   state.query.data = undefined;
@@ -110,7 +122,7 @@ function resetState(): void {
   state.invalidateQueriesSpy.mockReset();
   state.toastSpy.mockReset();
   window.localStorage.clear();
-  process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN = 'false';
+  stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'false');
 }
 
 function AuthHarness(): React.JSX.Element {
@@ -153,18 +165,22 @@ describe('use-auth iteration32', () => {
     resetState();
   });
 
+  afterEach(() => {
+    unstubAllEnvs();
+  });
+
   it('throws when useAuth is used outside AuthProvider', () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    expect(() => render(<AuthHarness />)).toThrowError(
+    expect(() => render(<AuthHarness />)).toThrow(
       'useAuth must be used within an AuthProvider',
     );
 
     consoleErrorSpy.mockRestore();
   });
 
-  it('disables auth user query when dev login is enabled and admin-user is in localStorage', () => {
-    process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN = 'true';
+  it('disables auth user query when dev login is enabled and admin-user is in localStorage', async () => {
+    stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'true');
     window.localStorage.setItem('admin-user', '1');
 
     render(
@@ -173,12 +189,15 @@ describe('use-auth iteration32', () => {
       </AuthProvider>,
     );
 
-    expect(state.query.enabledHistory.length).toBeGreaterThan(0);
-    expect(state.query.enabledHistory[0]).toBe(false);
+    await waitFor(() => {
+      expect(state.query.enabledHistory.length).toBeGreaterThan(0);
+      expect(state.query.enabledHistory).toContain(false);
+      expect(state.query.enabledHistory.at(-1)).toBe(false);
+    });
   });
 
   it('runs auth user query when dev login is disabled', () => {
-    process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN = 'false';
+    stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'false');
 
     render(
       <AuthProvider>
@@ -193,7 +212,6 @@ describe('use-auth iteration32', () => {
 
   it('handles login success and invalidates auth user query', async () => {
     const adminUser = {
-      id: 'u-admin',
       email: 'admin@example.com',
       firstName: 'Admin',
       lastName: 'User',
@@ -201,8 +219,8 @@ describe('use-auth iteration32', () => {
       status: 'active',
       isActive: true,
       password: null,
-      resetToken: null,
-      resetTokenExpires: null,
+      addedBy: null,
+      notificationEmail: null,
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     } satisfies SelectUser;

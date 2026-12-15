@@ -53,14 +53,15 @@ const NOTIFICATION_TYPES = {
   'idea_update': { label: 'Idée', icon: Lightbulb, color: 'text-warning-dark' },
   'event_update': { label: 'Événement', icon: Calendar, color: 'text-info-dark' },
   'loan_update': { label: 'Prêt', icon: Package, color: 'text-success' },
-  'member_update': { label: 'Membre', icon: UserCheck, color: 'text-purple-600' },
+  'member_update': { label: 'Membre', icon: UserCheck, color: 'text-accent-foreground' },
   'task_reminder': { label: 'Tâche', icon: AlertCircle, color: 'text-warning-dark' },
-  'system': { label: 'Système', icon: Info, color: 'text-gray-600' },
+  'system': { label: 'Système', icon: Info, color: 'text-muted-foreground' },
 };
 
+const NOTIFICATION_TYPE_MAP = new Map(Object.entries(NOTIFICATION_TYPES));
+
 function getNotificationIcon(type: string) {
-  const config = NOTIFICATION_TYPES[type as keyof typeof NOTIFICATION_TYPES];
-  return config || { label: 'Info', icon: Info, color: 'text-gray-600' };
+  return NOTIFICATION_TYPE_MAP.get(type) || { label: 'Info', icon: Info, color: 'text-muted-foreground' };
 }
 
 /**
@@ -83,13 +84,13 @@ export default function AdminNotificationsPage() {
       };
 
       if (filter === 'unread') {
-        params.isRead = 'false';
+        params['isRead'] = 'false';
       } else if (filter === 'read') {
-        params.isRead = 'true';
+        params['isRead'] = 'true';
       }
 
       if (typeFilter) {
-        params.type = typeFilter;
+        params['type'] = typeFilter;
       }
 
       const response = await api.get<{ success: boolean; data: { notifications: Notification[]; total: number } }>(
@@ -115,36 +116,36 @@ export default function AdminNotificationsPage() {
   const markAsReadMutation = useMutation({
     mutationFn: (id: string) => api.put(`/api/notifications/${id}/read`, {}),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       toast({
         title: 'Notification marquée comme lue',
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
   });
 
   // Mutation pour tout marquer comme lu
-  const markAllAsReadMutation = useMutation<{ success: boolean; data: { marked: number } }, Error, void>({
+  const markAllAsReadMutation = useMutation<{ success: boolean; data: { marked: number } }>({
     mutationFn: async () => {
       return api.post<{ success: boolean; data: { marked: number } }>('/api/notifications/read-all', {});
     },
     onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       toast({
         title: 'Notifications marquées',
         description: `${res.data?.marked ?? 0} notification(s) marquée(s) comme lue(s)`,
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -154,15 +155,15 @@ export default function AdminNotificationsPage() {
   const deleteNotificationMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/api/notifications/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       toast({
         title: 'Notification supprimée',
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -200,7 +201,7 @@ export default function AdminNotificationsPage() {
             <CardDescription>Impossible de charger les notifications</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
           </CardContent>
         </Card>
       </div>

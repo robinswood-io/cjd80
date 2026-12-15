@@ -13,8 +13,8 @@ const TEST_USER = {
   email: 'admin@test.cjd80.fr',
   password: 'TestCJD2024!',
   role: 'super_admin' as const,
-  name: 'Admin Test',
-  company: 'CJD Amiens Test',
+  firstName: 'Admin',
+  lastName: 'Test',
 };
 
 async function createTestUser() {
@@ -63,8 +63,8 @@ async function createTestUser() {
         role: TEST_USER.role,
         status: 'active',
         isActive: true,
-        name: TEST_USER.name,
-        company: TEST_USER.company,
+        firstName: TEST_USER.firstName,
+        lastName: TEST_USER.lastName,
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -86,4 +86,4 @@ async function createTestUser() {
   }
 }
 
-createTestUser();
+void createTestUser();

@@ -84,7 +84,7 @@ export class DatabasePoolExampleService {
   /**
    * EXEMPLE 3: Requête complexe (INSERT/UPDATE/DELETE)
    */
-  async exampleComplexQuery(userData: unknown) {
+  async exampleComplexQuery(userData: { name?: unknown; email?: unknown }) {
     try {
       // Requête complexe (10s timeout, avec retry)
       const result = await runDbQuery(
@@ -147,7 +147,7 @@ export class DatabasePoolExampleService {
       logger.warn('Pool alert detected', {
         severity: alert.severity,
         message: alert.message,
-        utilization: alert.utilization,
+        utilization: 'utilization' in alert ? alert.utilization : undefined,
       });
 
       // Actions possibles selon la sévérité

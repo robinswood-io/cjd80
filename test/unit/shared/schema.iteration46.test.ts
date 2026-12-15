@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 46 - stubborn lines and budget behavior', () => {
@@ -33,10 +37,11 @@ describe('shared/schema.js iteration 46 - stubborn lines and budget behavior', (
     const enumerable = Object.prototype.propertyIsEnumerable.call(schema.financialCategories, 'id');
 
     let hits = 0;
-    const values = [
-      { name: 'iteration46-id-a' } as unknown as typeof originalId,
-      { name: 'iteration46-id-b' } as unknown as typeof originalId,
+    const values: unknown[] = [
+      { name: 'iteration46-id-a' },
+      { name: 'iteration46-id-b' },
       originalId,
+
     ];
 
     Object.defineProperty(schema.financialCategories, 'id', {
@@ -67,8 +72,8 @@ describe('shared/schema.js iteration 46 - stubborn lines and budget behavior', (
   });
 
   it('proves lines 1600-1605 with JSON.parse success and catch branches', () => {
-    const nativeParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const nativeParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration46-force-catch') {
         throw new SyntaxError('iteration46 forced');
       }

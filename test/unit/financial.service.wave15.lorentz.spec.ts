@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error?: Error };
 
 type StorageMock = {
-  deleteSubscriptionType: ReturnType<typeof vi.fn<[string], Promise<FailureResult>>>;
+  deleteSubscriptionType: ReturnType<typeof vi.fn<(arg0: string) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave15 lorentz - deleteSubscriptionType fallback branch', () => {
@@ -18,9 +18,7 @@ describe('FinancialService wave15 lorentz - deleteSubscriptionType fallback bran
       deleteSubscriptionType: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -28,7 +26,7 @@ describe('FinancialService wave15 lorentz - deleteSubscriptionType fallback bran
   it('throws BadRequestException with "Unknown error" when deletion fails without error payload', async () => {
     storageMock.deleteSubscriptionType.mockResolvedValue({ success: false });
 
-    await expect(service.deleteSubscriptionType('type-missing')).rejects.toThrow(BadRequestException);
-    await expect(service.deleteSubscriptionType('type-missing')).rejects.toThrow('Unknown error');
+    await expectRejection(service.deleteSubscriptionType('type-missing'), BadRequestException);
+    await expectRejection(service.deleteSubscriptionType('type-missing'), 'Unknown error');
   });
 });

@@ -1,11 +1,23 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import type { ExecutionContext } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { JwtAuthGuard } from './auth.guard';
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+
+type MockGuardRequest = {
+  isAuthenticated?: (() => boolean) | boolean;
+  user?: Record<string, unknown> | null | undefined;
+  url: string;
+  method: string;
+  session: { id: string } | null;
+  headers: Record<string, string>;
+};
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
-  let mockExecutionContext: unknown;
-  let mockRequest: unknown;
+  let mockExecutionContext: ExecutionContext;
+  let mockRequest: MockGuardRequest;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -19,18 +31,17 @@ describe('JwtAuthGuard', () => {
     vi.clearAllMocks();
   });
 
-  const createMockContext = (request: unknown): ExecutionContext => {
-    return {
-      switchToHttp: () => ({
-        getRequest: () => request,
-      }),
-    } as unknown;
+  const createMockContext = (request: MockGuardRequest): ExecutionContext => {
+    const context = new ExecutionContextHost([request, undefined, undefined]);
+    context.setType('http');
+    return context;
   };
 
   describe('canActivate', () => {
     it('should allow authenticated user with isAuthenticated function', () => {
+      const isAuthenticatedMock = vi.fn(() => true);
       mockRequest = {
-        isAuthenticated: vi.fn(() => true),
+        isAuthenticated: isAuthenticatedMock,
         user: {
           email: 'admin@example.com',
           role: 'super_admin',
@@ -46,7 +57,7 @@ describe('JwtAuthGuard', () => {
       const result = guard.canActivate(mockExecutionContext);
 
       expect(result).toBe(true);
-      expect(mockRequest.isAuthenticated).toHaveBeenCalled();
+      expect(isAuthenticatedMock).toHaveBeenCalled();
     });
 
     it('should allow access if req.user is populated', () => {
@@ -115,7 +126,7 @@ describe('JwtAuthGuard', () => {
 
       const result = guard.canActivate(mockExecutionContext);
 
-      expect(result).toBe(true); // Should pass because user is populated
+      expect(result).toBe(true);
     });
 
     it('should work with various user roles', () => {
@@ -126,7 +137,7 @@ describe('JwtAuthGuard', () => {
           isAuthenticated: vi.fn(() => true),
           user: {
             email: 'user@example.com',
-            role: role,
+            role,
           },
           url: '/api/resource',
           method: 'GET',
@@ -275,7 +286,7 @@ describe('JwtAuthGuard', () => {
       mockExecutionContext = createMockContext(mockRequest);
       const result = guard.canActivate(mockExecutionContext);
 
-      expect(result).toBe(true); // Passes because user is set
+      expect(result).toBe(true);
     });
   });
 
@@ -314,7 +325,7 @@ describe('JwtAuthGuard', () => {
     it('should reject even with invalid user properties', () => {
       mockRequest = {
         isAuthenticated: vi.fn(() => false),
-        user: { role: 'super_admin' }, // Missing email
+        user: { role: 'super_admin' },
         url: '/api/admin',
         method: 'GET',
         session: { id: 'session123' },
@@ -324,7 +335,7 @@ describe('JwtAuthGuard', () => {
       mockExecutionContext = createMockContext(mockRequest);
       const result = guard.canActivate(mockExecutionContext);
 
-      expect(result).toBe(true); // user object exists, so it's considered authenticated
+      expect(result).toBe(true);
     });
   });
 
@@ -390,7 +401,7 @@ describe('JwtAuthGuard', () => {
       mockExecutionContext = createMockContext(mockRequest);
       const result = guard.canActivate(mockExecutionContext);
 
-      expect(result).toBe(true); // Empty object is still truthy
+      expect(result).toBe(true);
     });
   });
 });

@@ -32,13 +32,13 @@ export class AuditController {
     @Query('limit') limit?: string,
   ) {
     return await this.auditService.list({
-      action,
-      entityType,
-      entityId,
-      actorEmail,
-      from,
-      to,
-      limit: limit ? Number(limit) : undefined,
+      ...(action !== undefined ? { action } : {}),
+      ...(entityType !== undefined ? { entityType } : {}),
+      ...(entityId !== undefined ? { entityId } : {}),
+      ...(actorEmail !== undefined ? { actorEmail } : {}),
+      ...(from !== undefined ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
     });
   }
 }

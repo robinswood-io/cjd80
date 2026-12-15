@@ -1,6 +1,31 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 
-const runDeepUi = process.env.E2E_DEEP_UI === '1';
+const runDeepUi = process.env['E2E_DEEP_UI'] === '1';
+
+type AdminFetchInit = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+};
+
+function asPlainRecord(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`Expected object for ${label}`);
+  }
+  return Object.fromEntries(Object.entries(value));
+}
+
+function isJsonResponse(value: unknown): value is JsonResponse {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isEventSummaryArray(value: unknown): value is EventSummary[] {
+  return isUnknownArray(value) && value.every((item) => typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string');
+}
 
 type JsonResponse<T = unknown> = {
   success?: boolean;
@@ -13,12 +38,15 @@ type EventSummary = {
   title?: string;
 };
 
-async function expectJsonOk(request: APIRequestContext, path: string) {
+async function expectJsonOk(request: APIRequestContext, path: string): Promise<JsonResponse> {
   const response = await request.get(path);
   expect(response.ok(), `${path} should respond ${response.status()}`).toBe(true);
-  const payload = await response.json() as JsonResponse;
-  if ('success' in payload) expect(payload.success, `${path} success flag`).not.toBe(false);
-  return payload;
+  const rawPayload: unknown = await response.json();
+  if (!isJsonResponse(rawPayload)) {
+    throw new Error(`${path} expected JSON object`);
+  }
+  if ('success' in rawPayload) expect(rawPayload.success, `${path} success flag`).not.toBe(false);
+  return rawPayload;
 }
 
 async function collectPageIssues(page: Page, route: string, action: () => Promise<void>) {
@@ -84,8 +112,8 @@ test.describe('Deep UI workflows — demo/smoke', () => {
   test.setTimeout(180_000);
 
   test('critical API endpoints used by UI are healthy', async ({ request }) => {
-    const events = await expectJsonOk(request, '/api/events?limit=5') as JsonResponse<EventSummary[]>;
-    const firstEvent = Array.isArray(events.data) ? events.data[0] : undefined;
+    const events = await expectJsonOk(request, '/api/events?limit=5');
+    const firstEvent = isEventSummaryArray(events.data) ? events.data[0] : undefined;
 
     await expectJsonOk(request, '/api/tools/categories');
     await expectJsonOk(request, '/api/tools');
@@ -102,8 +130,8 @@ test.describe('Deep UI workflows — demo/smoke', () => {
   });
 
   test('public and admin pages render without console/network failures', async ({ page, request }) => {
-    const events = await expectJsonOk(request, '/api/events?limit=1') as JsonResponse<EventSummary[]>;
-    const firstEvent = Array.isArray(events.data) ? events.data[0] : undefined;
+    const events = await expectJsonOk(request, '/api/events?limit=1');
+    const firstEvent = isEventSummaryArray(events.data) ? events.data[0] : undefined;
 
     const routes = [
       '/',
@@ -177,9 +205,9 @@ test.describe('Deep UI workflows — demo/smoke', () => {
     const slug = `deep-ui-form-${suffix}`;
     let formId: string | undefined;
 
-    const adminFetch = async <T>(path: string, init?: RequestInit): Promise<T> => {
-      return await page.evaluate(async ({ path, init }) => {
-        const response = await fetch(path, {
+    const adminFetch = async (targetPath: string, requestInit?: AdminFetchInit): Promise<unknown> => {
+      return await page.evaluate(async ({ url, init }) => {
+        const response = await fetch(url, {
           ...init,
           headers: {
             'Content-Type': 'application/json',
@@ -187,34 +215,44 @@ test.describe('Deep UI workflows — demo/smoke', () => {
           },
         });
         const text = await response.text();
-        const payload = text ? JSON.parse(text) : {};
-        if (!response.ok) throw new Error(payload?.message || `${response.status} ${response.statusText}`);
+        const payload: unknown = text ? JSON.parse(text) : {};
+        if (!response.ok) {
+          const msg =
+            typeof payload === 'object' && payload !== null && 'message' in payload && typeof payload.message === 'string'
+              ? payload.message
+              : `${response.status} ${response.statusText}`;
+          throw new Error(msg);
+        }
         return payload;
-      }, { path, init: init ? { ...init, body: init.body?.toString() } : undefined }) as T;
+      }, { url: targetPath, init: requestInit });
     };
 
     await page.goto('/admin/forms', { waitUntil: 'domcontentloaded' });
 
     try {
-      const created = await adminFetch<{ data: { id: string; slug: string } }>('/api/admin/forms', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: `Deep UI Form ${suffix}`,
-          slug,
-          status: 'published',
-          collectRespondentInfo: true,
-          allowMultipleSubmissions: true,
-          requireConsent: true,
-          consentText: 'J’accepte le traitement de mes réponses de test.',
-          successMessage: 'Réponse Deep UI enregistrée.',
-          questions: [
-            { label: 'Commentaire Deep UI', type: 'text', required: true, options: [] },
-            { label: 'Satisfaction Deep UI', type: 'rating', required: true, options: [] },
-          ],
+      const createdPayload = asPlainRecord(
+        await adminFetch('/api/admin/forms', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: `Deep UI Form ${suffix}`,
+            slug,
+            status: 'published',
+            collectRespondentInfo: true,
+            allowMultipleSubmissions: true,
+            requireConsent: true,
+            consentText: 'J’accepte le traitement de mes réponses de test.',
+            successMessage: 'Réponse Deep UI enregistrée.',
+            questions: [
+              { label: 'Commentaire Deep UI', type: 'text', required: true, options: [] },
+              { label: 'Satisfaction Deep UI', type: 'rating', required: true, options: [] },
+            ],
+          }),
         }),
-      });
-      formId = created.data.id;
-      expect(created.data.slug).toBe(slug);
+        'created form',
+      );
+      const createdData = asPlainRecord(createdPayload['data'], 'created form data');
+      formId = String(createdData['id']);
+      expect(createdData['slug']).toBe(slug);
 
       await collectPageIssues(page, `/forms/${slug}`, async () => {
         await page.goto(`/forms/${slug}`, { waitUntil: 'domcontentloaded' });
@@ -230,8 +268,9 @@ test.describe('Deep UI workflows — demo/smoke', () => {
         await expect(page.getByRole('heading', { name: 'Réponse enregistrée' })).toBeVisible();
       });
 
-      const responses = await adminFetch<{ data: { rows: Array<Record<string, unknown>> } }>(`/api/admin/forms/${formId}/responses`);
-      expect(JSON.stringify(responses.data.rows)).toContain('Réponse Deep UI structurée');
+      const responsesPayload = asPlainRecord(await adminFetch(`/api/admin/forms/${formId}/responses`), 'responses');
+      const responsesData = asPlainRecord(responsesPayload['data'], 'responses data');
+      expect(JSON.stringify(responsesData['rows'])).toContain('Réponse Deep UI structurée');
     } finally {
       if (formId) {
         await adminFetch(`/api/admin/forms/${formId}`, { method: 'DELETE' }).catch(() => null);

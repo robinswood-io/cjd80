@@ -1,7 +1,37 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, setSystemTime, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../utils/bun-test-compat';
 
-type DbResilienceJsModule = typeof import('../../../server/lib/db-resilience');
+type RetryConfig = {
+  maxAttempts?: number;
+  initialDelay?: number;
+  maxDelay?: number;
+  backoffMultiplier?: number;
+};
+
+type HealthStatus = {
+  status: 'healthy' | 'warning' | 'unhealthy' | 'unknown';
+  message: string;
+  error?: string;
+};
+
+type DbResilienceInstance = {
+  executeQuery: <T>(
+    queryFn: () => Promise<T>,
+    options?: { retry?: boolean; retryConfig?: RetryConfig },
+  ) => Promise<T>;
+  healthCheck: (cacheKey: string, ttlMs: number) => Promise<HealthStatus>;
+  sleep: (ms: number) => Promise<void>;
+};
+
+type DbResilienceJsModule = {
+  DatabaseResilience: new (pool: PoolLike, serviceName?: string) => DbResilienceInstance;
+};
 
 type LoggerMethod = (message: string, metadata?: unknown) => void;
 type LoggerMock = {
@@ -28,9 +58,8 @@ type LoadModuleResult = {
   loggerMock: LoggerMock;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
-const circuitBreakerModulePath = cjsRequire.resolve('../../../server/lib/circuit-breaker.js');
 const dbResilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.js');
 
 const loadDbResilienceModule = (): LoadModuleResult => {
@@ -41,22 +70,14 @@ const loadDbResilienceModule = (): LoadModuleResult => {
     debug: vi.fn<LoggerMethod>(),
   };
 
-  const previousLoggerModule = cjsRequire.cache[loggerModulePath];
-  cjsRequire.cache[loggerModulePath] = {
-    ...(previousLoggerModule ?? {
-      id: loggerModulePath,
-      filename: loggerModulePath,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: { logger: loggerMock },
-  };
+  cjsRequire.resetModules();
+  cjsRequire.mockModule(loggerModulePath, () => ({ logger: loggerMock }));
 
-  delete cjsRequire.cache[circuitBreakerModulePath];
-  delete cjsRequire.cache[dbResilienceModulePath];
-
-  const module = cjsRequire(dbResilienceModulePath) as DbResilienceJsModule;
+  const module = loadIsolatedModule<DbResilienceJsModule>(
+    cjsRequire,
+    dbResilienceModulePath,
+    ['DatabaseResilience'],
+  );
 
   return { module, loggerMock };
 };
@@ -70,11 +91,11 @@ const createPool = (connect: PoolLike['connect']): PoolLike => ({
 
 describe('server/lib/db-resilience.js', () => {
   afterEach(() => {
+    setSystemTime();
     vi.useRealTimers();
+    restorePatchedMethods();
     vi.restoreAllMocks();
-    delete cjsRequire.cache[dbResilienceModulePath];
-    delete cjsRequire.cache[circuitBreakerModulePath];
-    delete cjsRequire.cache[loggerModulePath];
+    cjsRequire.resetModules();
   });
 
   it('retries a transient failure and succeeds on a later attempt', async () => {
@@ -86,7 +107,8 @@ describe('server/lib/db-resilience.js', () => {
     const pool = createPool(connectMock);
 
     const resilience = new module.DatabaseResilience(pool, 'retry-flow');
-    const sleepSpy = vi.spyOn(resilience, 'sleep').mockResolvedValue(undefined);
+    const sleepSpy = vi.fn(async (_ms: number) => undefined);
+    patchMethod(resilience, 'sleep', sleepSpy);
 
     const queryFn = vi
       .fn<() => Promise<string>>()
@@ -132,20 +154,22 @@ describe('server/lib/db-resilience.js', () => {
     });
 
     for (let index = 0; index < 5; index += 1) {
-      await expect(
+      await expectRejection(
         resilience.executeQuery(failingQuery, {
           retry: false,
         }),
-      ).rejects.toThrow('persistent-db-error');
+        'persistent-db-error',
+      );
     }
 
     const blockedQuery = vi.fn<() => Promise<string>>(async () => 'should-not-run');
 
-    await expect(
+    await expectRejection(
       resilience.executeQuery(blockedQuery, {
         retry: false,
       }),
-    ).rejects.toThrow('Circuit breaker is OPEN for circuit-flow');
+      'Circuit breaker is OPEN for circuit-flow',
+    );
 
     expect(blockedQuery).not.toHaveBeenCalled();
     expect(loggerMock.error).toHaveBeenCalledWith(
@@ -159,7 +183,7 @@ describe('server/lib/db-resilience.js', () => {
   it('returns a stale cached warning when health check fails after cache expiration', async () => {
     vi.useFakeTimers();
     const baseTime = new Date('2026-01-01T00:00:00.000Z');
-    vi.setSystemTime(baseTime);
+    setSystemTime(baseTime);
 
     const { module, loggerMock } = loadDbResilienceModule();
 
@@ -180,7 +204,7 @@ describe('server/lib/db-resilience.js', () => {
 
     expect(firstStatus.status).toMatch(/healthy|warning/);
 
-    vi.setSystemTime(new Date(baseTime.getTime() + 101));
+    setSystemTime(new Date(baseTime.getTime() + 101));
 
     const secondStatus = await resilience.healthCheck('db-cache', 100);
 
@@ -208,7 +232,7 @@ describe('server/lib/db-resilience.js', () => {
 
     const resilience = new module.DatabaseResilience(pool, 'zero-attempts-flow');
 
-    await expect(
+    await expectRejection(
       resilience.executeQuery(async () => 'unreachable', {
         retry: true,
         retryConfig: {
@@ -218,6 +242,7 @@ describe('server/lib/db-resilience.js', () => {
           backoffMultiplier: 2,
         },
       }),
-    ).rejects.toThrow('Query failed with unknown error');
+      'Query failed with unknown error',
+    );
   });
 });

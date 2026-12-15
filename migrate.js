@@ -90,4 +90,4 @@ async function run() {
     await p.end();
   }
 }
-run();
+void run();

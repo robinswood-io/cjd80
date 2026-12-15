@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import typography from "@tailwindcss/typography";
 
 // Toutes les couleurs sont maintenant dynamiques via CSS variables
 // Les valeurs sont définies dans app/globals.css et mises à jour par BrandingContext
@@ -133,5 +134,5 @@ export default {
       },
     },
   },
-  plugins: [require("@tailwindcss/typography")],
+  plugins: [typography()],
 } satisfies Config;

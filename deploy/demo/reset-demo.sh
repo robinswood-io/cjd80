@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$SCRIPT_DIR"
 
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-komuno-demo}"
@@ -22,10 +22,11 @@ if [ ! -s "$SCHEMA_FILE" ]; then
   exit 1
 fi
 
-echo "$(date -Is) reset start" >> "$LOG_FILE"
-
-$COMPOSE down -v --remove-orphans >> "$LOG_FILE" 2>&1
-$COMPOSE up -d postgres redis minio >> "$LOG_FILE" 2>&1
+{
+  echo "$(date -Is) reset start"
+  $COMPOSE down -v --remove-orphans
+  $COMPOSE up -d postgres redis minio
+} >> "$LOG_FILE" 2>&1
 
 for i in $(seq 1 60); do
   if docker exec komuno-demo-postgres sh -lc 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then

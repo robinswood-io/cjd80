@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, setSystemTime } from 'bun:test';
 
 import {
   assertSurveyQuestionsCanBeSaved,
@@ -23,7 +23,7 @@ import {
   updateSurveyFormSyndicationSchema,
   type SurveyQuestion,
   type SurveyResponse,
-} from '../../shared/schema.ts';
+} from '../../shared/schema';
 
 function question(overrides: Partial<SurveyQuestion> = {}): SurveyQuestion {
   return {
@@ -38,7 +38,7 @@ function question(overrides: Partial<SurveyQuestion> = {}): SurveyQuestion {
     orderIndex: overrides.orderIndex ?? 0,
     createdAt: overrides.createdAt ?? new Date('2026-06-28T09:19:00.000Z'),
     updatedAt: overrides.updatedAt ?? new Date('2026-06-28T09:19:00.000Z'),
-  } as SurveyQuestion;
+  };
 }
 
 function response(overrides: Partial<SurveyResponse> = {}): SurveyResponse {
@@ -53,7 +53,7 @@ function response(overrides: Partial<SurveyResponse> = {}): SurveyResponse {
     consentAccepted: overrides.consentAccepted ?? false,
     submittedAt: overrides.submittedAt ?? new Date('2026-06-28T09:19:00.000Z'),
     createdAt: overrides.createdAt ?? new Date('2026-06-28T09:19:00.000Z'),
-  } as SurveyResponse;
+  };
 }
 
 describe('Formulaires v2 — schémas et permissions', () => {
@@ -134,6 +134,9 @@ describe('Formulaires v2 — schémas et permissions', () => {
 });
 
 describe('Formulaires v2 — helpers service sans DB', () => {
+  afterEach(() => {
+    setSystemTime();
+  });
   it('normalise les slugs publics saisis avec accents, espaces ou ponctuation avant validation service', () => {
     expect(normalizeSurveyFormPayload({ title: 'Événement d’été 2026', slug: ' Événement d’été 2026 !!! ' })).toMatchObject({
       slug: 'evenement-d-ete-2026',
@@ -146,8 +149,8 @@ describe('Formulaires v2 — helpers service sans DB', () => {
 
   it('génère une URL unique stable en cas de doublon de slug', async () => {
     const taken = new Set(['diagnostic', 'diagnostic-2', 'diagnostic-3']);
-    await expect(resolveUniqueSurveySlug('Diagnostic', async (candidate) => taken.has(candidate))).resolves.toBe('diagnostic-4');
-    await expect(resolveUniqueSurveySlug('Nouveau formulaire', async (candidate) => taken.has(candidate))).resolves.toBe('nouveau-formulaire');
+    expect(await resolveUniqueSurveySlug('Diagnostic', async (candidate) => taken.has(candidate))).toBe('diagnostic-4');
+    expect(await resolveUniqueSurveySlug('Nouveau formulaire', async (candidate) => taken.has(candidate))).toBe('nouveau-formulaire');
     expect(surveySlugCandidate('x'.repeat(160), 12).length).toBeLessThanOrEqual(120);
     expect(surveySlugCandidate('x'.repeat(160), 12)).toMatch(/-12$/);
   });
@@ -173,20 +176,18 @@ describe('Formulaires v2 — helpers service sans DB', () => {
   });
 
   it('détecte les formulaires expirés de manière stricte', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-28T09:19:00.000Z'));
+    setSystemTime(new Date('2026-06-28T09:19:00.000Z'));
 
     expect(isSurveyFormExpired({ expiresAt: new Date('2026-06-28T09:18:59.000Z') })).toBe(true);
     expect(isSurveyFormExpired({ expiresAt: new Date('2026-06-28T09:19:00.000Z') })).toBe(true);
     expect(isSurveyFormExpired({ expiresAt: new Date('2026-06-28T09:19:01.000Z') })).toBe(false);
     expect(isSurveyFormExpired({ expiresAt: null })).toBe(false);
 
-    vi.useRealTimers();
+    setSystemTime();
   });
 
   it('snapshot le schéma au moment de la réponse', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-28T09:19:00.000Z'));
+    setSystemTime(new Date('2026-06-28T09:19:00.000Z'));
 
     const snapshot = buildSurveyFormSnapshot(
       { id: 'form-1', slug: 'test', title: 'Formulaire test', version: 3 },
@@ -202,7 +203,7 @@ describe('Formulaires v2 — helpers service sans DB', () => {
       questions: [{ id: 'q1', label: 'Question historique', required: true }],
     });
 
-    vi.useRealTimers();
+    setSystemTime();
   });
 
   it('conserve les questions historiques issues des snapshots pour tableaux/statistiques', () => {

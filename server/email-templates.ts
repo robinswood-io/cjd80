@@ -1,4 +1,4 @@
-import type { Idea, Event, User, LoanItem } from '@shared/schema';
+import type { Idea, Event, LoanItem } from '@shared/schema';
 import { brandingCore, getShortAppName } from '../lib/config/branding-core';
 
 export interface BrandingCtx {

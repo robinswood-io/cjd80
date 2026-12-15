@@ -1,13 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow, makeIdeaRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type EventRow = {
-  id: string;
-  title: string;
-  date: Date;
-};
 
 type UnsubscriptionRow = {
   id: string;
@@ -48,7 +43,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -105,23 +100,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 11c inscriptions/unsubscriptions/votes branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -144,7 +137,7 @@ describe('server/storage.js - iteration 11c inscriptions/unsubscriptions/votes b
       eventId: 'evt-not-found',
       email: 'missing@example.com',
       name: 'Missing Event',
-      reason: 'Absence',
+      comments: 'Absence',
     });
 
     expect(result.success).toBe(false);
@@ -169,18 +162,18 @@ describe('server/storage.js - iteration 11c inscriptions/unsubscriptions/votes b
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-1',
         title: 'Atelier Produit',
         date: new Date('2036-03-18T10:00:00.000Z'),
-      } as EventRow,
+      }),
     });
 
     const result = await storage.createUnsubscription({
       eventId: 'evt-1',
       email: 'user@example.com',
       name: 'User One',
-      reason: 'Empêchement',
+      comments: 'Empêchement',
     });
 
     expect(result.success).toBe(false);
@@ -247,10 +240,10 @@ describe('server/storage.js - iteration 11c inscriptions/unsubscriptions/votes b
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-22',
         title: 'Idée vote',
-      },
+      }),
     });
 
     const result = await storage.createVote({

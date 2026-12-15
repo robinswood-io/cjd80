@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makePatronRow, makeUpdatePatronInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -54,14 +55,6 @@ type InsertValuesReturningChain<T> = {
   };
 };
 
-type TxDeleteWhereChain = {
-  where: (criteria: unknown) => Promise<unknown>;
-};
-
-type TxMock = {
-  delete: (table: unknown) => TxDeleteWhereChain;
-};
-
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
   insert: ReturnType<typeof vi.fn>;
@@ -75,7 +68,7 @@ type UniqueConstraintError = {
   message: string;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -136,23 +129,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 11f guard/fallback branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -179,7 +170,9 @@ describe('server/storage.js - iteration 11f guard/fallback branches', () => {
     const result = await storage.createIdeaPatronProposal({
       ideaId: 'idea-1',
       patronId: 'patron-1',
-      status: 'pending',
+      proposedByAdminEmail: 'admin@example.com',
+      status: 'proposed',
+      comments: undefined,
     });
 
     expect(result.success).toBe(false);
@@ -198,9 +191,9 @@ describe('server/storage.js - iteration 11f guard/fallback branches', () => {
       data: null,
     });
 
-    const result = await storage.updatePatron('patron-missing', {
+    const result = await storage.updatePatron('patron-missing', makeUpdatePatronInput({
       firstName: 'Nouveau',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -234,15 +227,15 @@ describe('server/storage.js - iteration 11f guard/fallback branches', () => {
 
     vi.spyOn(storage, 'getPatronById').mockResolvedValue({
       success: true,
-      data: {
+      data: makePatronRow({
         id: 'patron-10',
         email: 'old@example.com',
-      },
+      }),
     });
 
-    const result = await storage.updatePatron('patron-10', {
+    const result = await storage.updatePatron('patron-10', makeUpdatePatronInput({
       email: 'already-used@example.com',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -259,10 +252,10 @@ describe('server/storage.js - iteration 11f guard/fallback branches', () => {
 
     vi.spyOn(storage, 'getPatronById').mockResolvedValue({
       success: true,
-      data: {
+      data: makePatronRow({
         id: 'patron-err',
         firstName: 'Échec',
-      },
+      }),
     });
 
     const result = await storage.deletePatron('patron-err');
@@ -379,8 +372,8 @@ describe('server/storage.js - iteration 11f guard/fallback branches', () => {
       expect(result.data.confirmedAt).toBeNull();
     }
 
-    const payload = capturedSetPayload as { confirmedAt?: Date | null };
-    expect(payload.confirmedAt).toBeNull();
+    const payload = asRecord(capturedSetPayload);
+    expect(payload['confirmedAt']).toBeNull();
   });
 
   it('updateEventSponsorship returns NotFoundError when sponsorship does not exist', async () => {

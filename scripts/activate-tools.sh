@@ -28,7 +28,10 @@ echo ""
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=/dev/null
+  . ./.env
+  set +a
 fi
 
 ACTIVATED=0
@@ -66,7 +69,8 @@ check_npm_script() {
   # Vérifier si le script existe dans package.json
   if grep -q "\"$script\"" package.json 2>/dev/null; then
     # Vérifier si le script est exécutable
-    local script_path=$(grep "\"$script\"" package.json | head -1 | sed 's/.*"\(.*\)".*/\1/' | sed 's/^\.\///')
+    local script_path
+    script_path=$(grep "\"$script\"" package.json | head -1 | sed 's/.*"\(.*\)".*/\1/' | sed 's/^\.\///')
     if [ -f "$script_path" ] && [ -x "$script_path" ]; then
       echo "  ✅ $description"
       ACTIVATED=$((ACTIVATED + 1))
@@ -175,7 +179,7 @@ echo ""
 
 check_tool "GitHub CLI (gh)" "gh" "brew install gh"
 
-if command -v gh &> /dev/null && gh auth status &> /dev/null 2>/dev/null; then
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   echo "  ✅ GitHub CLI authentifié"
   ACTIVATED=$((ACTIVATED + 1))
 else

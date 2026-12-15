@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration120 closePool early-return branch', () => {
@@ -12,15 +12,12 @@ describe('server/db.js iteration120 closePool early-return branch', () => {
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'production',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    const sigtermHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGTERM')?.[1];
+    const sigtermHandler = setup.getSignalHandler('SIGTERM');
 
     expect(typeof sigtermHandler).toBe('function');
 
-    const closePool = sigtermHandler as () => Promise<void>;
-    await closePool();
-    await closePool();
+    await sigtermHandler?.();
+    await sigtermHandler?.();
 
     expect(setup.pgPools[0]?.end).toHaveBeenCalledTimes(1);
   });

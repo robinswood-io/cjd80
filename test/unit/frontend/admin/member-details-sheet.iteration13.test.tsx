@@ -1,9 +1,14 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemberDetailsSheet } from '@/app/(protected)/admin/members/member-details-sheet';
-import { api } from '@/lib/api/client';
+import type * as MemberDetailsSheetModule from '@/app/(protected)/admin/members/member-details-sheet';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../../utils/bun-test-compat';
 
 type ContactType = 'meeting' | 'email' | 'call' | 'lunch' | 'event';
 
@@ -73,7 +78,7 @@ interface MemberDetailsData {
 }
 
 interface QueryResult<TData> {
-  data?: { success: boolean; data: TData };
+  data?: { success: boolean; data: TData } | undefined;
   isLoading: boolean;
 }
 
@@ -92,16 +97,29 @@ interface GenericMutationOptions {
   onError?: (error: unknown) => void;
 }
 
-const state = vi.hoisted(() => ({
-  detailsQuery: { data: undefined, isLoading: false } as QueryResult<MemberDetailsData>,
-  activitiesQuery: { data: undefined, isLoading: false } as QueryResult<Activity[]>,
-  contactsQuery: { data: undefined, isLoading: false } as QueryResult<MemberContact[]>,
+const state: {
+  detailsQuery: QueryResult<MemberDetailsData>;
+  activitiesQuery: QueryResult<Activity[]>;
+  contactsQuery: QueryResult<MemberContact[]>;
+  isCreatingContact: boolean;
+  isDeletingContact: boolean;
+  createContactMutate: ReturnType<typeof vi.fn<(payload: CreateContactPayload) => void>>;
+  deleteContactMutate: ReturnType<typeof vi.fn<(contactId: string) => void>>;
+  invalidateQueries: ReturnType<typeof vi.fn<(args: { queryKey: readonly unknown[] }) => void>>;
+  apiPost: ReturnType<typeof vi.fn<(url: string, body: unknown) => Promise<{ success: boolean }>>>;
+  apiDelete: ReturnType<typeof vi.fn<(url: string) => Promise<{ success: boolean }>>>;
+} = {
+  detailsQuery: { data: undefined, isLoading: false },
+  activitiesQuery: { data: undefined, isLoading: false },
+  contactsQuery: { data: undefined, isLoading: false },
   isCreatingContact: false,
   isDeletingContact: false,
   createContactMutate: vi.fn<(payload: CreateContactPayload) => void>(),
   deleteContactMutate: vi.fn<(contactId: string) => void>(),
   invalidateQueries: vi.fn<(args: { queryKey: readonly unknown[] }) => void>(),
-}));
+  apiPost: vi.fn<(url: string, body: unknown) => Promise<{ success: boolean }>>(),
+  apiDelete: vi.fn<(url: string) => Promise<{ success: boolean }>>(),
+};
 
 const defaultMember = (): Member => ({
   email: 'john@example.com',
@@ -132,26 +150,34 @@ function resetState(): void {
   state.createContactMutate.mockReset();
   state.deleteContactMutate.mockReset();
   state.invalidateQueries.mockReset();
+  state.apiPost.mockReset();
+  state.apiDelete.mockReset();
 }
 
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    get: vi.fn(),
-    post: vi.fn(),
-    delete: vi.fn(),
-  },
-  queryKeys: {
-    members: {
-      detail: (email: string) => ['members', 'detail', email] as const,
+const SelectContext = React.createContext<{
+  value: string;
+  onValueChange?: ((value: string) => void) | undefined;
+}>({ value: '' });
+
+const IconMock = ({ className }: { className?: string }): React.JSX.Element => (
+  <svg className={className} data-testid="icon" />
+);
+
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@/lib/api/client': () => ({
+    api: {
+      get: vi.fn(),
+      post: state.apiPost,
+      delete: state.apiDelete,
     },
-  },
-}));
-
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
-
-  return {
-    ...actual,
+    queryKeys: {
+      members: {
+        detail: (email: string) => ['members', 'detail', email] as const,
+      },
+    },
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: state.invalidateQueries,
     }),
@@ -184,8 +210,13 @@ vi.mock('@tanstack/react-query', async () => {
             state.createContactMutate(payload);
             void options
               .mutationFn(payload)
-              .then(() => options.onSuccess?.())
-              .catch((error: unknown) => options.onError?.(error));
+              .then(() => {
+                options.onSuccess?.();
+                return undefined;
+              })
+              .catch((error: unknown) => {
+                options.onError?.(error);
+              });
           },
           isPending: state.isCreatingContact,
         };
@@ -196,151 +227,136 @@ vi.mock('@tanstack/react-query', async () => {
           state.deleteContactMutate(contactId);
           void options
             .mutationFn(contactId)
-            .then(() => options.onSuccess?.())
-            .catch((error: unknown) => options.onError?.(error));
+            .then(() => {
+              options.onSuccess?.();
+              return undefined;
+            })
+            .catch((error: unknown) => {
+              options.onError?.(error);
+            });
         },
         isPending: state.isDeletingContact,
       };
     },
-  };
-});
-
-vi.mock('@/components/ui/sheet', () => ({
-  Sheet: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetContent: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
-  SheetDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-}));
-
-vi.mock('@/components/ui/badge', () => ({
-  Badge: ({ children, ...props }: React.HTMLAttributes<HTMLSpanElement>) => <span {...props}>{children}</span>,
-}));
-
-vi.mock('@/components/ui/card', () => ({
-  Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardTitle: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3>,
-}));
-
-vi.mock('@/components/ui/separator', () => ({
-  Separator: () => <hr />,
-}));
-
-vi.mock('@/components/ui/tabs', () => ({
-  Tabs: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  TabsList: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
-  TabsTrigger: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  ),
-  TabsContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    type,
-    size,
-    variant,
-    className,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    type?: 'button' | 'submit' | 'reset';
-    size?: 'default' | 'sm' | 'lg' | 'icon';
-    variant?: 'default' | 'outline' | 'ghost';
-    className?: string;
-  }) => (
-    <button
-      type={type ?? 'button'}
-      onClick={onClick}
-      disabled={disabled}
-      data-size={size}
-      data-variant={variant}
-      className={className}
-    >
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-    open ? <div>{children}</div> : null,
-  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: React.ReactNode }) => <h4>{children}</h4>,
-}));
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    value,
-    onChange,
-    placeholder,
-    id,
-    type,
-    min,
-  }: {
-    value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
-    placeholder?: string;
-    id?: string;
-    type?: string;
-    min?: string;
-  }) => (
-    <input
-      id={id}
-      value={value}
-      onChange={onChange}
-      placeholder={placeholder}
-      type={type}
-      min={min}
-    />
-  ),
-}));
-
-vi.mock('@/components/ui/label', () => ({
-  Label: ({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) => (
-    <label htmlFor={htmlFor}>{children}</label>
-  ),
-}));
-
-vi.mock('@/components/ui/textarea', () => ({
-  Textarea: ({
-    value,
-    onChange,
-    placeholder,
-    id,
-    rows,
-  }: {
-    value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
-    placeholder?: string;
-    id?: string;
-    rows?: number;
-  }) => (
-    <textarea id={id} value={value} onChange={onChange} placeholder={placeholder} rows={rows} />
-  ),
-}));
-
-vi.mock('@/components/ui/select', async () => {
-  const reactModule = await vi.importActual<typeof import('react')>('react');
-
-  const SelectContext = reactModule.createContext<{
-    value: string;
-    onValueChange?: (value: string) => void;
-  }>({ value: '' });
-
-  return {
+  }),
+  '@/components/ui/sheet': () => ({
+    Sheet: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SheetContent: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
+    SheetDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    SheetTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  }),
+  '@/components/ui/badge': () => ({
+    Badge: ({ children, ...props }: React.HTMLAttributes<HTMLSpanElement>) => <span {...props}>{children}</span>,
+  }),
+  '@/components/ui/card': () => ({
+    Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardTitle: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3>,
+  }),
+  '@/components/ui/separator': () => ({
+    Separator: () => <hr />,
+  }),
+  '@/components/ui/tabs': () => ({
+    Tabs: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    TabsList: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
+    TabsTrigger: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+      <button type="button" {...props}>
+        {children}
+      </button>
+    ),
+    TabsContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      onClick,
+      disabled,
+      type,
+      size,
+      variant,
+      className,
+    }: {
+      children: React.ReactNode;
+      onClick?: () => void;
+      disabled?: boolean;
+      type?: 'button' | 'submit' | 'reset';
+      size?: 'default' | 'sm' | 'lg' | 'icon';
+      variant?: 'default' | 'outline' | 'ghost';
+      className?: string;
+    }) => (
+      <button
+        type={type ?? 'button'}
+        onClick={onClick}
+        disabled={disabled}
+        data-size={size}
+        data-variant={variant}
+        className={className}
+      >
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/dialog': () => ({
+    Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+      open ? <div>{children}</div> : null,
+    DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogTitle: ({ children }: { children: React.ReactNode }) => <h4>{children}</h4>,
+  }),
+  '@/components/ui/input': () => ({
+    Input: ({
+      value,
+      onChange,
+      placeholder,
+      id,
+      type,
+      min,
+    }: {
+      value?: string;
+      onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+      placeholder?: string;
+      id?: string;
+      type?: string;
+      min?: string;
+    }) => (
+      <input
+        id={id}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        type={type}
+        min={min}
+      />
+    ),
+  }),
+  '@/components/ui/label': () => ({
+    Label: ({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+  }),
+  '@/components/ui/textarea': () => ({
+    Textarea: ({
+      value,
+      onChange,
+      placeholder,
+      id,
+      rows,
+    }: {
+      value?: string;
+      onChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
+      placeholder?: string;
+      id?: string;
+      rows?: number;
+    }) => (
+      <textarea id={id} value={value} onChange={onChange} placeholder={placeholder} rows={rows} />
+    ),
+  }),
+  '@/components/ui/select': () => ({
     Select: ({
       value,
       onValueChange,
@@ -360,48 +376,60 @@ vi.mock('@/components/ui/select', async () => {
       </button>
     ),
     SelectValue: ({ placeholder }: { placeholder?: string }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return <span>{ctx.value || placeholder}</span>;
     },
     SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     SelectItem: ({ value, children }: { value: ContactType; children: React.ReactNode }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return (
         <button type="button" onClick={() => ctx.onValueChange?.(value)}>
           {children}
         </button>
       );
     },
-  };
+  }),
+  'lucide-react': () => ({
+    Loader2: IconMock,
+    Mail: IconMock,
+    Phone: IconMock,
+    Building2: IconMock,
+    Briefcase: IconMock,
+    UserCircle: IconMock,
+    Calendar: IconMock,
+    TrendingUp: IconMock,
+    Pencil: IconMock,
+    Trash2: IconMock,
+    UserCheck: IconMock,
+    Plus: IconMock,
+    MessageSquare: IconMock,
+  }),
 });
 
-vi.mock('lucide-react', () => {
-  const Icon = ({ className }: { className?: string }) => <svg className={className} data-testid="icon" />;
+const { MemberDetailsSheet } = loadIsolatedModule<typeof MemberDetailsSheetModule>(
+  cjsRequire,
+  '@/app/(protected)/admin/members/member-details-sheet',
+  ['MemberDetailsSheet'],
+);
 
-  return {
-    Loader2: Icon,
-    Mail: Icon,
-    Phone: Icon,
-    Building2: Icon,
-    Briefcase: Icon,
-    UserCircle: Icon,
-    Calendar: Icon,
-    TrendingUp: Icon,
-    Pencil: Icon,
-    Trash2: Icon,
-    UserCheck: Icon,
-    Plus: Icon,
-    MessageSquare: Icon,
-  };
-});
+function requireElement(element: HTMLElement | undefined, label: string): HTMLElement {
+  if (!element) {
+    throw new Error(`Expected element: ${label}`);
+  }
+  return element;
+}
 
 describe('MemberDetailsSheet - iteration13', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetState();
-    vi.stubGlobal('confirm', vi.fn(() => true));
-    vi.mocked(api.post).mockResolvedValue({ success: true } as never);
-    vi.mocked(api.delete).mockResolvedValue({ success: true } as never);
+    stubGlobal('confirm', vi.fn(() => true));
+    state.apiPost.mockResolvedValue({ success: true });
+    state.apiDelete.mockResolvedValue({ success: true });
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('n’autorise pas l’enregistrement d’une interaction incomplète', () => {
@@ -440,7 +468,7 @@ describe('MemberDetailsSheet - iteration13', () => {
   });
 
   it('ne supprime pas une interaction quand la confirmation est refusée', () => {
-    vi.stubGlobal('confirm', vi.fn(() => false));
+    stubGlobal('confirm', vi.fn(() => false));
 
     const contacts: MemberContact[] = [
       {
@@ -463,7 +491,7 @@ describe('MemberDetailsSheet - iteration13', () => {
       .getAllByRole('button')
       .filter((button) => button.getAttribute('data-size') === 'icon');
 
-    fireEvent.click(iconButtons[0]);
+    fireEvent.click(requireElement(iconButtons[0], 'delete icon button'));
 
     expect(confirm).toHaveBeenCalledWith('Supprimer cette interaction ?');
     expect(state.deleteContactMutate).not.toHaveBeenCalled();
@@ -662,7 +690,7 @@ describe('MemberDetailsSheet - iteration13', () => {
     const iconButtons = screen
       .getAllByRole('button')
       .filter((button) => button.getAttribute('data-size') === 'icon');
-    fireEvent.click(iconButtons[0]);
+    fireEvent.click(requireElement(iconButtons[0], 'delete contact 2 icon button'));
 
     expect(state.deleteContactMutate).toHaveBeenCalledWith('contact-2');
     await waitFor(() => {
@@ -707,7 +735,7 @@ describe('MemberDetailsSheet - iteration13', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /enregistrer/i }));
 
-    expect(api.post).toHaveBeenCalledWith(
+    expect(state.apiPost).toHaveBeenCalledWith(
       '/api/admin/members/john%40example.com/contacts',
       expect.objectContaining({
         type: 'email',
@@ -743,8 +771,8 @@ describe('MemberDetailsSheet - iteration13', () => {
     const iconButtons = screen
       .getAllByRole('button')
       .filter((button) => button.getAttribute('data-size') === 'icon');
-    fireEvent.click(iconButtons[0]);
+    fireEvent.click(requireElement(iconButtons[0], 'delete api icon button'));
 
-    expect(api.delete).toHaveBeenCalledWith('/api/admin/member-contacts/contact-api-delete');
+    expect(state.apiDelete).toHaveBeenCalledWith('/api/admin/member-contacts/contact-api-delete');
   });
 });

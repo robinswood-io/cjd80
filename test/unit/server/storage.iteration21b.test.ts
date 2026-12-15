@@ -1,18 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeTrackingAlertInput, makeTrackingMetricInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type TrackingMetricInput = {
-  entityType: string;
-  entityId?: string;
-  entityEmail?: string;
-  metricType: string;
-  metricValue?: number;
-  metricData?: Record<string, unknown>;
-  description?: string;
-  recordedBy?: string;
-};
 
 type TrackingMetricRow = {
   id: string;
@@ -25,18 +15,6 @@ type TrackingMetricRow = {
   description?: string | null;
   recordedBy?: string | null;
   recordedAt: Date;
-};
-
-type TrackingAlertInput = {
-  entityType: string;
-  entityId?: string;
-  entityEmail?: string;
-  alertType: string;
-  severity?: 'low' | 'medium' | 'high' | 'critical';
-  title: string;
-  message: string;
-  createdBy?: string;
-  expiresAt?: Date;
 };
 
 type TrackingAlertRow = {
@@ -70,13 +48,15 @@ type UpdateChain<T> = {
   };
 };
 
-type QueryFromDefault<T> = {
+type QueryFromDefault = {
   where: ReturnType<typeof vi.fn>;
   orderBy: ReturnType<typeof vi.fn>;
 };
 
-type QueryFromBuilder<T> = {
-  from: (table: unknown) => QueryFromDefault<T>;
+type QueryFromBuilder = {
+  from: (table: unknown) => {
+    $dynamic: () => QueryFromDefault;
+  };
 };
 
 type DbMock = {
@@ -85,7 +65,7 @@ type DbMock = {
   select: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -144,23 +124,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 21b tracking metrics/alerts branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -192,28 +170,29 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: TrackingMetricInput = {
+    const input = makeTrackingMetricInput({
       entityType: 'member',
       entityId: 'm-1',
       entityEmail: 'm1@example.com',
       metricType: 'engagement',
       metricValue: 42,
-      metricData: { source: 'manual' },
+      metricData: JSON.stringify({ source: 'manual' }),
       description: 'Manual boost',
       recordedBy: 'admin@example.com',
-    };
+    });
 
     const result = await storage.createTrackingMetric(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(created);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(created);
     }
 
-    const payload = capturedValues as Record<string, unknown>;
-    expect(payload.metricValue).toBe(42);
-    expect(payload.metricData).toEqual({ source: 'manual' });
-    expect(payload.recordedAt).toBeInstanceOf(Date);
+    const payload = asRecord(capturedValues);
+    expect(payload['metricValue']).toBe(42);
+    expect(payload['metricData']).toBe(JSON.stringify({ source: 'manual' }));
+    expect(payload['recordedAt']).toBeInstanceOf(Date);
   });
 
   it('createTrackingMetric returns DatabaseError on insert failure', async () => {
@@ -228,10 +207,10 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createTrackingMetric({
+    const result = await storage.createTrackingMetric(makeTrackingMetricInput({
       entityType: 'member',
       metricType: 'engagement',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -249,10 +228,12 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
 
     const orderBySpy = vi.fn(async (_ordering: unknown) => rows);
 
-    mockDb.select.mockImplementationOnce((): QueryFromBuilder<TrackingMetricRow> => ({
+    mockDb.select.mockImplementationOnce((): QueryFromBuilder => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: orderBySpy,
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: orderBySpy,
+        }),
       }),
     }));
 
@@ -263,7 +244,8 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).not.toHaveBeenCalled();
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -289,10 +271,12 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const orderBySpy = vi.fn((_ordering: unknown) => ({ limit: limitSpy }));
     const whereSpy = vi.fn((_criteria: unknown) => ({ orderBy: orderBySpy }));
 
-    mockDb.select.mockImplementationOnce((): QueryFromBuilder<TrackingMetricRow> => ({
+    mockDb.select.mockImplementationOnce((): QueryFromBuilder => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: vi.fn(async (_ordering: unknown) => rows),
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: vi.fn(async (_ordering: unknown) => rows),
+        }),
       }),
     }));
 
@@ -303,15 +287,16 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
       entityType: 'member',
       entityId: 'm-22',
       entityEmail: 'm22@example.com',
-      metricType: 'followup',
-      startDate: '2039-01-01',
-      endDate: '2039-12-31',
+      metricType: 'contact',
+      startDate: new Date('2039-01-01'),
+      endDate: new Date('2039-12-31'),
       limit: 5,
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -348,26 +333,27 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: TrackingAlertInput = {
+    const input = makeTrackingAlertInput({
       entityType: 'member',
       entityId: 'm-8',
       alertType: 'stale',
       title: 'Inactivité',
       message: 'Membre inactif',
-    };
+    });
 
     const result = await storage.createTrackingAlert(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(created);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(created);
     }
 
-    const payload = capturedValues as Record<string, unknown>;
-    expect(payload.severity).toBe('medium');
-    expect(payload.isRead).toBe(false);
-    expect(payload.isResolved).toBe(false);
-    expect(payload.createdAt).toBeInstanceOf(Date);
+    const payload = asRecord(capturedValues);
+    expect(payload['severity']).toBe('medium');
+    expect(payload['isRead']).toBe(false);
+    expect(payload['isResolved']).toBe(false);
+    expect(payload['createdAt']).toBeInstanceOf(Date);
   });
 
   it('getTrackingAlerts covers default path and filtered path with limit', async () => {
@@ -392,10 +378,12 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     }));
     const defaultOrderBySpy = vi.fn(async (_ordering: unknown) => defaultRows);
 
-    mockDb.select.mockImplementationOnce((): QueryFromBuilder<TrackingAlertRow> => ({
+    mockDb.select.mockImplementationOnce((): QueryFromBuilder => ({
       from: (_table: unknown) => ({
-        where: defaultWhereSpy,
-        orderBy: defaultOrderBySpy,
+        $dynamic: () => ({
+          where: defaultWhereSpy,
+          orderBy: defaultOrderBySpy,
+        }),
       }),
     }));
 
@@ -403,10 +391,12 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const filteredOrderBySpy = vi.fn((_ordering: unknown) => ({ limit: limitSpy }));
     const filteredWhereSpy = vi.fn((_criteria: unknown) => ({ orderBy: filteredOrderBySpy }));
 
-    mockDb.select.mockImplementationOnce((): QueryFromBuilder<TrackingAlertRow> => ({
+    mockDb.select.mockImplementationOnce((): QueryFromBuilder => ({
       from: (_table: unknown) => ({
-        where: filteredWhereSpy,
-        orderBy: vi.fn(async (_ordering: unknown) => filteredRows),
+        $dynamic: () => ({
+          where: filteredWhereSpy,
+          orderBy: vi.fn(async (_ordering: unknown) => filteredRows),
+        }),
       }),
     }));
 
@@ -416,7 +406,8 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
     const defaultResult = await storage.getTrackingAlerts();
     expect(defaultResult.success).toBe(true);
     if (defaultResult.success) {
-      expect(defaultResult.data).toEqual(defaultRows);
+      const actualDefault: unknown = defaultResult.data;
+      expect(actualDefault).toEqual(defaultRows);
     }
     expect(defaultWhereSpy).not.toHaveBeenCalled();
     expect(defaultOrderBySpy).toHaveBeenCalledTimes(1);
@@ -432,7 +423,8 @@ describe('server/storage.js - iteration 21b tracking metrics/alerts branches', (
 
     expect(filteredResult.success).toBe(true);
     if (filteredResult.success) {
-      expect(filteredResult.data).toEqual(filteredRows);
+      const actualFiltered: unknown = filteredResult.data;
+      expect(actualFiltered).toEqual(filteredRows);
     }
     expect(filteredWhereSpy).toHaveBeenCalledTimes(1);
     expect(filteredOrderBySpy).toHaveBeenCalledTimes(1);

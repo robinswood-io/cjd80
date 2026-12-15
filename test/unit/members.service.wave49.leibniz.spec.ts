@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave49 Leibniz - MembersService.deleteMemberContact NotFound mapping', () => {
   let service: MembersService;
@@ -9,7 +9,7 @@ describe('Wave49 Leibniz - MembersService.deleteMemberContact NotFound mapping',
 
   beforeEach(() => {
     deleteContactMock = vi.fn();
-    const mockedStorage = { instance: { deleteMemberContact: deleteContactMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ deleteMemberContact: deleteContactMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -19,7 +19,7 @@ describe('Wave49 Leibniz - MembersService.deleteMemberContact NotFound mapping',
 
     deleteContactMock.mockResolvedValue({ success: false, error: notFoundError });
 
-    await expect(service.deleteMemberContact('contact-404')).rejects.toThrow(NotFoundException);
+    await expectRejection(service.deleteMemberContact('contact-404'), NotFoundException);
     expect(deleteContactMock).toHaveBeenCalledWith('contact-404');
   });
 });

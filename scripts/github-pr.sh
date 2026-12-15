@@ -114,28 +114,26 @@ create_pr() {
   echo "   Titre: $title"
   echo ""
   
-  local pr_args="--base $base --head $head"
-  
+  local pr_args=(--base "$base" --head "$head")
+
   if [ -n "$title" ]; then
-    pr_args="$pr_args --title \"$title\""
+    pr_args+=(--title "$title")
   fi
-  
+
   if [ -n "$body" ]; then
-    pr_args="$pr_args --body \"$body\""
+    pr_args+=(--body "$body")
   fi
-  
+
   for label in "${labels[@]}"; do
-    pr_args="$pr_args --label \"$label\""
+    pr_args+=(--label "$label")
   done
-  
+
   for reviewer in "${reviewers[@]}"; do
-    pr_args="$pr_args --reviewer \"$reviewer\""
+    pr_args+=(--reviewer "$reviewer")
   done
-  
+
   # Créer la PR
-  gh pr create $pr_args
-  
-  if [ $? -eq 0 ]; then
+  if gh pr create "${pr_args[@]}"; then
     echo "✅ Pull Request créée"
   fi
 }
@@ -197,12 +195,10 @@ merge_pr() {
   echo "   Méthode: $method"
   echo ""
   
-  read -p "Confirmer le merge? (y/N): " confirm
+  read -r -p "Confirmer le merge? (y/N): " confirm
   
   if [[ "$confirm" =~ ^[Yy]$ ]]; then
-    gh pr merge "$pr_number" --$method --delete-branch
-    
-    if [ $? -eq 0 ]; then
+    if gh pr merge "$pr_number" "--$method" --delete-branch; then
       echo "✅ PR mergée avec succès"
     fi
   else
@@ -223,12 +219,10 @@ close_pr() {
   
   echo "❌ Fermeture de la PR #$pr_number..."
   
-  read -p "Confirmer? (y/N): " confirm
+  read -r -p "Confirmer? (y/N): " confirm
   
   if [[ "$confirm" =~ ^[Yy]$ ]]; then
-    gh pr close "$pr_number"
-    
-    if [ $? -eq 0 ]; then
+    if gh pr close "$pr_number"; then
       echo "✅ PR fermée"
     fi
   else
@@ -249,9 +243,7 @@ checkout_pr() {
   
   echo "📥 Checkout de la PR #$pr_number..."
   
-  gh pr checkout "$pr_number"
-  
-  if [ $? -eq 0 ]; then
+  if gh pr checkout "$pr_number"; then
     echo "✅ PR checkoutée"
   fi
 }

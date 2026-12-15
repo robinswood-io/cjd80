@@ -3,6 +3,15 @@
   "compilerOptions": {
     "outDir": "./dist"
   },
-  "include": ["server/**/*", "shared/**/*"],
-  "exclude": ["node_modules", "dist", "client", "**/*.test.ts", "**/*.spec.ts", "**/*.example.ts", "server/firebase-import.ts", "server/storage.ts", "server/import-firebase-data.ts", "server/parse-firebase-dump.ts", "server/scripts/**/*"]
+  "include": [
+    "server/**/*",
+    "shared/**/*",
+    "types/**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "build",
+    ".next"
+  ]
 }

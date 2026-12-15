@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { NetworkSection } from '@/components/network/NetworkSection';
+import type * as NetworkSectionModule from '@/components/network/NetworkSection';
+import { createIsolatedRequire, expectRejection, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 type EntityType = 'member' | 'patron';
 
@@ -39,10 +40,26 @@ type NetworkApiGetResponse = {
   data: unknown;
 };
 
-const state = vi.hoisted(() => ({
-  membersQuery: { data: [], isLoading: false } as QueryState,
-  patronsQuery: { data: [], isLoading: false } as QueryState,
-  connectionsQuery: { data: [], isLoading: false } as QueryState,
+const state: {
+  membersQuery: QueryState;
+  patronsQuery: QueryState;
+  connectionsQuery: QueryState;
+  addIsPending: boolean;
+  removeIsPending: boolean;
+  addShouldError: boolean;
+  removeShouldError: boolean;
+  apiGetMock: ReturnType<typeof vi.fn<(url: string) => Promise<NetworkApiGetResponse>>>;
+  addMutateSpy: ReturnType<typeof vi.fn<(payload: SearchEntityWithType) => void>>;
+  removeMutateSpy: ReturnType<typeof vi.fn<(id: string) => void>>;
+  invalidateQueriesSpy: ReturnType<typeof vi.fn<(args: { queryKey: readonly unknown[] }) => void>>;
+  toastSpy: ReturnType<typeof vi.fn<(args: { title: string; description: string; variant: 'destructive' }) => void>>;
+  addMutationFn: ((entity: SearchEntityWithType) => Promise<unknown>) | null;
+  connectionsQueryFn: (() => Promise<unknown>) | null;
+  connectionsQueryEnabled: boolean | null;
+} = {
+  membersQuery: { data: [], isLoading: false },
+  patronsQuery: { data: [], isLoading: false },
+  connectionsQuery: { data: [], isLoading: false },
   addIsPending: false,
   removeIsPending: false,
   addShouldError: false,
@@ -54,10 +71,10 @@ const state = vi.hoisted(() => ({
   toastSpy: vi.fn<(
     args: { title: string; description: string; variant: 'destructive' },
   ) => void>(),
-  addMutationFn: null as ((entity: SearchEntityWithType) => Promise<unknown>) | null,
-  connectionsQueryFn: null as (() => Promise<unknown>) | null,
-  connectionsQueryEnabled: null as boolean | null,
-}));
+  addMutationFn: null,
+  connectionsQueryFn: null,
+  connectionsQueryEnabled: null,
+};
 
 function resetState(): void {
   state.membersQuery = { data: [], isLoading: false };
@@ -77,31 +94,28 @@ function resetState(): void {
   state.connectionsQueryEnabled = null;
 }
 
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    get: (url: string) => state.apiGetMock(url),
-    post: vi.fn(),
-    delete: vi.fn(),
-  },
-}));
+const IconMock = ({ className }: { className?: string }): React.JSX.Element => (
+  <svg data-testid="icon" className={className} />
+);
 
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: state.toastSpy }),
-}));
+let mutationCallIndex = 0;
 
-vi.mock('@/lib/utils', () => ({
-  cn: (...classes: Array<string | undefined | null | false>) => classes.filter(Boolean).join(' '),
-}));
-
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>(
-    '@tanstack/react-query',
-  );
-
-  let mutationCallIndex = 0;
-
-  return {
-    ...actual,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@/lib/api/client': () => ({
+    api: {
+      get: (url: string) => state.apiGetMock(url),
+      post: vi.fn(),
+      delete: vi.fn(),
+    },
+  }),
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: state.toastSpy }),
+  }),
+  '@/lib/utils': () => ({
+    cn: (...classes: Array<string | undefined | null | false>) => classes.filter(Boolean).join(' '),
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: state.invalidateQueriesSpy,
     }),
@@ -161,76 +175,75 @@ vi.mock('@tanstack/react-query', async () => {
         isPending: state.removeIsPending,
       };
     },
-  };
+  }),
+  '@/components/ui/badge': () => ({
+    Badge: ({ children, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
+      <span {...props}>{children}</span>
+    ),
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      disabled,
+      onClick,
+      type,
+    }: {
+      children: React.ReactNode;
+      disabled?: boolean;
+      onClick?: () => void;
+      type?: 'button' | 'submit' | 'reset';
+    }) => (
+      <button type={type ?? 'button'} disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/popover': () => ({
+    Popover: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    PopoverTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  }),
+  '@/components/ui/command': () => ({
+    Command: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CommandEmpty: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CommandGroup: ({ children, heading }: { children: React.ReactNode; heading?: string }) => (
+      <div>
+        {heading ? <p>{heading}</p> : null}
+        {children}
+      </div>
+    ),
+    CommandInput: ({ placeholder }: { placeholder?: string }) => <input placeholder={placeholder} />,
+    CommandItem: ({
+      children,
+      onSelect,
+    }: {
+      children: React.ReactNode;
+      onSelect?: () => void;
+    }) => (
+      <button type="button" onClick={() => onSelect?.()}>
+        {children}
+      </button>
+    ),
+    CommandList: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  }),
+  'lucide-react': () => ({
+    Network: IconMock,
+    Plus: IconMock,
+    X: IconMock,
+    Loader2: IconMock,
+  }),
 });
 
-vi.mock('@/components/ui/badge', () => ({
-  Badge: ({ children, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
-    <span {...props}>{children}</span>
-  ),
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    disabled,
-    onClick,
-    type,
-  }: {
-    children: React.ReactNode;
-    disabled?: boolean;
-    onClick?: () => void;
-    type?: 'button' | 'submit' | 'reset';
-  }) => (
-    <button type={type ?? 'button'} disabled={disabled} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/popover', () => ({
-  Popover: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/components/ui/command', () => ({
-  Command: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CommandEmpty: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CommandGroup: ({ children, heading }: { children: React.ReactNode; heading?: string }) => (
-    <div>
-      {heading ? <p>{heading}</p> : null}
-      {children}
-    </div>
-  ),
-  CommandInput: ({ placeholder }: { placeholder?: string }) => <input placeholder={placeholder} />,
-  CommandItem: ({
-    children,
-    onSelect,
-  }: {
-    children: React.ReactNode;
-    onSelect?: () => void;
-  }) => (
-    <button type="button" onClick={() => onSelect?.()}>
-      {children}
-    </button>
-  ),
-  CommandList: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('lucide-react', () => {
-  const Icon = ({ className }: { className?: string }) => <svg data-testid="icon" className={className} />;
-  return {
-    Network: Icon,
-    Plus: Icon,
-    X: Icon,
-    Loader2: Icon,
-  };
-});
+const { NetworkSection } = loadIsolatedModule<typeof NetworkSectionModule>(
+  cjsRequire,
+  '@/components/network/NetworkSection',
+  ['NetworkSection'],
+);
 
 describe('network-section iteration32', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mutationCallIndex = 0;
     resetState();
   });
 
@@ -362,7 +375,7 @@ describe('network-section iteration32', () => {
 
     expect(state.addMutationFn).not.toBeNull();
 
-    await expect(
+    await expectRejection(
       state.addMutationFn?.({
         email: 'member.one@example.com',
         firstName: 'Member',
@@ -370,6 +383,7 @@ describe('network-section iteration32', () => {
         company: null,
         type: 'member',
       }) ?? Promise.resolve(undefined),
-    ).rejects.toThrowError('Not in live mode');
+      'Not in live mode',
+    );
   });
 });

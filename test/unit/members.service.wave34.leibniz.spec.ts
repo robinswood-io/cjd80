@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('Wave34 Leibniz - MembersService.createMemberSubscription adds memberEmail', () => {
   let service: MembersService;
@@ -8,7 +8,7 @@ describe('Wave34 Leibniz - MembersService.createMemberSubscription adds memberEm
 
   beforeEach(() => {
     createSubscriptionMock = vi.fn();
-    const mockedStorage = { instance: { createSubscription: createSubscriptionMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ createSubscription: createSubscriptionMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -23,7 +23,9 @@ describe('Wave34 Leibniz - MembersService.createMemberSubscription adds memberEm
       endDate: '2026-12-31',
     });
 
-    expect(result).toEqual({ success: true, data: created });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: created });
     expect(createSubscriptionMock).toHaveBeenCalledWith(
       expect.objectContaining({
         memberEmail: 'member@example.com',

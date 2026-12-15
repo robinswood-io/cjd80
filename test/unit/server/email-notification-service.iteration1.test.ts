@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = {
   success: boolean;
@@ -115,7 +115,7 @@ type PreparedDeps = {
   };
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
@@ -211,13 +211,13 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js - iteration1 targeted coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('getAdminEmails returns Unknown error when storage reports failure without explicit error', async () => {
@@ -233,7 +233,7 @@ describe('server/email-notification-service.js - iteration1 targeted coverage', 
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect((result.error as Error).message).toBe('Unknown error');
+    expect(result.error instanceof Error ? result.error.message : '').toBe('Unknown error');
   });
 
   it('getAdminEmails bypasses cache when forceRefresh is true', async () => {
@@ -277,7 +277,7 @@ describe('server/email-notification-service.js - iteration1 targeted coverage', 
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('Erreur récupération responsable recrutement');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('Erreur récupération responsable recrutement');
   });
 
   it('notifyNewEvent returns admin retrieval failure and skips template/send', async () => {

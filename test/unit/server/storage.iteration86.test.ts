@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createStorage, mockDb, resetStorageTestState, schema, selectBuilder } from './storage.test-helpers';
 
 describe('server/storage.js iteration 86', () => {
@@ -20,13 +20,13 @@ describe('server/storage.js iteration 86', () => {
     });
 
     const storage = createStorage();
-    const result = await storage.updateBudget('budget-86', { amountInCents: 777, notes: 'updated' });
+    const result = await storage.updateBudget('budget-86', { amountInCents: 777, description: 'updated' });
 
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.id).toBe('budget-86');
       expect(result.data.amountInCents).toBe(777);
-      expect(result.data.notes).toBe('updated');
+      expect(result.data.description).toBe('updated');
     }
     expect(mockDb.update).toHaveBeenCalledWith(schema.financialBudgets);
   });

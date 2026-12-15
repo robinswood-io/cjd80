@@ -57,11 +57,11 @@ interface MemberRelation {
   memberEmail: string;
   relatedMemberEmail: string;
   relationType: 'sponsor' | 'team' | 'custom';
-  description?: string;
+  description?: string | undefined;
   createdAt: string;
-  createdBy?: string;
-  member?: Member;
-  relatedMember?: Member;
+  createdBy?: string | undefined;
+  member?: Member | undefined;
+  relatedMember?: Member | undefined;
 }
 
 interface RelationFormData {
@@ -140,7 +140,7 @@ export function RelationsTable() {
     },
   });
 
-  const members = membersData || [];
+  const members = useMemo(() => membersData || [], [membersData]);
 
   // Query pour lister toutes les relations
   const { data: relations = [], isLoading, error } = useQuery({
@@ -187,14 +187,14 @@ export function RelationsTable() {
         title: 'Relation créée',
         description: 'La relation a été créée avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.members.relations.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members.relations.all });
       setCreateDialogOpen(false);
       resetForm();
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -209,14 +209,14 @@ export function RelationsTable() {
         title: 'Relation supprimée',
         description: 'La relation a été supprimée avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.members.relations.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members.relations.all });
       setAlertOpen(false);
       setRelationToDelete(null);
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -306,7 +306,7 @@ export function RelationsTable() {
           <CardDescription>Impossible de charger les relations</CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+          <p className="text-sm text-muted-foreground">{error.message}</p>
         </CardContent>
       </Card>
     );

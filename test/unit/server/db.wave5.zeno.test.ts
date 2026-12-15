@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -9,7 +9,7 @@ describe('server/db.js wave5 zeno branch coverage', () => {
   });
 
   it('configures neon provider with websocket and fetch endpoint settings', () => {
-    class FakeWebSocket {}
+    const FakeWebSocket = function FakeWebSocket(): void {};
 
     const setup = loadDbJsModule({
       databaseUrl: 'postgres://user:pass@project.neon.tech/dbname',
@@ -25,8 +25,9 @@ describe('server/db.js wave5 zeno branch coverage', () => {
 
     const fetchEndpoint = setup.neonConfigRef.fetchEndpoint;
     expect(typeof fetchEndpoint).toBe('function');
-    expect((fetchEndpoint as (host: string) => string)('api.neon.tech')).toBe('https://api.neon.tech/sql');
+    if (typeof fetchEndpoint !== 'function') throw new Error('expected function');
+    expect(fetchEndpoint('api.neon.tech')).toBe('https://api.neon.tech/sql');
 
-    expect(setup.neonPools[0].options.allowExitOnIdle).toBe(false);
+    expect(setup.neonPools[0]?.options.allowExitOnIdle).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -9,14 +9,12 @@ describe('server/db.js wave40 zeno branch coverage', () => {
   });
 
   it('registers SIGTERM then SIGINT with the same close handler reference', () => {
-    loadDbJsModule({
+    const setup = loadDbJsModule({
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'development',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    const sigtermCall = processOnMock.mock.calls.find(([signal]) => signal === 'SIGTERM');
-    const sigintCall = processOnMock.mock.calls.find(([signal]) => signal === 'SIGINT');
+    const sigtermCall = setup.processOnSpy.mock.calls.find(([signal]) => signal === 'SIGTERM');
+    const sigintCall = setup.processOnSpy.mock.calls.find(([signal]) => signal === 'SIGINT');
 
     expect(sigtermCall).toBeDefined();
     expect(sigintCall).toBeDefined();

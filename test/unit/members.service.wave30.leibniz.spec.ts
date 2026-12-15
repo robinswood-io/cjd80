@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('Wave30 Leibniz - MembersService.getAllTasks forwards undefined filters', () => {
   let service: MembersService;
@@ -12,11 +12,9 @@ describe('Wave30 Leibniz - MembersService.getAllTasks forwards undefined filters
       data: [],
     });
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getAllTasks: getAllTasksMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });

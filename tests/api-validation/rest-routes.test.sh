@@ -14,10 +14,12 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 # Initialize results
-echo "{" > "$RESULTS_FILE"
-echo "  \"timestamp\": \"$TIMESTAMP\"," >> "$RESULTS_FILE"
-echo "  \"baseUrl\": \"$BASE_URL\"," >> "$RESULTS_FILE"
-echo "  \"results\": [" >> "$RESULTS_FILE"
+{
+  echo "{"
+  echo "  \"timestamp\": \"$TIMESTAMP\","
+  echo "  \"baseUrl\": \"$BASE_URL\","
+  echo "  \"results\": ["
+} > "$RESULTS_FILE"
 
 FIRST=true
 
@@ -204,9 +206,11 @@ echo "--- LOGS MODULE ---"
 test_endpoint "POST" "/api/logs/frontend-error" "false" "Log frontend error"
 
 # Close JSON
-echo "" >> "$RESULTS_FILE"
-echo "  ]" >> "$RESULTS_FILE"
-echo "}" >> "$RESULTS_FILE"
+{
+  echo ""
+  echo "  ]"
+  echo "}"
+} >> "$RESULTS_FILE"
 
 echo ""
 echo "========================================="

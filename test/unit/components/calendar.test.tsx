@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi } from 'bun:test';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Calendar } from '@/components/ui/calendar';
@@ -24,9 +22,9 @@ describe('Calendar', () => {
 
   it('calls onMonthChange when clicking next month navigation', async () => {
     const user = userEvent.setup();
-    const onMonthChange = vi.fn();
+    const onMonthChange = vi.fn<(...args: unknown[]) => void>();
 
-    const { container } = render(
+    render(
       <Calendar month={new Date(2026, 3, 1)} onMonthChange={onMonthChange} />
     );
 
@@ -40,9 +38,9 @@ describe('Calendar', () => {
 
   it('calls onSelect when clicking a day in single selection mode', async () => {
     const user = userEvent.setup();
-    const onSelect = vi.fn();
+    const onSelect = vi.fn<(...args: unknown[]) => void>();
 
-    const { container } = render(
+    render(
       <Calendar mode="single" month={new Date(2026, 3, 1)} onSelect={onSelect} />
     );
 

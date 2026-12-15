@@ -66,13 +66,11 @@ export function AdminBreadcrumbs() {
       ? 'Événement'
       : pathLabels[segment] || segment.charAt(0).toUpperCase() + segment.slice(1);
 
-    return {
-      label,
-      href,
-    };
+    return href !== undefined ? { label, href } : { label };
   });
 
-  if (segments[0] === 'admin' && settingsChildSegments.has(segments[1])) {
+  const secondSegment = segments[1];
+  if (segments[0] === 'admin' && secondSegment !== undefined && settingsChildSegments.has(secondSegment)) {
     breadcrumbs.splice(1, 0, {
       label: 'Paramètres',
       href: '/admin/settings',

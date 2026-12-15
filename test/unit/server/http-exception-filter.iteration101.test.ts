@@ -1,8 +1,9 @@
-import { ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpException, HttpStatus } from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,16 +23,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 101', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('préserve les champs non sensibles et les null imbriqués', () => {
@@ -52,21 +47,16 @@ describe('http-exception.filter iteration 101', () => {
       },
     };
 
-    filter.catch(new HttpException('Bad request', HttpStatus.BAD_REQUEST), createHost(request, response));
+    filter.catch(new HttpException('Bad request', HttpStatus.BAD_REQUEST), createMockArgumentsHost(request, response));
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    const body = metadata.body as {
-      details: {
-        title: string;
-        count: number;
-        nestedNull: null;
-      };
-    };
-    const query = metadata.query as Record<string, unknown>;
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    const body = asRecord(metadata['body']);
+    const details = asRecord(body['details']);
+    const query = asRecord(metadata['query']);
 
-    expect(query.q).toBe('planning');
-    expect(body.details.title).toBe('Roadmap');
-    expect(body.details.count).toBe(2);
-    expect(body.details.nestedNull).toBeNull();
+    expect(query['q']).toBe('planning');
+    expect(details['title']).toBe('Roadmap');
+    expect(details['count']).toBe(2);
+    expect(details['nestedNull']).toBeNull();
   });
 });

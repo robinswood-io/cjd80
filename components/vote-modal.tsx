@@ -35,21 +35,19 @@ export default function VoteModal({ open, onOpenChange, idea }: VoteModalProps) 
   const [rememberMe, setRememberMe] = useState(true);
 
   useEffect(() => {
-    if (open) {
-      // Prefill form with stored identity if available
-      const storedIdentity = getIdentity();
-      if (storedIdentity) {
-        setFormData({
-          voterName: storedIdentity.name,
-          voterEmail: storedIdentity.email,
-        });
-      }
-    } else {
-      // Only clear if no stored identity or user chose not to remember
-      if (!rememberMe) {
+    queueMicrotask(() => {
+      if (open) {
+        const storedIdentity = getIdentity();
+        if (storedIdentity) {
+          setFormData({
+            voterName: storedIdentity.name,
+            voterEmail: storedIdentity.email,
+          });
+        }
+      } else if (!rememberMe) {
         setFormData({ voterName: "", voterEmail: "" });
       }
-    }
+    });
   }, [open, rememberMe]);
 
   const voteMutation = useMutation({
@@ -68,7 +66,7 @@ export default function VoteModal({ open, onOpenChange, idea }: VoteModalProps) 
       }
 
       // Invalider les queries pour rafraîchir les données
-      queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
       onOpenChange(false);
       toast({
         title: "Vote enregistré avec succès !",
@@ -107,7 +105,7 @@ export default function VoteModal({ open, onOpenChange, idea }: VoteModalProps) 
         title: "Informations effacées",
         description: "Vos informations ont été supprimées",
       });
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible d'effacer les informations",

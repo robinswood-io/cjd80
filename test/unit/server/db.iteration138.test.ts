@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration138 non-development listener branch', () => {
@@ -14,6 +14,8 @@ describe('server/db.js iteration138 non-development listener branch', () => {
     });
 
     const pool = setup.pgPools[0];
+    expect(pool).toBeDefined();
+    if (!pool) throw new Error('Expected pool');
     expect(pool.registeredEvents).toContain('error');
     expect(pool.registeredEvents).not.toContain('connect');
     expect(pool.registeredEvents).not.toContain('remove');

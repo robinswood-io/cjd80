@@ -52,8 +52,8 @@ export function MemberSearchSelect({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          role="combobox"
           aria-expanded={open}
+          aria-haspopup="listbox"
           disabled={disabled}
           className={cn(
             'w-full justify-between font-normal',

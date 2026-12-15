@@ -1,0 +1,59 @@
+diff --git a/libs/MotionControllers.d.ts b/libs/MotionControllers.d.ts
+index b4ac6fcb3c9191cc53537f46806565aba2e5f7bd..906bcd01f93b46db71c13583ce37820ed5758c8a 100644
+--- a/libs/MotionControllers.d.ts
++++ b/libs/MotionControllers.d.ts
+@@ -22,7 +22,7 @@ interface ComponentDescription {
+     gamepadIndices: GamepadIndices;
+     rootNodeName: string;
+     visualResponses: VisualResponses;
+-    touchPointNodeName?: string;
++    touchPointNodeName?: string | undefined;
+ }
+ interface Components {
+     [componentKey: string]: ComponentDescription;
+diff --git a/lines/LineMaterial.d.ts b/lines/LineMaterial.d.ts
+index cae39756928bc94d268dc5bf09b25f5b2c84089f..45ccfca1c0cd72a4a623216b123636203b38879f 100644
+--- a/lines/LineMaterial.d.ts
++++ b/lines/LineMaterial.d.ts
+@@ -1,6 +1,6 @@
+ import { Color, MaterialParameters, ShaderMaterial, Vector2 } from 'three'
+ 
+-export interface LineMaterialParameters extends MaterialParameters {
++export interface LineMaterialParameters extends Omit<MaterialParameters, 'alphaToCoverage'> {
+   alphaToCoverage?: boolean | undefined
+   color?: number | undefined
+   dashed?: boolean | undefined
+diff --git a/loaders/SVGLoader.d.ts b/loaders/SVGLoader.d.ts
+index 406ae30a9640ef1feda8779e73f0e0ac3f6a1d50..838278b79e3392501b50d879ecc44d58ae41a0f5 100644
+--- a/loaders/SVGLoader.d.ts
++++ b/loaders/SVGLoader.d.ts
+@@ -1,11 +1,7 @@
+ import { Loader, LoadingManager, ShapePath, BufferGeometry, Vector2, Shape } from 'three'
+ 
+ export interface SVGResultPaths extends ShapePath {
+-  userData?:
+-    | {
+-        [key: string]: any
+-      }
+-    | undefined
++  userData: Record<string, unknown>
+ }
+ 
+ export interface SVGResult {
+diff --git a/loaders/TGALoader.d.ts b/loaders/TGALoader.d.ts
+index 16e035fbe77122c38efe6ef7db8efc106e194241..8fcec8186cb15bfcd01db3295b376df6ddbf8631 100644
+--- a/loaders/TGALoader.d.ts
++++ b/loaders/TGALoader.d.ts
+@@ -1,4 +1,4 @@
+-import { DataTexture, DataTextureLoader, LoadingManager } from 'three'
++import { DataTexture, DataTextureLoader, DataTextureLoaderTexData, LoadingManager } from 'three'
+ 
+ export class TGALoader extends DataTextureLoader {
+   constructor(manager?: LoadingManager)
+@@ -10,5 +10,5 @@ export class TGALoader extends DataTextureLoader {
+     onError?: (event: ErrorEvent) => void,
+   ): DataTexture
+   loadAsync(url: string, onProgress?: (event: ProgressEvent) => void): Promise<DataTexture>
+-  parse(data: ArrayBuffer): DataTexture
++  parse(data: ArrayBuffer): DataTextureLoaderTexData
+ }

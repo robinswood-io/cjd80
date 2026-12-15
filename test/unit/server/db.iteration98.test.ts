@@ -1,8 +1,5 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
-
-const cjsRequire = createRequire(import.meta.url);
 
 describe('server/db.js iteration98 neon drizzle dev logger callback', () => {
   afterEach(() => {
@@ -11,18 +8,15 @@ describe('server/db.js iteration98 neon drizzle dev logger callback', () => {
   });
 
   it('executes neon logger logQuery callback in development mode', () => {
-    loadDbJsModule({
+    const setup = loadDbJsModule({
       databaseUrl: 'postgresql://user:pass@cluster.neon.tech/appdb',
       nodeEnv: 'development',
     });
+    const drizzleOptions = setup.drizzleNeonMock.mock.calls[0]?.[0];
 
-    const drizzleModule = cjsRequire('drizzle-orm/neon-serverless') as {
-      drizzle: ReturnType<typeof vi.fn>;
-    };
-    const drizzleCalls = drizzleModule.drizzle.mock.calls;
-    const drizzleOptions = drizzleCalls[0]?.[0] as { logger?: { logQuery: (query: string, params: unknown[]) => void } };
-
-    expect(drizzleOptions.logger).toBeDefined();
-    drizzleOptions.logger?.logQuery('SELECT 2', []);
+    expect(drizzleOptions?.logger).toBeDefined();
+    if (typeof drizzleOptions?.logger === 'object') {
+      drizzleOptions.logger.logQuery('SELECT 2', []);
+    }
   });
 });

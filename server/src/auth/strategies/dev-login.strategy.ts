@@ -35,7 +35,7 @@ export class DevLoginStrategy extends PassportStrategy(Strategy, 'dev-login') {
     }
   }
 
-  async validate(email: string, password: string): Promise<Admin> {
+  async validate(email: string, _password: string): Promise<Admin> {
     // CRITICAL: Reject in production
     if (!this.isDevMode) {
       logger.error('[DevLoginStrategy] ❌ Dev login attempted in production!', { email });

@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave5 Leibniz - MembersService.deleteMember NotFound branch', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave5 Leibniz - MembersService.deleteMember NotFound branch', () => {
   beforeEach(() => {
     deleteMemberMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         deleteMember: deleteMemberMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -28,7 +26,7 @@ describe('Wave5 Leibniz - MembersService.deleteMember NotFound branch', () => {
       error: notFoundError,
     });
 
-    await expect(service.deleteMember('ghost@example.com')).rejects.toThrow(NotFoundException);
+    await expectRejection(service.deleteMember('ghost@example.com'), NotFoundException);
     expect(deleteMemberMock).toHaveBeenCalledWith('ghost@example.com');
   });
 });

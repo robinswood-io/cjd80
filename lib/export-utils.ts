@@ -6,7 +6,6 @@ export type ExportRow = Record<string, unknown>;
 type AutoTableOptions = Record<string, unknown>;
 
 // Extend jsPDF type to include autoTable
-// eslint-disable-next-line @typescript-eslint/no-shadow
 declare module 'jspdf' {
   interface jsPDF {
     autoTable: (options: AutoTableOptions) => jsPDF;
@@ -26,8 +25,18 @@ export interface ExportOptions {
   data: ExportRow[];
 }
 
+function stringifyExportValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  if (value instanceof Date) return value.toISOString();
+  return JSON.stringify(value) ?? '';
+}
+
 function sanitizeSpreadsheetCell(value: unknown): string {
-  const text = String(value ?? '');
+  const text = stringifyExportValue(value);
   return /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? `'${text}` : text;
 }
 
@@ -49,7 +58,7 @@ export function exportToCSV({ filename, columns, data }: ExportOptions): void {
 
   const csvContent = [
     headers.join(';'),
-    ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(';'))
+    ...rows.map(row => row.map(cell => `"${cell.replace(/"/g, '""')}"`).join(';'))
   ].join('\n');
 
   const blob = new Blob(['\ufeff' + csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -80,7 +89,7 @@ export function exportToExcel({ filename, title, columns, data }: ExportOptions)
     columns.forEach((col, index) => {
       const maxContentLength = Math.max(
         col.header.length,
-        ...data.map(row => String(row[col.accessor] ?? '').length)
+        ...data.map(row => stringifyExportValue(row[col.accessor]).length)
       );
       worksheet.getColumn(index + 1).width = maxContentLength + 2;
     });
@@ -158,7 +167,7 @@ function formatUnknownDate(value: unknown): string {
 
 function valueOrDash(value: unknown): string {
   if (value === null || value === undefined || value === '') return '-';
-  return String(value);
+  return stringifyExportValue(value);
 }
 
 /**

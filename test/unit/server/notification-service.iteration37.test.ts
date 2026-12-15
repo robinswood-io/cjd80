@@ -1,5 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  asRecord,
+  createIsolatedRequire,
+  expectAny,
+  expectObjectContaining,
+  getSpyArg,
+  loadIsolatedModule,
+  stubEnv,
+  toUnknownArray,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -33,10 +43,10 @@ type NotificationServiceInternal = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternal;
 };
 
-type RunDbQueryImpl = (queryFn: () => Promise<unknown> | unknown, profile: string) => Promise<unknown>;
+type RunDbQueryImpl = (queryFn: () => unknown, profile: string) => Promise<unknown>;
 
 type PreparedDeps = {
   runDbQueryMock: ReturnType<typeof vi.fn<RunDbQueryImpl>>;
@@ -45,45 +55,24 @@ type PreparedDeps = {
   updateSetMock: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
-
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const notificationModulePath = cjsRequire.resolve('../../../server/notification-service.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const webPushModulePath = cjsRequire.resolve('web-push');
 
-const asInternal = (service: NotificationServiceLike): NotificationServiceInternal =>
-  service as unknown as NotificationServiceInternal;
-
-function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
-  cjsRequire.cache[path] = {
-    ...(previous ?? {
-      id: path,
-      filename: path,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: exportsValue,
-  } as CjsCacheModule;
-}
+const asInternal = (service: NotificationServiceInternal): NotificationServiceInternal =>
+  service;
 
 function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectResults?: unknown[] }): PreparedDeps {
-  process.env.VAPID_PUBLIC_KEY = 'iteration37-public-key';
-  process.env.VAPID_PRIVATE_KEY = 'iteration37-private-key';
-  process.env.VAPID_SUBJECT = 'mailto:iteration37@example.com';
+  cjsRequire.resetModules();
+
+  stubEnv('VAPID_PUBLIC_KEY', 'iteration37-public-key');
+  stubEnv('VAPID_PRIVATE_KEY', 'iteration37-private-key');
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration37@example.com');
 
   const runDbQueryMock = vi.fn<RunDbQueryImpl>(
-    async (queryFn: () => Promise<unknown> | unknown, profile: string): Promise<unknown> => {
+    async (queryFn: () => unknown, profile: string): Promise<unknown> => {
       if (options?.runDbQueryImpl) {
         return options.runDbQueryImpl(queryFn, profile);
       }
@@ -96,7 +85,10 @@ function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectRe
 
   const selectResultsQueue = [...(options?.selectResults ?? [])];
 
-  const selectLimitMock = vi.fn(() => (selectResultsQueue.shift() as unknown[]) ?? []);
+  const selectLimitMock = vi.fn(() => {
+    const next = selectResultsQueue.shift();
+    return toUnknownArray(next);
+  });
   const selectWhereMock = vi.fn(() => ({ limit: selectLimitMock }));
   const selectFromMock = vi.fn(() => ({ where: selectWhereMock }));
   const selectMock = vi.fn(() => ({ from: selectFromMock }));
@@ -108,7 +100,7 @@ function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectRe
   const updateSetMock = vi.fn(() => ({ where: updateWhereMock }));
   const updateMock = vi.fn(() => ({ set: updateSetMock }));
 
-  setCjsModule(dbModulePath, {
+  cjsRequire.mockModule(dbModulePath, () => ({
     runDbQuery: runDbQueryMock,
     db: {
       select: selectMock,
@@ -118,20 +110,19 @@ function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectRe
         where: vi.fn(async () => undefined),
       })),
     },
-  });
+  }));
 
-  setCjsModule(loggerModulePath, {
+  cjsRequire.mockModule(loggerModulePath, () => ({
     logger: {
       info: vi.fn(),
       warn: vi.fn(),
       error: vi.fn(),
       debug: vi.fn(),
     },
-  });
+  }));
 
   const sendNotificationMock = vi.fn(async () => undefined);
-  setCjsModule(webPushModulePath, {
-    __esModule: true,
+  cjsRequire.mockModule(webPushModulePath, () => ({
     default: {
       setVapidDetails: vi.fn(),
       sendNotification: sendNotificationMock,
@@ -140,7 +131,7 @@ function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectRe
         privateKey: 'generated-private',
       })),
     },
-  });
+  }));
 
   return {
     runDbQueryMock,
@@ -151,21 +142,26 @@ function setupDependencies(options?: { runDbQueryImpl?: RunDbQueryImpl; selectRe
 }
 
 function loadNotificationModule(): NotificationServiceModule {
-  delete cjsRequire.cache[notificationModulePath];
-  return cjsRequire(notificationModulePath) as NotificationServiceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    notificationModulePath,
+    ['NotificationService'],
+  );
 }
 
 describe('server/notification-service.js iteration37 - uncovered tails and db branch callbacks', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    delete process.env.PUSH_BATCH_SIZE;
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
-    delete cjsRequire.cache[notificationModulePath];
-    delete cjsRequire.cache[dbModulePath];
-    delete cjsRequire.cache[loggerModulePath];
-    delete cjsRequire.cache[webPushModulePath];
+    unstubAllEnvs();
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('executes addSubscription insert and update callbacks to raise db-side function coverage', async () => {
@@ -193,19 +189,19 @@ describe('server/notification-service.js iteration37 - uncovered tails and db br
     expect(updateResult).toBe(true);
 
     expect(deps.insertValuesMock).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expectObjectContaining({
         endpoint: 'https://push.example/sub-37',
         userEmail: null,
-        createdAt: expect.any(Date),
-        updatedAt: expect.any(Date),
+        createdAt: expectAny(Date),
+        updatedAt: expectAny(Date),
       }),
     );
     expect(deps.updateSetMock).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expectObjectContaining({
         p256dh: 'k-37-upd',
         auth: 'a-37-upd',
         userEmail: 'member37@example.com',
-        updatedAt: expect.any(Date),
+        updatedAt: expectAny(Date),
       }),
     );
 
@@ -214,7 +210,7 @@ describe('server/notification-service.js iteration37 - uncovered tails and db br
   });
 
   it('covers tail helpers getStats, resolveBatchSize and getStatusCode object branch', () => {
-    process.env.PUSH_BATCH_SIZE = '25';
+    stubEnv('PUSH_BATCH_SIZE', '25');
     setupDependencies();
     const { NotificationService } = loadNotificationModule();
     const service = new NotificationService();
@@ -265,20 +261,17 @@ describe('server/notification-service.js iteration37 - uncovered tails and db br
     );
 
     expect(ok).toBe(true);
-    const payload = deps.sendNotificationMock.mock.calls[0]?.[1];
+    const payload = getSpyArg(deps.sendNotificationMock.mock.calls, 0, 1);
     expect(typeof payload).toBe('string');
-    const parsedPayload = JSON.parse(payload as string) as {
-      icon: string;
-      badge: string;
-      tag: string;
-      data: Record<string, unknown>;
-      actions: Array<{ action: string; title: string }>;
-    };
+    if (typeof payload !== 'string') {
+      throw new Error('Expected serialized JSON string payload');
+    }
+    const parsedPayload = asRecord(JSON.parse(payload));
 
-    expect(parsedPayload.icon).toBe('/icons/custom.svg');
-    expect(parsedPayload.badge).toBe('/icons/badge.svg');
-    expect(parsedPayload.tag).toBe('custom-tag-37');
-    expect(parsedPayload.data).toEqual({ section: 'ops', id: '37' });
-    expect(parsedPayload.actions).toEqual([{ action: 'open', title: 'Ouvrir' }]);
+    expect(parsedPayload['icon']).toBe('/icons/custom.svg');
+    expect(parsedPayload['badge']).toBe('/icons/badge.svg');
+    expect(parsedPayload['tag']).toBe('custom-tag-37');
+    expect(parsedPayload['data']).toEqual({ section: 'ops', id: '37' });
+    expect(parsedPayload['actions']).toEqual([{ action: 'open', title: 'Ouvrir' }]);
   });
 });

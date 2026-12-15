@@ -81,6 +81,18 @@ interface MemberContact {
   createdAt: string;
 }
 
+const CONTACT_TYPE_MAP = new Map<string, MemberContact['type']>([
+  ['meeting', 'meeting'],
+  ['email', 'email'],
+  ['call', 'call'],
+  ['lunch', 'lunch'],
+  ['event', 'event'],
+]);
+
+function toContactType(value: string): MemberContact['type'] | undefined {
+  return CONTACT_TYPE_MAP.get(value);
+}
+
 interface MemberDetailsData {
   member: Member;
   tags: Array<{ id: string; name: string; color?: string }>;
@@ -152,8 +164,9 @@ export function MemberDetailsSheet({
   const detailsQuery = useQuery({
     queryKey: queryKeys.members.detail(email || ''),
     queryFn: async () => {
+      if (!email) throw new Error('Email requis');
       const response = await api.get<{ success: boolean; data: MemberDetailsData }>(
-        `/api/admin/members/${encodeURIComponent(email!)}/details`
+        `/api/admin/members/${encodeURIComponent(email)}/details`
       );
       return response;
     },
@@ -163,8 +176,9 @@ export function MemberDetailsSheet({
   const activitiesQuery = useQuery({
     queryKey: [...queryKeys.members.detail(email || ''), 'activities'],
     queryFn: async () => {
+      if (!email) throw new Error('Email requis');
       const response = await api.get<{ success: boolean; data: Activity[] }>(
-        `/api/admin/members/${encodeURIComponent(email!)}/activities`
+        `/api/admin/members/${encodeURIComponent(email)}/activities`
       );
       return response;
     },
@@ -174,8 +188,9 @@ export function MemberDetailsSheet({
   const contactsQuery = useQuery({
     queryKey: [...queryKeys.members.detail(email || ''), 'contacts'],
     queryFn: async () => {
+      if (!email) throw new Error('Email requis');
       const response = await api.get<{ success: boolean; data: MemberContact[] }>(
-        `/api/admin/members/${encodeURIComponent(email!)}/contacts`
+        `/api/admin/members/${encodeURIComponent(email)}/contacts`
       );
       return response;
     },
@@ -184,8 +199,9 @@ export function MemberDetailsSheet({
 
   const createContactMutation = useMutation({
     mutationFn: async (data: { type: MemberContact['type']; subject: string; date: string; description: string; duration?: number; notes?: string }) => {
+      if (!email) throw new Error('Email requis');
       return await api.post<{ success: boolean; data: MemberContact }>(
-        `/api/admin/members/${encodeURIComponent(email!)}/contacts`,
+        `/api/admin/members/${encodeURIComponent(email)}/contacts`,
         data
       );
     },
@@ -224,15 +240,17 @@ export function MemberDetailsSheet({
   };
 
   const handleAddContact = () => {
-    if (!newContact.type || !newContact.subject || !newContact.date || !newContact.description) return;
+    const contactType = toContactType(newContact.type);
+    if (!contactType || !newContact.subject || !newContact.date || !newContact.description) return;
 
+    const parsedDuration = newContact.duration ? parseInt(newContact.duration, 10) : undefined;
     createContactMutation.mutate({
-      type: newContact.type as MemberContact['type'],
+      type: contactType,
       subject: newContact.subject,
       date: newContact.date,
       description: newContact.description,
-      notes: newContact.notes || undefined,
-      duration: newContact.duration ? parseInt(newContact.duration, 10) : undefined,
+      ...(newContact.notes ? { notes: newContact.notes } : {}),
+      ...(parsedDuration !== undefined && !Number.isNaN(parsedDuration) ? { duration: parsedDuration } : {}),
     });
   };
 
@@ -623,7 +641,10 @@ export function MemberDetailsSheet({
               <Label htmlFor="contact-type">Type *</Label>
               <Select
                 value={newContact.type}
-                onValueChange={(val) => setNewContact(prev => ({ ...prev, type: val as MemberContact['type'] }))}
+                onValueChange={(val) => {
+                  const ct = toContactType(val);
+                  if (ct) setNewContact(prev => ({ ...prev, type: ct }));
+                }}
               >
                 <SelectTrigger id="contact-type">
                   <SelectValue placeholder="Sélectionner un type" />

@@ -29,6 +29,17 @@ type QueryClient = {
   release: () => void;
 };
 
+function isQueryClient(value: unknown): value is QueryClient {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'query' in value &&
+    typeof value.query === 'function' &&
+    'release' in value &&
+    typeof value.release === 'function'
+  );
+}
+
 export class DatabaseResilience {
   private circuitBreaker: CircuitBreaker;
   private statusCache: Map<string, CachedStatus> = new Map();
@@ -60,7 +71,6 @@ export class DatabaseResilience {
       timeout = 10000,
       retry = true,
       retryConfig = {},
-      cacheable = false
     } = options;
 
     const config = { ...this.defaultRetryConfig, ...retryConfig };
@@ -124,13 +134,17 @@ export class DatabaseResilience {
       // Query simple avec timeout court (2s)
       await this.executeQuery(
         async () => {
-          const client = await this.pool.connect();
+          const client: unknown = await this.pool.connect();
           try {
             // Type-safe query pour Neon et PostgreSQL standard
             // Les deux pools supportent query() avec une string simple
-            await (client as unknown as QueryClient).query('SELECT 1');
+            if (isQueryClient(client)) {
+              await client.query('SELECT 1');
+            }
           } finally {
-            client.release();
+            if (isQueryClient(client)) {
+              client.release();
+            }
           }
         },
         {
@@ -213,9 +227,9 @@ export class DatabaseResilience {
   async poolHealthCheck(): Promise<StatusCheck> {
     try {
       const stats = {
-        totalCount: (this.pool as NeonPool | PgPool).totalCount,
-        idleCount: (this.pool as NeonPool | PgPool).idleCount,
-        waitingCount: (this.pool as NeonPool | PgPool).waitingCount,
+        totalCount: this.pool.totalCount,
+        idleCount: this.pool.idleCount,
+        waitingCount: this.pool.waitingCount,
       };
 
       const utilization = (stats.totalCount - stats.idleCount) / 20 * 100; // max 20 connexions

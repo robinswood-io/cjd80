@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
@@ -18,23 +19,15 @@ type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
+const schema = loadIsolatedModule<SchemaModule>(cjsRequire, schemaPath, ['admins', 'ideas', 'events']);
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -52,7 +45,7 @@ const loggerMock: LoggerMock = {
 };
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -62,7 +55,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -90,11 +83,9 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
@@ -118,14 +109,14 @@ function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration 32 KPI branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -135,7 +126,6 @@ describe('server/storage.js - iteration 32 KPI branches', () => {
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
     const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000).toISOString();
     const fortyFiveDaysAgo = new Date(now.getTime() - 45 * 24 * 60 * 60 * 1000).toISOString();
-    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
     const inTwoYears = new Date(now.getTime() + 2 * 365 * 24 * 60 * 60 * 1000).toISOString();
     const twoYearsAgo = new Date(now.getTime() - 2 * 365 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -174,8 +164,9 @@ describe('server/storage.js - iteration 32 KPI branches', () => {
       expect(result.data.sponsorships.activeSponsorships).toBe(2);
       expect(result.data.sponsorships.totalSponsorships).toBe(3);
       expect(result.data.sponsorships.averageAmount).toBe(3333);
-      expect(result.data.sponsorships.byLevel).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.sponsorships.byLevel,
+        expectArrayContaining([
           { level: 'gold', count: 2, totalAmount: 8000 },
           { level: 'silver', count: 1, totalAmount: 2000 },
         ]),
@@ -252,8 +243,9 @@ describe('server/storage.js - iteration 32 KPI branches', () => {
 
       expect(result.data.activities.total).toBe(3);
       expect(result.data.activities.averagePerMember).toBe(1.5);
-      expect(result.data.activities.byType).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.activities.byType,
+        expectArrayContaining([
           { type: 'meeting', count: 2 },
           { type: 'event', count: 1 },
         ]),

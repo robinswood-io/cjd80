@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -18,7 +18,7 @@ describe('server/db.js wave22 zeno branch coverage', () => {
     const result = await setup.module.runDbQuery(async () => payload, 'complex');
 
     expect(result).toEqual(payload);
-    const options = setup.executeQueryMock.mock.calls[0]?.[1] as { timeout: number; retry: boolean } | undefined;
+    const options = setup.executeQueryMock.mock.calls[0]?.[1];
     expect(options).toEqual({ timeout: 10000, retry: true });
   });
 });

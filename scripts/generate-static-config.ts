@@ -2,10 +2,10 @@ import { writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 // Note: Import with .js extension even though source is .ts (TypeScript/ESM convention)
-import { brandingCore, getAppName, getShortAppName } from '../lib/config/branding-core.js';
+import { brandingCore, getAppName, getShortAppName } from '../lib/config/branding-core';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = dirname(currentFilename);
 
 function generateIndexHtml() {
   return `<!DOCTYPE html>
@@ -160,7 +160,7 @@ function generateManifest() {
 }
 
 function main() {
-  const projectRoot = join(__dirname, '..');
+  const projectRoot = join(currentDirname, '..');
   
   const indexHtmlPath = join(projectRoot, 'client/index.html');
   const manifestPath = join(projectRoot, 'client/public/manifest.json');

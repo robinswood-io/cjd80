@@ -3,6 +3,16 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { NotificationsGeneratorService } from './notifications-generator.service';
 import { NotificationsService } from './notifications.service';
 
+function formatError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  try {
+    return JSON.stringify(error) ?? 'Erreur inconnue';
+  } catch {
+    return 'Erreur inconnue';
+  }
+}
+
 /**
  * Scheduler pour la génération automatique de notifications
  * Exécute les tâches de génération à intervalles réguliers
@@ -36,7 +46,7 @@ export class NotificationsScheduler {
         `tâches en retard: ${result.overdueTasks}, événements: ${result.upcomingEvents})`
       );
     } catch (error) {
-      this.logger.error(`Erreur lors de la génération quotidienne de notifications: ${error}`);
+      this.logger.error(`Erreur lors de la génération quotidienne de notifications: ${formatError(error)}`);
     }
   }
 
@@ -58,7 +68,7 @@ export class NotificationsScheduler {
         this.logger.log(`${count} alerte(s) de tâches en retard créée(s)`);
       }
     } catch (error) {
-      this.logger.error(`Erreur lors de la vérification des tâches en retard: ${error}`);
+      this.logger.error(`Erreur lors de la vérification des tâches en retard: ${formatError(error)}`);
     }
   }
 
@@ -80,7 +90,7 @@ export class NotificationsScheduler {
         this.logger.log(`${count} rappel(s) d'événements à venir créé(s)`);
       }
     } catch (error) {
-      this.logger.error(`Erreur lors de la vérification des événements à venir: ${error}`);
+      this.logger.error(`Erreur lors de la vérification des événements à venir: ${formatError(error)}`);
     }
   }
 
@@ -100,7 +110,7 @@ export class NotificationsScheduler {
       const count = await this.notificationsService.deleteOldNotifications(30);
       this.logger.log(`${count} notification(s) ancienne(s) supprimée(s)`);
     } catch (error) {
-      this.logger.error(`Erreur lors du nettoyage des anciennes notifications: ${error}`);
+      this.logger.error(`Erreur lors du nettoyage des anciennes notifications: ${formatError(error)}`);
     }
   }
 }

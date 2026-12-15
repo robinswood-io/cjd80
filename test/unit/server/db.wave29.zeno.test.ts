@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -9,14 +9,12 @@ describe('server/db.js wave29 zeno branch coverage', () => {
   });
 
   it('exposes SIGTERM and SIGINT shutdown handlers via process.on', () => {
-    loadDbJsModule({
+    const setup = loadDbJsModule({
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'testing',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    expect(processOnMock).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
-    expect(processOnMock).toHaveBeenCalledWith('SIGINT', expect.any(Function));
+    expect(setup.processOnSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
+    expect(setup.processOnSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
   });
 });
 

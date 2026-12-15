@@ -182,7 +182,8 @@ function DetailSkeleton() {
 export default function PatronDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const id = params.id as string;
+  const rawId = params['id'];
+  const id = typeof rawId === 'string' ? rawId : '';
 
   const { data: patron, isLoading, error } = useQuery({
     queryKey: queryKeys.patrons.detail(id),

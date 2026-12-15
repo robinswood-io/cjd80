@@ -1,26 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import { logger } from '../../../server/lib/logger';
+import { asRecord, expectAny, hasObjectKeys } from '../../utils/bun-test-compat';
 
 type SerializableRecord = Record<string | symbol, unknown>;
-
-type LoggerTransport = {
-  name?: string;
-  level?: string;
-};
 
 type LoggerFormat = {
   options?: Record<string, unknown>;
   transform: (info: SerializableRecord, options?: unknown) => SerializableRecord | false;
 };
 
-type LoggerLike = {
-  level: string;
-  levels: Record<string, number>;
-  format: LoggerFormat;
-  transports: LoggerTransport[];
-};
-
-type LoggerModule = {
-  logger: LoggerLike;
+type LoggerTransportLike = {
+  name?: string;
+  level?: string;
 };
 
 const MESSAGE_SYMBOL = Symbol.for('message');
@@ -28,58 +19,83 @@ const MESSAGE_SYMBOL = Symbol.for('message');
 const parseFormattedMessage = (formattedInfo: SerializableRecord): Record<string, unknown> => {
   const serialized = formattedInfo[MESSAGE_SYMBOL];
   expect(typeof serialized).toBe('string');
-  return JSON.parse(serialized as string) as Record<string, unknown>;
+  if (typeof serialized !== 'string') {
+    throw new Error('Expected serialized log string');
+  }
+  const parsed: unknown = JSON.parse(serialized);
+  return asRecord(parsed);
 };
 
-describe('server/lib/logger.js - iteration 4 targeted tests', () => {
-  it('exposes expected log levels and transports', async () => {
-    const module = (await import('../../../server/lib/logger.js')) as LoggerModule;
-    const { logger } = module;
+function getLoggerFormat(): LoggerFormat {
+  const formatVal: unknown = Reflect.get(logger, 'format');
+  if (!hasObjectKeys<LoggerFormat>(formatVal, ['transform'])) {
+    throw new Error('Expected logger.format with transform');
+  }
+  return formatVal;
+}
 
-    expect(['debug', 'info', 'warn', 'error']).toContain(logger.level);
-    expect(logger.levels).toMatchObject({
-      error: expect.any(Number),
-      warn: expect.any(Number),
-      info: expect.any(Number),
-      debug: expect.any(Number),
+function getLoggerTransports(): LoggerTransportLike[] {
+  const transportsVal: unknown = Reflect.get(logger, 'transports');
+  if (!Array.isArray(transportsVal)) {
+    throw new Error('Expected logger.transports array');
+  }
+  return transportsVal.map((t: unknown) => {
+    const rec = asRecord(t);
+    return {
+      ...(typeof rec['name'] === 'string' ? { name: rec['name'] } : {}),
+      ...(typeof rec['level'] === 'string' ? { level: rec['level'] } : {}),
+    };
+  });
+}
+
+describe('server/lib/logger.js - iteration 4 targeted tests', () => {
+  it('exposes expected log levels and transports', () => {
+    const level: unknown = Reflect.get(logger, 'level');
+    const levels: unknown = Reflect.get(logger, 'levels');
+    const transports = getLoggerTransports();
+
+    expect(['debug', 'info', 'warn', 'error']).toContain(String(level));
+    expect(levels).toMatchObject({
+      error: expectAny(Number),
+      warn: expectAny(Number),
+      info: expectAny(Number),
+      debug: expectAny(Number),
     });
 
-    expect(logger.transports.some((transport) => transport.name === 'console')).toBe(true);
-    expect(logger.transports.some((transport) => transport.level === 'error')).toBe(true);
+    expect(transports.some((transport) => transport.name === 'console')).toBe(true);
+    expect(transports.some((transport) => transport.level === 'error')).toBe(true);
   });
 
-  it('applies timestamped JSON format on log entries', async () => {
-    const module = (await import('../../../server/lib/logger.js')) as LoggerModule;
-    const { logger } = module;
-
-    const formatted = logger.format.transform(
+  it('applies timestamped JSON format on log entries', () => {
+    const format = getLoggerFormat();
+    const formatted = format.transform(
       {
         level: 'info',
         message: 'healthcheck completed',
         requestId: 'req-42',
       },
-      logger.format.options,
+      format.options,
     );
 
     expect(formatted).not.toBe(false);
-    const safeFormatted = formatted as SerializableRecord;
-    expect(typeof safeFormatted.timestamp).toBe('string');
-    expect((safeFormatted.timestamp as string)).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    if (formatted === false) return;
+    expect(typeof formatted['timestamp']).toBe('string');
+    if (typeof formatted['timestamp'] === 'string') {
+      expect(formatted['timestamp']).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    }
 
-    const parsed = parseFormattedMessage(safeFormatted);
+    const parsed = parseFormattedMessage(formatted);
     expect(parsed).toMatchObject({
       level: 'info',
       message: 'healthcheck completed',
       requestId: 'req-42',
-      timestamp: expect.any(String),
+      timestamp: expectAny(String),
     });
   });
 
-  it('redacts sensitive payload fields recursively and at top-level', async () => {
-    const module = (await import('../../../server/lib/logger.js')) as LoggerModule;
-    const { logger } = module;
-
-    const formatted = logger.format.transform(
+  it('redacts sensitive payload fields recursively and at top-level', () => {
+    const format = getLoggerFormat();
+    const formatted = format.transform(
       {
         level: 'info',
         message: 'web-push payload',
@@ -97,45 +113,47 @@ describe('server/lib/logger.js - iteration 4 targeted tests', () => {
           },
         },
       },
-      logger.format.options,
+      format.options,
     );
 
     expect(formatted).not.toBe(false);
-    const parsed = parseFormattedMessage(formatted as SerializableRecord);
+    if (formatted === false) return;
+    const parsed = parseFormattedMessage(formatted);
 
-    expect(parsed.token).toBe('[REDACTED]');
+    expect(parsed['token']).toBe('[REDACTED]');
 
-    const parsedSubscription = parsed.subscription as Record<string, unknown>;
-    expect(parsedSubscription.endpoint).toBe('https://push.example/subscription/abc');
-    expect(parsedSubscription.auth).toBe('[REDACTED]');
-    expect(parsedSubscription.p256dh).toBe('[REDACTED]');
+    const parsedSubscription = asRecord(parsed['subscription']);
+    expect(parsedSubscription['endpoint']).toBe('https://push.example/subscription/abc');
+    expect(parsedSubscription['auth']).toBe('[REDACTED]');
+    expect(parsedSubscription['p256dh']).toBe('[REDACTED]');
 
-    const parsedPayload = parsed.payload as Record<string, unknown>;
-    expect(parsedPayload.sessionId).toBe('[REDACTED]');
-    const nestedPayload = parsedPayload.nested as Record<string, unknown>;
-    expect(nestedPayload.apiKey).toBe('[REDACTED]');
-    expect(nestedPayload.safe).toBe('visible-value');
+    const parsedPayload = asRecord(parsed['payload']);
+    expect(parsedPayload['sessionId']).toBe('[REDACTED]');
+    const nestedPayload = asRecord(parsedPayload['nested']);
+    expect(nestedPayload['apiKey']).toBe('[REDACTED]');
+    expect(nestedPayload['safe']).toBe('visible-value');
   });
 
-  it('serializes Error metadata with message and stack', async () => {
-    const module = (await import('../../../server/lib/logger.js')) as LoggerModule;
-    const { logger } = module;
-
-    const formatted = logger.format.transform(
+  it('serializes Error metadata with message and stack', () => {
+    const format = getLoggerFormat();
+    const formatted = format.transform(
       {
         level: 'error',
         message: 'smtp send failed',
         error: new Error('SMTP timeout'),
       },
-      logger.format.options,
+      format.options,
     );
 
     expect(formatted).not.toBe(false);
-    const parsed = parseFormattedMessage(formatted as SerializableRecord);
+    if (formatted === false) return;
+    const parsed = parseFormattedMessage(formatted);
 
-    const parsedError = parsed.error as Record<string, unknown>;
-    expect(parsedError.message).toBe('SMTP timeout');
-    expect(typeof parsedError.stack).toBe('string');
-    expect((parsedError.stack as string)).toContain('SMTP timeout');
+    const parsedError = asRecord(parsed['error']);
+    expect(parsedError['message']).toBe('SMTP timeout');
+    expect(typeof parsedError['stack']).toBe('string');
+    if (typeof parsedError['stack'] === 'string') {
+      expect(parsedError['stack']).toContain('SMTP timeout');
+    }
   });
 });

@@ -1,8 +1,15 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import { firstValueFrom, of, throwError } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { DbMonitoringInterceptor } from './db-monitoring.interceptor';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../../../test/utils/bun-test-compat';
+import type { DbMonitoringInterceptor as DbMonitoringInterceptorType } from './db-monitoring.interceptor';
 
 type PoolStats = {
   idleCount: number;
@@ -10,56 +17,57 @@ type PoolStats = {
   waitingCount: number;
 };
 
-const dbMocks = vi.hoisted(() => ({
-  getPoolStats: vi.fn<() => PoolStats>(),
-}));
-
-vi.mock('../../../db', () => ({
-  getPoolStats: dbMocks.getPoolStats,
-}));
-
 type MockRequest = {
   method: string;
   path: string;
 };
 
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
 const createExecutionContext = (request: MockRequest): ExecutionContext => {
-  return {
-    switchToHttp: () => ({
-      getRequest: () => request,
-      getResponse: () => undefined,
-      getNext: () => undefined,
-    }),
-  } as unknown as ExecutionContext;
+  const context = new ExecutionContextHost([request, undefined, undefined]);
+  context.setType('http');
+  return context;
 };
 
 describe('DbMonitoringInterceptor', () => {
-  const originalNodeEnv = process.env.NODE_ENV;
+  let DbMonitoringInterceptorCtor: typeof DbMonitoringInterceptorType;
+  let getPoolStatsMock: ReturnType<typeof vi.fn<() => PoolStats>>;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.restoreAllMocks();
+    cjsRequire.resetModules();
 
-    dbMocks.getPoolStats.mockReturnValue({
+    getPoolStatsMock = vi.fn<() => PoolStats>(() => ({
       idleCount: 2,
       totalCount: 5,
       waitingCount: 1,
-    });
+    }));
+
+    cjsRequire.mockModule('../../../db', () => ({
+      getPoolStats: getPoolStatsMock,
+    }));
+
+    DbMonitoringInterceptorCtor = loadIsolatedModule<{
+      DbMonitoringInterceptor: typeof DbMonitoringInterceptorType;
+    }>(cjsRequire, './db-monitoring.interceptor', ['DbMonitoringInterceptor']).DbMonitoringInterceptor;
   });
 
   afterEach(() => {
-    process.env.NODE_ENV = originalNodeEnv;
+    unstubAllEnvs();
+    vi.restoreAllMocks();
+    cjsRequire.resetModules();
   });
 
   it('returns handler result and logs pool metrics in development on success', async () => {
-    process.env.NODE_ENV = 'development';
+    stubEnv('NODE_ENV', 'development');
 
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const logSpy = spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    vi.spyOn(Date, 'now').mockReturnValueOnce(1_000).mockReturnValueOnce(1_050);
+    spyOn(Date, 'now').mockReturnValueOnce(1_000).mockReturnValueOnce(1_050);
 
-    const interceptor = new DbMonitoringInterceptor();
+    const interceptor = new DbMonitoringInterceptorCtor();
     const context = createExecutionContext({ method: 'GET', path: '/health' });
 
     const payload = { ok: true };
@@ -68,7 +76,7 @@ describe('DbMonitoringInterceptor', () => {
     const result = await firstValueFrom(interceptor.intercept(context, next));
 
     expect(result).toEqual(payload);
-    expect(dbMocks.getPoolStats).toHaveBeenCalledTimes(1);
+    expect(getPoolStatsMock).toHaveBeenCalledTimes(1);
     expect(logSpy).toHaveBeenCalledTimes(1);
     expect(logSpy).toHaveBeenCalledWith(
       '[DB Monitor] Pool stats: 2/5 connexions (1 en attente)',
@@ -77,20 +85,20 @@ describe('DbMonitoringInterceptor', () => {
   });
 
   it('warns on slow request in success path', async () => {
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
 
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const logSpy = spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    vi.spyOn(Date, 'now').mockReturnValueOnce(2_000).mockReturnValueOnce(3_120);
+    spyOn(Date, 'now').mockReturnValueOnce(2_000).mockReturnValueOnce(3_120);
 
-    const interceptor = new DbMonitoringInterceptor();
+    const interceptor = new DbMonitoringInterceptorCtor();
     const context = createExecutionContext({ method: 'POST', path: '/api/orders' });
     const next: CallHandler = { handle: () => of({ created: true }) };
 
     await firstValueFrom(interceptor.intercept(context, next));
 
-    expect(dbMocks.getPoolStats).not.toHaveBeenCalled();
+    expect(getPoolStatsMock).not.toHaveBeenCalled();
     expect(logSpy).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(
@@ -99,13 +107,13 @@ describe('DbMonitoringInterceptor', () => {
   });
 
   it('propagates error and warns on slow request with error', async () => {
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
 
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    vi.spyOn(Date, 'now').mockReturnValueOnce(4_000).mockReturnValueOnce(5_250);
+    spyOn(Date, 'now').mockReturnValueOnce(4_000).mockReturnValueOnce(5_250);
 
-    const interceptor = new DbMonitoringInterceptor();
+    const interceptor = new DbMonitoringInterceptorCtor();
     const context = createExecutionContext({ method: 'DELETE', path: '/api/orders/42' });
 
     const boom = new Error('db failed');
@@ -113,7 +121,8 @@ describe('DbMonitoringInterceptor', () => {
       handle: () => throwError(() => boom),
     };
 
-    await expect(firstValueFrom(interceptor.intercept(context, next))).rejects.toBe(boom);
+    const caught = await expectRejection(firstValueFrom(interceptor.intercept(context, next)));
+    expect(caught).toBe(boom);
 
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(

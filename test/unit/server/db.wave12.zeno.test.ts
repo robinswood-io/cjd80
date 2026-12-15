@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -22,12 +22,12 @@ describe('server/db.js wave12 zeno branch coverage', () => {
     expect(setup.neonPools).toHaveLength(1);
     expect(setup.pgPools).toHaveLength(0);
 
-    expect(setup.neonPools[0].options.min).toBe(1);
-    expect(setup.neonPools[0].options.max).toBe(2);
-    expect(setup.neonPools[0].options.connectionTimeoutMillis).toBe(5000);
-    expect(setup.neonPools[0].options.idleTimeoutMillis).toBe(30000);
-    expect(setup.neonPools[0].options.maxUses).toBe(1000);
+    expect(setup.neonPools[0]?.options.min).toBe(1);
+    expect(setup.neonPools[0]?.options.max).toBe(2);
+    expect(setup.neonPools[0]?.options.connectionTimeoutMillis).toBe(5000);
+    expect(setup.neonPools[0]?.options.idleTimeoutMillis).toBe(30000);
+    expect(setup.neonPools[0]?.options.maxUses).toBe(1000);
 
-    expect(setup.neonPools[0].registeredEvents).toEqual(['error']);
+    expect(setup.neonPools[0]?.registeredEvents).toEqual(['error']);
   });
 });

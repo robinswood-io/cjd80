@@ -96,7 +96,7 @@ export function RelationsPageContent() {
           <CardDescription>Impossible de charger les relations</CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+          <p className="text-sm text-muted-foreground">{error.message}</p>
         </CardContent>
       </Card>
     );
@@ -110,7 +110,7 @@ export function RelationsPageContent() {
       </p>
 
       {/* Onglets Graphe/Tableau */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'graph' | 'table')}>
+      <Tabs value={activeTab} onValueChange={(v) => { if (v === 'graph' || v === 'table') setActiveTab(v); }}>
         <TabsList className="grid w-full max-w-md grid-cols-2">
           <TabsTrigger value="graph" className="flex items-center gap-2">
             <Network className="h-4 w-4" />
@@ -170,7 +170,7 @@ export function RelationsPageContent() {
                 nodes={filteredNodes}
                 edges={filteredEdges}
                 onNodeSelect={handleNodeSelect}
-                selectedNode={selectedNode || undefined}
+                {...(selectedNode ? { selectedNode } : {})}
               />
             </CardContent>
           </Card>

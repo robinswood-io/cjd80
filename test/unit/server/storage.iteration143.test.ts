@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState, selectBuilder, schema } from './storage.test-helpers';
 

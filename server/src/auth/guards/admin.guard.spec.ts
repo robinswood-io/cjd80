@@ -1,16 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { ForbiddenException, UnauthorizedException, type ExecutionContext } from '@nestjs/common';
-
-vi.mock('../../../../shared/schema', () => ({
-  ADMIN_ROLES: {
-    SUPER_ADMIN: 'super_admin',
-    IDEAS_READER: 'ideas_reader',
-    IDEAS_MANAGER: 'ideas_manager',
-    EVENTS_READER: 'events_reader',
-    EVENTS_MANAGER: 'events_manager',
-  },
-}));
-
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import { AdminGuard } from './admin.guard';
 
 type GuardUser = {
@@ -20,41 +10,18 @@ type GuardUser = {
 };
 
 type GuardRequest = {
-  user?: GuardUser;
-  isAuthenticated?: (() => boolean) | unknown;
+  user?: GuardUser | undefined;
+  isAuthenticated?: (() => boolean) | undefined;
 };
 
 function createExecutionContext(request: GuardRequest): ExecutionContext {
-  return {
-    switchToHttp: () => ({
-      getRequest: () => request,
-      getResponse: () => ({}),
-      getNext: () => undefined,
-    }),
-    switchToRpc: () => ({
-      getContext: () => undefined,
-      getData: () => undefined,
-    }),
-    switchToWs: () => ({
-      getClient: () => undefined,
-      getData: () => undefined,
-      getPattern: () => undefined,
-    }),
-    getClass: () => class TestClass {},
-    getHandler: () => () => undefined,
-    getArgs: () => [request],
-    getArgByIndex: () => request,
-    getType: () => 'http',
-  } as unknown as ExecutionContext;
+  const context = new ExecutionContextHost([request, {}, undefined]);
+  context.setType('http');
+  return context;
 }
 
 describe('AdminGuard', () => {
-  let guard: AdminGuard;
-
-  beforeEach(() => {
-    guard = new AdminGuard();
-    vi.clearAllMocks();
-  });
+  const guard = new AdminGuard();
 
   it('allows access for authenticated super_admin', () => {
     const request: GuardRequest = {
@@ -121,4 +88,3 @@ describe('AdminGuard', () => {
     expect(() => guard.canActivate(createExecutionContext(request))).toThrow(ForbiddenException);
   });
 });
-

@@ -1,5 +1,12 @@
 import { useState, useCallback, useEffect } from 'react';
 import type { Notification } from '@/shared/schema';
+import {
+  getNotificationMetadataField,
+  parseGroupedNotificationsPayload,
+  parseMarkedCountPayload,
+  parseNotificationsPayload,
+  parseUnreadCountPayload,
+} from '@/lib/notification-parsers';
 
 export interface GroupedNotifications {
   groupId: string;
@@ -16,15 +23,6 @@ export interface UseNotificationsGroupedOptions {
 
 /**
  * Hook pour gérer les notifications groupées par projet/offre
- *
- * Utilisation:
- * ```
- * const { allNotifications, groupedByProject, unreadCount, loading } = useNotificationsGrouped({
- *   userId: 'user-123',
- *   autoRefresh: true,
- *   refreshInterval: 30000
- * });
- * ```
  */
 export const useNotificationsGrouped = (
   options: UseNotificationsGroupedOptions = {}
@@ -48,15 +46,14 @@ export const useNotificationsGrouped = (
     if (!userId) return;
 
     try {
-      setLoading(true);
       const response = await fetch('/api/notifications?limit=100');
 
       if (!response.ok) {
         throw new Error('Failed to fetch notifications');
       }
 
-      const data = await response.json();
-      setAllNotifications(data.notifications);
+      const data: unknown = await response.json();
+      setAllNotifications(parseNotificationsPayload(data).notifications);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load notifications');
@@ -80,7 +77,8 @@ export const useNotificationsGrouped = (
           throw new Error(`Failed to fetch ${groupBy} notifications`);
         }
 
-        const data: GroupedNotifications[] = await response.json();
+        const raw: unknown = await response.json();
+        const data = parseGroupedNotificationsPayload(raw);
 
         if (groupBy === 'project') {
           setGroupedByProject(data);
@@ -107,8 +105,11 @@ export const useNotificationsGrouped = (
         throw new Error('Failed to fetch unread count');
       }
 
-      const data = await response.json();
-      setUnreadCount(data.unreadCount);
+      const data: unknown = await response.json();
+      const count = parseUnreadCountPayload(data);
+      if (count !== null) {
+        setUnreadCount(count);
+      }
     } catch (err) {
       console.error('Error fetching unread count:', err);
     }
@@ -127,16 +128,19 @@ export const useNotificationsGrouped = (
 
   // Initial load
   useEffect(() => {
-    if (userId) {
-      refresh();
-    }
+    if (!userId) return;
+    queueMicrotask(() => {
+      void refresh();
+    });
   }, [userId, refresh]);
 
   // Auto-refresh
   useEffect(() => {
-    if (!autoRefresh || !userId) return;
+    if (!autoRefresh || !userId) return undefined;
 
-    const interval = setInterval(refresh, refreshInterval);
+    const interval = setInterval(() => {
+      void refresh();
+    }, refreshInterval);
     return () => clearInterval(interval);
   }, [autoRefresh, refreshInterval, userId, refresh]);
 
@@ -179,14 +183,14 @@ export const useNotificationsGrouped = (
         });
 
         if (response.ok) {
-          const data = await response.json();
+          const data: unknown = await response.json();
           setAllNotifications((prev) =>
             prev.map((n) =>
               notificationIds.includes(n.id) ? { ...n, isRead: true } : n
             )
           );
           await fetchUnreadCount();
-          return data.marked;
+          return parseMarkedCountPayload(data);
         }
         return 0;
       } catch (err) {
@@ -205,12 +209,12 @@ export const useNotificationsGrouped = (
       });
 
       if (response.ok) {
-        const data = await response.json();
+        const data: unknown = await response.json();
         setAllNotifications((prev) =>
           prev.map((n) => ({ ...n, isRead: true }))
         );
         setUnreadCount(0);
-        return data.marked;
+        return parseMarkedCountPayload(data);
       }
       return 0;
     } catch (err) {
@@ -231,16 +235,16 @@ export const useNotificationsGrouped = (
         );
 
         if (response.ok) {
-          const data = await response.json();
+          const data: unknown = await response.json();
           setAllNotifications((prev) =>
             prev.map((n) =>
-              (n.metadata as unknown as {projectId?: string})?.projectId === projectId
+              getNotificationMetadataField(n.metadata, 'projectId') === projectId
                 ? { ...n, isRead: true }
                 : n
             )
           );
           await fetchUnreadCount();
-          return data.marked;
+          return parseMarkedCountPayload(data);
         }
         return 0;
       } catch (err) {
@@ -307,7 +311,8 @@ export const useNotificationsGrouped = (
           throw new Error('Failed to search notifications');
         }
 
-        return await response.json();
+        const raw: unknown = await response.json();
+        return parseNotificationsPayload(raw);
       } catch (err) {
         console.error('Error searching notifications:', err);
         return { notifications: [], total: 0 };

@@ -1,7 +1,36 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, setSystemTime, vi } from 'bun:test';
+import {
+  advanceTimersByTimeAsync,
+  createIsolatedRequire,
+  expectAny,
+  expectEqualUnknown,
+  expectObjectContaining,
+  expectRejection,
+  getPrivateProperty,
+  hasObjectKeys,
+  loadIsolatedModule,
+} from '../../utils/bun-test-compat';
 
-type DbResilienceJsModule = typeof import('../../../server/lib/db-resilience');
+type HealthStatus = {
+  status: 'healthy' | 'warning' | 'unhealthy' | 'unknown';
+  message: string;
+  error?: string;
+  details?: Record<string, unknown>;
+};
+
+type DbResilienceInstance = {
+  healthCheck: (cacheKey: string, ttlMs: number) => Promise<HealthStatus>;
+  poolHealthCheck: () => Promise<HealthStatus>;
+  clearCache: (key?: string) => void;
+  getMetrics: () => { cacheSize: number; cachedKeys: string[] };
+  resetCircuitBreaker: () => void;
+  executeWithTimeout: <T>(operation: () => Promise<T>, timeoutMs: number) => Promise<T>;
+  sleep: (ms: number) => Promise<void>;
+};
+
+type DbResilienceJsModule = {
+  DatabaseResilience: new (pool: PoolLike, serviceName?: string) => DbResilienceInstance;
+};
 
 type LoggerMethod = (message: string, metadata?: unknown) => void;
 type LoggerMock = {
@@ -28,9 +57,8 @@ type LoadModuleResult = {
   loggerMock: LoggerMock;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
-const circuitBreakerModulePath = cjsRequire.resolve('../../../server/lib/circuit-breaker.js');
 const dbResilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.js');
 
 const loadDbResilienceModule = (): LoadModuleResult => {
@@ -41,22 +69,14 @@ const loadDbResilienceModule = (): LoadModuleResult => {
     debug: vi.fn<LoggerMethod>(),
   };
 
-  const previousLoggerModule = cjsRequire.cache[loggerModulePath];
-  cjsRequire.cache[loggerModulePath] = {
-    ...(previousLoggerModule ?? {
-      id: loggerModulePath,
-      filename: loggerModulePath,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: { logger: loggerMock },
-  };
+  cjsRequire.resetModules();
+  cjsRequire.mockModule(loggerModulePath, () => ({ logger: loggerMock }));
 
-  delete cjsRequire.cache[circuitBreakerModulePath];
-  delete cjsRequire.cache[dbResilienceModulePath];
-
-  const module = cjsRequire(dbResilienceModulePath) as DbResilienceJsModule;
+  const module = loadIsolatedModule<DbResilienceJsModule>(
+    cjsRequire,
+    dbResilienceModulePath,
+    ['DatabaseResilience'],
+  );
 
   return { module, loggerMock };
 };
@@ -73,17 +93,16 @@ const createPool = (
 
 describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
   afterEach(() => {
+    setSystemTime();
     vi.useRealTimers();
     vi.restoreAllMocks();
-    delete cjsRequire.cache[dbResilienceModulePath];
-    delete cjsRequire.cache[circuitBreakerModulePath];
-    delete cjsRequire.cache[loggerModulePath];
+    cjsRequire.resetModules();
   });
 
   it('returns cached health status when cache entry is still fresh', async () => {
     vi.useFakeTimers();
     const now = new Date('2026-02-01T10:00:00.000Z');
-    vi.setSystemTime(now);
+    setSystemTime(now);
 
     const { module, loggerMock } = loadDbResilienceModule();
 
@@ -123,10 +142,11 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
     expect(status.status).toBe('unhealthy');
     expect(status.message).toBe('Échec de connexion');
     expect(status.error).toBe('no-db-connection');
-    expect(status.details).toEqual(
-      expect.objectContaining({
-        circuitState: expect.any(String),
-        failures: expect.any(Number),
+    expectEqualUnknown(
+      status.details,
+      expectObjectContaining({
+        circuitState: expectAny(String),
+        failures: expectAny(Number),
       }),
     );
   });
@@ -168,7 +188,7 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
       throw new Error('not-used');
     });
 
-    const faultyPool = {
+    const faultyPool: PoolLike = {
       connect: connectNeverUsed,
       get totalCount(): number {
         throw new Error('stats-unavailable');
@@ -179,7 +199,7 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
       get waitingCount(): number {
         return 0;
       },
-    } as unknown as PoolLike;
+    };
 
     const resilience = new module.DatabaseResilience(faultyPool, 'pool-faulty');
 
@@ -230,8 +250,11 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
     await resilience.healthCheck('reset-key', 5000);
     expect(resilience.getMetrics().cacheSize).toBe(1);
 
-    const breaker = (resilience as { circuitBreaker: { reset: () => void } }).circuitBreaker;
-    const resetSpy = vi.spyOn(breaker, 'reset');
+    const breakerVal = getPrivateProperty(resilience, 'circuitBreaker');
+    if (!hasObjectKeys<{ reset: () => void }>(breakerVal, ['reset'])) {
+      throw new Error('Expected circuitBreaker with reset()');
+    }
+    const resetSpy = vi.spyOn(breakerVal, 'reset');
 
     resilience.resetCircuitBreaker();
 
@@ -250,11 +273,9 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
 
     const neverResolving = (): Promise<string> => new Promise(() => undefined);
     const pending = resilience.executeWithTimeout(neverResolving, 50);
-    const rejectionAssertion = expect(pending).rejects.toThrow(
-      'Query timeout after 50ms',
-    );
+    const rejectionAssertion = expectRejection(pending, 'Query timeout after 50ms');
 
-    await vi.advanceTimersByTimeAsync(51);
+    await advanceTimersByTimeAsync(51);
 
     await rejectionAssertion;
   });
@@ -269,8 +290,8 @@ describe('server/lib/db-resilience.js - iteration 5 coverage additions', () => {
     const resilience = new module.DatabaseResilience(createPool(connectMock), 'sleep-flow');
 
     const sleeper = resilience.sleep(30);
-    await vi.advanceTimersByTimeAsync(30);
+    await advanceTimersByTimeAsync(30);
 
-    await expect(sleeper).resolves.toBeUndefined();
+    expect(await sleeper).toBeUndefined();
   });
 });

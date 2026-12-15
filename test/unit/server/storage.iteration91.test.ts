@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createStorage, mockDb, resetStorageTestState, schema } from './storage.test-helpers';
 
 describe('server/storage.js iteration 91', () => {
@@ -17,8 +17,8 @@ describe('server/storage.js iteration 91', () => {
     const result = await storage.createCategory({
       name: 'Innovation',
       type: 'expense',
-      color: '#00AAFF',
-      createdBy: 'admin-91',
+      description: '#00AAFF',
+      isActive: true,
     });
 
     expect(mockDb.insert).toHaveBeenCalledWith(schema.financialCategories);

@@ -34,7 +34,11 @@ if [ ! -f "$NHOST_ENV" ]; then
 fi
 
 # Charger les variables d'environnement Nhost
+# shellcheck source=/dev/null
 source "$NHOST_ENV"
+POSTGRES_USER="${POSTGRES_USER:-postgres}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-}"
+POSTGRES_DB="${POSTGRES_DB:-postgres}"
 
 BACKUP_FILE="${BACKUP_DIR}/nhost-postgres-${TIMESTAMP}.sql"
 echo "   Création du backup: $BACKUP_FILE"
@@ -49,7 +53,6 @@ if docker compose -f "${NHOST_DIR}/docker-compose.yml" exec -T postgres pg_dump 
 else
     echo "   ⚠️  Erreur lors du backup, tentative alternative..."
     # Alternative: utiliser pg_dump depuis l'extérieur
-    DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@localhost:5432/${POSTGRES_DB}"
     if command -v pg_dump >/dev/null 2>&1; then
         PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h localhost -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists > "$BACKUP_FILE"
         echo "   ✅ Backup créé (alternative): $(du -h "$BACKUP_FILE" | cut -f1)"
@@ -115,7 +118,7 @@ for i in {1..30}; do
         echo "   ✅ PostgreSQL prêt"
         break
     fi
-    if [ $i -eq 30 ]; then
+    if [ "$i" -eq 30 ]; then
         echo "   ❌ Timeout: PostgreSQL non prêt après 30 tentatives"
         exit 1
     fi
@@ -130,6 +133,7 @@ echo "📥 Étape 4: Restauration PostgreSQL"
 echo "-----------------------------------"
 
 # Charger les variables Supabase
+# shellcheck source=/dev/null
 source "$SUPABASE_ENV"
 
 echo "   Restauration du backup..."

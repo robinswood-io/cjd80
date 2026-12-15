@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertIdeaInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState, schema } from './storage.test-helpers';
 
@@ -23,20 +24,19 @@ describe('server/storage.js wave36 locke', () => {
       callback(tx),
     );
 
-    const result = await storage.createIdea({
+    const result = await storage.createIdea(makeInsertIdeaInput({
       title: 'Wave36 title',
       proposedBy: 'Locke',
       proposedByEmail: 'wave36@example.com',
-      status: 'pending',
-      featured: false,
-      description: null,
-      deadline: null,
-    } as unknown as import('../../../shared/schema').InsertIdea);
+      description: undefined,
+      deadline: undefined,
+    }));
 
     expect(mockDb.transaction).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedIdea);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedIdea);
     }
     expect(schema.ideas).toBeDefined();
   });

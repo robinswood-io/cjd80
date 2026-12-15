@@ -11,7 +11,7 @@ if [ -z "$DATABASE_URL" ]; then
 fi
 
 # Demander le nom de la migration
-read -p "📝 Migration name (e.g., add_user_roles): " migration_name
+read -r -p "📝 Migration name (e.g., add_user_roles): " migration_name
 
 if [ -z "$migration_name" ]; then
   echo "❌ Migration name is required"

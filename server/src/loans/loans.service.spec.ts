@@ -1,44 +1,61 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { Readable } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi, type Mock } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { LoansService } from './loans.service';
-import { StorageService } from '../common/storage/storage.service';
-import { MinIOService } from '../integrations/minio/minio.service';
-import * as schema from '../../../shared/schema';
-import { ZodError } from 'zod';
+import type { LoanItem } from '../../../shared/schema';
+import {
+  createIsolatedRequire,
+  createStubbedStorageService,
+  expectRejection,
+  loadIsolatedModule,
+} from '../../../test/utils/bun-test-compat';
+import type { MinIOService as MinIOServiceType } from '../integrations/minio/minio.service';
+import type { LoansService as LoansServiceType } from './loans.service';
 
-// Mock services
-vi.mock('../common/storage/storage.service');
-vi.mock('../integrations/minio/minio.service');
-vi.mock('../../notification-service', () => ({
-  notificationService: {
-    notifyNewLoanItem: vi.fn(),
-  },
-}));
-vi.mock('../../email-notification-service', () => ({
-  emailNotificationService: {
-    notifyNewLoanItem: vi.fn(),
-  },
-}));
-vi.mock('../../lib/logger', () => ({
-  logger: {
-    warn: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-  },
-}));
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+function makeUploadedFile(
+  overrides: Partial<Express.Multer.File> = {},
+): Express.Multer.File {
+  const buffer = overrides.buffer ?? Buffer.from('image data');
+  const originalname = overrides.originalname ?? 'photo.jpg';
+  return {
+    fieldname: 'photo',
+    originalname,
+    encoding: '7bit',
+    mimetype: 'image/jpeg',
+    size: buffer.length,
+    destination: '',
+    filename: originalname,
+    path: '',
+    buffer,
+    stream: Readable.from([]),
+    ...overrides,
+  };
+}
 
 describe('LoansService', () => {
-  let service: LoansService;
-  let storageService: unknown;
-  let minioService: unknown;
+  let service: LoansServiceType;
+  let storageStub: {
+    getLoanItems: ReturnType<typeof vi.fn>;
+    getAllLoanItems: ReturnType<typeof vi.fn>;
+    getLoanItem: ReturnType<typeof vi.fn>;
+    createLoanItem: ReturnType<typeof vi.fn>;
+    updateLoanItem: ReturnType<typeof vi.fn>;
+    updateLoanItemStatus: ReturnType<typeof vi.fn>;
+    deleteLoanItem: ReturnType<typeof vi.fn>;
+  };
+  let minioService: MinIOServiceType;
+  let deleteFileSpy: Mock<MinIOServiceType['deleteFile']>;
+  let uploadFileSpy: Mock<MinIOServiceType['uploadFile']>;
+  let getPhotoUrlSpy: Mock<MinIOServiceType['getPhotoUrl']>;
 
-  const mockLoanItem = {
+  const mockLoanItem: LoanItem = {
     id: 'loan-1',
     title: 'Projecteur vidéo',
     description: 'Pour présentations',
     lenderName: 'JD Tech',
     photoUrl: 'https://example.com/photo.jpg',
-    status: 'available' as const,
+    status: 'available',
     proposedBy: 'Jean Dupont',
     proposedByEmail: 'jean@example.com',
     createdAt: new Date('2024-01-01'),
@@ -47,40 +64,52 @@ describe('LoansService', () => {
   };
 
   beforeEach(() => {
-    // Clear all mocks
     vi.clearAllMocks();
+    cjsRequire.resetModules();
 
-    // Create mock instances
-    storageService = {
-      instance: {
-        getLoanItems: vi.fn(),
-        getAllLoanItems: vi.fn(),
-        getLoanItem: vi.fn(),
-        createLoanItem: vi.fn(),
-        updateLoanItem: vi.fn(),
-        updateLoanItemStatus: vi.fn(),
-        deleteLoanItem: vi.fn(),
-      },
-    };
+    cjsRequire.mockModule('../../notification-service', () => ({
+      notificationService: { notifyNewLoanItem: vi.fn() },
+    }));
+    cjsRequire.mockModule('../../email-notification-service', () => ({
+      emailNotificationService: { notifyNewLoanItem: vi.fn() },
+    }));
+    cjsRequire.mockModule('../../lib/logger', () => ({
+      logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+    }));
 
-    minioService = {
-      deleteFile: vi.fn(),
-      uploadFile: vi.fn(),
-      getPhotoUrl: vi.fn(),
-    };
-
-    // Create service instance with mocks
-    service = new LoansService(
-      storageService as unknown,
-      minioService as unknown,
+    const { LoansService } = loadIsolatedModule<{ LoansService: typeof LoansServiceType }>(
+      cjsRequire,
+      './loans.service',
+      ['LoansService'],
     );
+    const { MinIOService } = loadIsolatedModule<{ MinIOService: typeof MinIOServiceType }>(
+      cjsRequire,
+      '../integrations/minio/minio.service',
+      ['MinIOService'],
+    );
+
+    storageStub = {
+      getLoanItems: vi.fn(),
+      getAllLoanItems: vi.fn(),
+      getLoanItem: vi.fn(),
+      createLoanItem: vi.fn(),
+      updateLoanItem: vi.fn(),
+      updateLoanItemStatus: vi.fn(),
+      deleteLoanItem: vi.fn(),
+    };
+
+    minioService = new MinIOService();
+    deleteFileSpy = spyOn(minioService, 'deleteFile').mockResolvedValue(undefined);
+    uploadFileSpy = spyOn(minioService, 'uploadFile').mockResolvedValue(undefined);
+    getPhotoUrlSpy = spyOn(minioService, 'getPhotoUrl').mockReturnValue('https://minio.example.com/photo.jpg');
+
+    service = new LoansService(createStubbedStorageService(storageStub), minioService);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
+    cjsRequire.resetModules();
   });
-
-  // ===== CRUD Tests =====
 
   describe('CRUD Operations', () => {
     describe('createLoanItem', () => {
@@ -94,7 +123,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
@@ -102,7 +131,7 @@ describe('LoansService', () => {
         const result = await service.createLoanItem(validData);
 
         expect(result).toEqual(mockLoanItem);
-        expect(storageService.instance.createLoanItem).toHaveBeenCalledWith(
+        expect(storageStub.createLoanItem).toHaveBeenCalledWith(
           expect.objectContaining({
             title: validData.title,
             proposedByEmail: validData.proposedByEmail,
@@ -112,15 +141,13 @@ describe('LoansService', () => {
 
       it('should throw BadRequestException when data is invalid', async () => {
         const invalidData = {
-          title: 'x', // Too short
+          title: 'x',
           lenderName: 'JD Tech',
           proposedBy: 'Jean Dupont',
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should throw BadRequestException when email is invalid', async () => {
@@ -131,9 +158,7 @@ describe('LoansService', () => {
           proposedByEmail: 'invalid-email',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should throw error if storage operation fails', async () => {
@@ -145,14 +170,12 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(service.createLoanItem(validData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(validData), BadRequestException);
       });
 
       it('should sanitize text input in createLoanItem', async () => {
@@ -163,14 +186,14 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
 
         await service.createLoanItem(dataWithSpecialChars);
 
-        expect(storageService.instance.createLoanItem).toHaveBeenCalled();
+        expect(storageStub.createLoanItem).toHaveBeenCalled();
       });
     });
 
@@ -183,7 +206,7 @@ describe('LoansService', () => {
           limit: 20,
         };
 
-        storageService.instance.getLoanItems.mockResolvedValue({
+        storageStub.getLoanItems.mockResolvedValue({
           success: true,
           data: mockData,
         });
@@ -198,10 +221,9 @@ describe('LoansService', () => {
           limit: 20,
           totalPages: 1,
         });
-        expect(storageService.instance.getLoanItems).toHaveBeenCalledWith({
+        expect(storageStub.getLoanItems).toHaveBeenCalledWith({
           page: 1,
           limit: 20,
-          search: undefined,
         });
       });
 
@@ -213,7 +235,7 @@ describe('LoansService', () => {
           limit: 20,
         };
 
-        storageService.instance.getLoanItems.mockResolvedValue({
+        storageStub.getLoanItems.mockResolvedValue({
           success: true,
           data: mockData,
         });
@@ -228,7 +250,7 @@ describe('LoansService', () => {
           limit: 20,
           totalPages: 1,
         });
-        expect(storageService.instance.getLoanItems).toHaveBeenCalledWith({
+        expect(storageStub.getLoanItems).toHaveBeenCalledWith({
           page: 1,
           limit: 20,
           search: 'projecteur',
@@ -236,20 +258,18 @@ describe('LoansService', () => {
       });
 
       it('should throw error if storage fails', async () => {
-        storageService.instance.getLoanItems.mockResolvedValue({
+        storageStub.getLoanItems.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(service.getLoanItems(1, 20)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.getLoanItems(1, 20), BadRequestException);
       });
     });
 
     describe('getLoanItem', () => {
       it('should return a single loan item by id', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
@@ -257,29 +277,25 @@ describe('LoansService', () => {
         const result = await service.getLoanItem('loan-1');
 
         expect(result).toEqual(mockLoanItem);
-        expect(storageService.instance.getLoanItem).toHaveBeenCalledWith('loan-1');
+        expect(storageStub.getLoanItem).toHaveBeenCalledWith('loan-1');
       });
 
       it('should throw NotFoundException when item not found', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: null,
         });
 
-        await expect(service.getLoanItem('non-existent')).rejects.toThrow(
-          NotFoundException,
-        );
+        await expectRejection(service.getLoanItem('non-existent'), NotFoundException);
       });
 
       it('should throw BadRequestException on storage error', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(service.getLoanItem('loan-1')).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.getLoanItem('loan-1'), BadRequestException);
       });
     });
 
@@ -292,7 +308,7 @@ describe('LoansService', () => {
 
         const updatedItem = { ...mockLoanItem, ...updateData };
 
-        storageService.instance.updateLoanItem.mockResolvedValue({
+        storageStub.updateLoanItem.mockResolvedValue({
           success: true,
           data: updatedItem,
         });
@@ -300,7 +316,7 @@ describe('LoansService', () => {
         const result = await service.updateLoanItem('loan-1', updateData);
 
         expect(result.data).toEqual(updatedItem);
-        expect(storageService.instance.updateLoanItem).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItem).toHaveBeenCalledWith(
           'loan-1',
           expect.objectContaining(updateData),
         );
@@ -308,25 +324,21 @@ describe('LoansService', () => {
 
       it('should throw BadRequestException for invalid title length', async () => {
         const invalidData = {
-          title: 'x', // Too short
+          title: 'x',
         };
 
-        await expect(
-          service.updateLoanItem('loan-1', invalidData),
-        ).rejects.toThrow(BadRequestException);
+        await expectRejection(service.updateLoanItem('loan-1', invalidData), BadRequestException);
       });
 
       it('should throw error if storage operation fails', async () => {
         const updateData = { title: 'New Title' };
 
-        storageService.instance.updateLoanItem.mockResolvedValue({
+        storageStub.updateLoanItem.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(
-          service.updateLoanItem('loan-1', updateData),
-        ).rejects.toThrow(BadRequestException);
+        await expectRejection(service.updateLoanItem('loan-1', updateData), BadRequestException);
       });
 
       it('should allow updating only description', async () => {
@@ -336,14 +348,14 @@ describe('LoansService', () => {
 
         const updatedItem = { ...mockLoanItem, ...updateData };
 
-        storageService.instance.updateLoanItem.mockResolvedValue({
+        storageStub.updateLoanItem.mockResolvedValue({
           success: true,
           data: updatedItem,
         });
 
         await service.updateLoanItem('loan-1', updateData);
 
-        expect(storageService.instance.updateLoanItem).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItem).toHaveBeenCalledWith(
           'loan-1',
           expect.objectContaining({ description: updateData.description }),
         );
@@ -352,93 +364,81 @@ describe('LoansService', () => {
 
     describe('deleteLoanItem', () => {
       it('should delete loan item successfully', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
 
-        storageService.instance.deleteLoanItem.mockResolvedValue({
+        storageStub.deleteLoanItem.mockResolvedValue({
           success: true,
         });
 
-        minioService.deleteFile.mockResolvedValue(true);
-
         await service.deleteLoanItem('loan-1');
 
-        expect(storageService.instance.deleteLoanItem).toHaveBeenCalledWith('loan-1');
+        expect(storageStub.deleteLoanItem).toHaveBeenCalledWith('loan-1');
       });
 
       it('should delete associated photo from MinIO', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
 
-        storageService.instance.deleteLoanItem.mockResolvedValue({
+        storageStub.deleteLoanItem.mockResolvedValue({
           success: true,
         });
 
-        minioService.deleteFile.mockResolvedValue(true);
-
         await service.deleteLoanItem('loan-1');
 
-        expect(minioService.deleteFile).toHaveBeenCalledWith(
-          'photos',
-          'photo.jpg',
-        );
+        expect(deleteFileSpy).toHaveBeenCalledWith('photos', 'photo.jpg');
       });
 
       it('should handle missing photo gracefully', async () => {
         const itemWithoutPhoto = { ...mockLoanItem, photoUrl: null };
 
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: itemWithoutPhoto,
         });
 
-        storageService.instance.deleteLoanItem.mockResolvedValue({
+        storageStub.deleteLoanItem.mockResolvedValue({
           success: true,
         });
 
         await service.deleteLoanItem('loan-1');
 
-        expect(minioService.deleteFile).not.toHaveBeenCalled();
+        expect(deleteFileSpy).not.toHaveBeenCalled();
       });
 
       it('should throw error if storage deletion fails', async () => {
-        storageService.instance.getLoanItem.mockResolvedValue({
+        storageStub.getLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
 
-        storageService.instance.deleteLoanItem.mockResolvedValue({
+        storageStub.deleteLoanItem.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(service.deleteLoanItem('loan-1')).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.deleteLoanItem('loan-1'), BadRequestException);
       });
     });
   });
 
-  // ===== Status Transitions Tests =====
-
   describe('Status Transitions', () => {
     describe('updateLoanItemStatus', () => {
       it('should transition from available to borrowed', async () => {
-        const availableItem = { ...mockLoanItem, status: 'available' };
         const borrowedItem = { ...mockLoanItem, status: 'borrowed' };
 
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: true,
           data: borrowedItem,
         });
 
         await service.updateLoanItemStatus('loan-1', 'borrowed', 'admin@example.com');
 
-        expect(storageService.instance.updateLoanItemStatus).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItemStatus).toHaveBeenCalledWith(
           'loan-1',
           'borrowed',
           'admin@example.com',
@@ -446,17 +446,16 @@ describe('LoansService', () => {
       });
 
       it('should transition from borrowed to available', async () => {
-        const borrowedItem = { ...mockLoanItem, status: 'borrowed' };
         const returnedItem = { ...mockLoanItem, status: 'available' };
 
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: true,
           data: returnedItem,
         });
 
         await service.updateLoanItemStatus('loan-1', 'available');
 
-        expect(storageService.instance.updateLoanItemStatus).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItemStatus).toHaveBeenCalledWith(
           'loan-1',
           'available',
           undefined,
@@ -464,14 +463,14 @@ describe('LoansService', () => {
       });
 
       it('should allow transition to unavailable', async () => {
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: true,
           data: { ...mockLoanItem, status: 'unavailable' },
         });
 
         await service.updateLoanItemStatus('loan-1', 'unavailable');
 
-        expect(storageService.instance.updateLoanItemStatus).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItemStatus).toHaveBeenCalledWith(
           'loan-1',
           'unavailable',
           undefined,
@@ -479,14 +478,14 @@ describe('LoansService', () => {
       });
 
       it('should allow transition to pending', async () => {
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: true,
           data: { ...mockLoanItem, status: 'pending' },
         });
 
         await service.updateLoanItemStatus('loan-1', 'pending');
 
-        expect(storageService.instance.updateLoanItemStatus).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItemStatus).toHaveBeenCalledWith(
           'loan-1',
           'pending',
           undefined,
@@ -494,33 +493,35 @@ describe('LoansService', () => {
       });
 
       it('should reject invalid status', async () => {
-        await expect(
+        await expectRejection(
           service.updateLoanItemStatus('loan-1', 'invalid-status'),
-        ).rejects.toThrow(BadRequestException);
+          BadRequestException,
+        );
       });
 
       it('should throw error if status update fails', async () => {
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: false,
           error: new Error('Database error'),
         });
 
-        await expect(
+        await expectRejection(
           service.updateLoanItemStatus('loan-1', 'borrowed'),
-        ).rejects.toThrow(BadRequestException);
+          BadRequestException,
+        );
       });
 
       it('should track user email when status changed by admin', async () => {
         const adminEmail = 'admin@example.com';
 
-        storageService.instance.updateLoanItemStatus.mockResolvedValue({
+        storageStub.updateLoanItemStatus.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
 
         await service.updateLoanItemStatus('loan-1', 'borrowed', adminEmail);
 
-        expect(storageService.instance.updateLoanItemStatus).toHaveBeenCalledWith(
+        expect(storageStub.updateLoanItemStatus).toHaveBeenCalledWith(
           'loan-1',
           'borrowed',
           adminEmail,
@@ -528,8 +529,6 @@ describe('LoansService', () => {
       });
     });
   });
-
-  // ===== Validation Constraints Tests =====
 
   describe('Validation Constraints', () => {
     describe('Title validation', () => {
@@ -541,9 +540,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should reject title longer than 200 characters', async () => {
@@ -555,9 +552,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should accept valid title (3-200 characters)', async () => {
@@ -568,7 +563,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: true,
           data: mockLoanItem,
         });
@@ -587,9 +582,7 @@ describe('LoansService', () => {
           proposedByEmail: 'not-an-email',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should accept valid email formats', async () => {
@@ -607,7 +600,7 @@ describe('LoansService', () => {
             proposedByEmail: email,
           };
 
-          storageService.instance.createLoanItem.mockResolvedValue({
+          storageStub.createLoanItem.mockResolvedValue({
             success: true,
             data: { ...mockLoanItem, proposedByEmail: email },
           });
@@ -629,9 +622,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should accept optional description', async () => {
@@ -642,9 +633,9 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: true,
-          data: { ...mockLoanItem, description: undefined },
+          data: { ...mockLoanItem, description: null },
         });
 
         const result = await service.createLoanItem(validData);
@@ -661,9 +652,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should reject lender name longer than 100 characters', async () => {
@@ -675,9 +664,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
     });
 
@@ -691,9 +678,7 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        await expect(service.createLoanItem(invalidData)).rejects.toThrow(
-          BadRequestException,
-        );
+        await expectRejection(service.createLoanItem(invalidData), BadRequestException);
       });
 
       it('should accept valid photo URLs', async () => {
@@ -709,10 +694,10 @@ describe('LoansService', () => {
             lenderName: 'JD Tech',
             photoUrl,
             proposedBy: 'Jean Dupont',
-            proposedByEmail: 'jean@example.com',
+            proposedByEmail: emailOrDefault(photoUrl),
           };
 
-          storageService.instance.createLoanItem.mockResolvedValue({
+          storageStub.createLoanItem.mockResolvedValue({
             success: true,
             data: { ...mockLoanItem, photoUrl },
           });
@@ -730,9 +715,9 @@ describe('LoansService', () => {
           proposedByEmail: 'jean@example.com',
         };
 
-        storageService.instance.createLoanItem.mockResolvedValue({
+        storageStub.createLoanItem.mockResolvedValue({
           success: true,
-          data: { ...mockLoanItem, photoUrl: undefined },
+          data: { ...mockLoanItem, photoUrl: null },
         });
 
         const result = await service.createLoanItem(validData);
@@ -740,8 +725,6 @@ describe('LoansService', () => {
       });
     });
   });
-
-  // ===== Admin Routes Tests =====
 
   describe('Admin Operations', () => {
     describe('getAllLoanItems', () => {
@@ -753,7 +736,7 @@ describe('LoansService', () => {
           limit: 20,
         };
 
-        storageService.instance.getAllLoanItems.mockResolvedValue({
+        storageStub.getAllLoanItems.mockResolvedValue({
           success: true,
           data: mockData,
         });
@@ -768,10 +751,9 @@ describe('LoansService', () => {
           limit: 20,
           totalPages: 1,
         });
-        expect(storageService.instance.getAllLoanItems).toHaveBeenCalledWith({
+        expect(storageStub.getAllLoanItems).toHaveBeenCalledWith({
           page: 1,
           limit: 20,
-          search: undefined,
         });
       });
 
@@ -783,7 +765,7 @@ describe('LoansService', () => {
           limit: 20,
         };
 
-        storageService.instance.getAllLoanItems.mockResolvedValue({
+        storageStub.getAllLoanItems.mockResolvedValue({
           success: true,
           data: mockData,
         });
@@ -798,7 +780,7 @@ describe('LoansService', () => {
           limit: 20,
           totalPages: 1,
         });
-        expect(storageService.instance.getAllLoanItems).toHaveBeenCalledWith({
+        expect(storageStub.getAllLoanItems).toHaveBeenCalledWith({
           page: 1,
           limit: 20,
           search: 'projecteur',
@@ -807,77 +789,60 @@ describe('LoansService', () => {
     });
   });
 
-  // ===== Photo Upload Tests =====
-
   describe('Photo Upload', () => {
     it('should upload photo for loan item', async () => {
-      const file = {
-        buffer: Buffer.from('image data'),
-        originalname: 'photo.jpg',
-        mimetype: 'image/jpeg',
-      };
+      const file = makeUploadedFile();
 
-      storageService.instance.getLoanItem.mockResolvedValue({
+      storageStub.getLoanItem.mockResolvedValue({
         success: true,
         data: { ...mockLoanItem, photoUrl: null },
       });
 
-      minioService.uploadFile.mockResolvedValue(true);
-      minioService.deleteFile.mockResolvedValue(true);
-      minioService.getPhotoUrl.mockResolvedValue('https://minio.example.com/photo.jpg');
-
-      storageService.instance.updateLoanItem.mockResolvedValue({
+      storageStub.updateLoanItem.mockResolvedValue({
         success: true,
         data: { ...mockLoanItem, photoUrl: 'https://minio.example.com/photo.jpg' },
       });
 
-      const result = await service.uploadLoanItemPhoto('loan-1', file as unknown);
+      const result = await service.uploadLoanItemPhoto('loan-1', file);
 
-      expect(minioService.uploadFile).toHaveBeenCalled();
+      expect(uploadFileSpy).toHaveBeenCalled();
+      expect(getPhotoUrlSpy).toHaveBeenCalled();
       expect(result.success).toBe(true);
     });
 
     it('should delete old photo before uploading new one', async () => {
-      const file = {
-        buffer: Buffer.from('image data'),
-        originalname: 'new-photo.jpg',
-        mimetype: 'image/jpeg',
-      };
+      const file = makeUploadedFile({ originalname: 'new-photo.jpg' });
 
-      storageService.instance.getLoanItem.mockResolvedValue({
+      storageStub.getLoanItem.mockResolvedValue({
         success: true,
         data: mockLoanItem,
       });
 
-      minioService.uploadFile.mockResolvedValue(true);
-      minioService.getPhotoUrl.mockResolvedValue('https://minio.example.com/new-photo.jpg');
-      minioService.deleteFile.mockResolvedValue(true);
+      getPhotoUrlSpy.mockReturnValue('https://minio.example.com/new-photo.jpg');
 
-      storageService.instance.updateLoanItem.mockResolvedValue({
+      storageStub.updateLoanItem.mockResolvedValue({
         success: true,
         data: { ...mockLoanItem, photoUrl: 'https://minio.example.com/new-photo.jpg' },
       });
 
-      await service.uploadLoanItemPhoto('loan-1', file as unknown);
+      await service.uploadLoanItemPhoto('loan-1', file);
 
-      expect(minioService.deleteFile).toHaveBeenCalledWith('photos', 'photo.jpg');
+      expect(deleteFileSpy).toHaveBeenCalledWith('photos', 'photo.jpg');
     });
 
     it('should throw NotFoundException if loan item not found', async () => {
-      const file = {
-        buffer: Buffer.from('image data'),
-        originalname: 'photo.jpg',
-        mimetype: 'image/jpeg',
-      };
+      const file = makeUploadedFile();
 
-      storageService.instance.getLoanItem.mockResolvedValue({
+      storageStub.getLoanItem.mockResolvedValue({
         success: true,
         data: null,
       });
 
-      await expect(
-        service.uploadLoanItemPhoto('non-existent', file as unknown),
-      ).rejects.toThrow(NotFoundException);
+      await expectRejection(service.uploadLoanItemPhoto('non-existent', file), NotFoundException);
     });
   });
 });
+
+function emailOrDefault(_url: string): string {
+  return 'jean@example.com';
+}

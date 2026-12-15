@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, createMockIStorage, expectAny, expectObjectContaining, getPrivateProperty, loadIsolatedModule } from '../../utils/bun-test-compat';
 import type { IStorage } from '../../../server/storage';
 
 type EmailConfigData = {
   host: string;
   port: number;
-  secure?: boolean;
+  secure?: boolean | undefined;
   username: string;
   password: string;
   fromName?: string;
@@ -61,7 +61,7 @@ type EmailServiceJsModule = {
   emailService: EmailServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const nodemailerModulePath = cjsRequire.resolve('nodemailer');
 const brandingModulePath = cjsRequire.resolve('../../../lib/config/branding-core.js');
@@ -82,9 +82,9 @@ const loggerMock = {
 const originalEnv = { ...process.env };
 
 const makeStorage = (result: EmailConfigResult): IStorage => {
-  return {
-    getEmailConfig: vi.fn(async () => result),
-  } as unknown as IStorage;
+  const storage = createMockIStorage();
+  Reflect.set(storage, 'getEmailConfig', vi.fn(async () => result));
+  return storage;
 };
 
 const primeModuleCache = (): void => {
@@ -135,20 +135,20 @@ const primeModuleCache = (): void => {
 const loadEmailService = (): EmailServiceLike => {
   primeModuleCache();
   delete cjsRequire.cache[emailServiceModulePath];
-  const module = cjsRequire(emailServiceModulePath) as EmailServiceJsModule;
+  const module = loadIsolatedModule<EmailServiceJsModule>(cjsRequire, emailServiceModulePath, ['emailService']);
   return module.emailService;
 };
 
 describe('server/email-service.js (iteration 40)', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
-    delete process.env.SMTP_HOST;
-    delete process.env.SMTP_PORT;
-    delete process.env.SMTP_SECURE;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASSWORD;
-    delete process.env.SMTP_FROM_NAME;
-    delete process.env.SMTP_FROM_EMAIL;
+    delete process.env['SMTP_HOST'];
+    delete process.env['SMTP_PORT'];
+    delete process.env['SMTP_SECURE'];
+    delete process.env['SMTP_USER'];
+    delete process.env['SMTP_PASSWORD'];
+    delete process.env['SMTP_FROM_NAME'];
+    delete process.env['SMTP_FROM_EMAIL'];
 
     verifyMock.mockReset();
     sendMailMock.mockReset();
@@ -190,8 +190,8 @@ describe('server/email-service.js (iteration 40)', () => {
   });
 
   it('verifyConnection capture les erreurs SMTP et loggue un message', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -206,13 +206,13 @@ describe('server/email-service.js (iteration 40)', () => {
     expect(result).toBe(false);
     expect(loggerMock.error).toHaveBeenCalledWith(
       '[Email] Erreur de connexion SMTP',
-      expect.objectContaining({ error: expect.any(Error) }),
+      expectObjectContaining({ error: expectAny(Error) }),
     );
   });
 
   it('testConnection retourne success=true quand verify passe', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -256,8 +256,8 @@ describe('server/email-service.js (iteration 40)', () => {
 
     emailService.setStorage(storage);
     await emailService.reloadConfig();
-    const emailServiceWithConfig = emailService as unknown as { config: { fromEmail?: string } };
-    emailServiceWithConfig.config.fromEmail = '';
+    const emailServiceConfig = asRecord(getPrivateProperty(emailService, 'config'));
+    emailServiceConfig['fromEmail'] = '';
 
     await emailService.sendEmail({
       to: ['User@example.com'],

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertTagInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -8,12 +9,6 @@ type TagRow = {
   name: string;
   color?: string | null;
   description?: string | null;
-};
-
-type TagInput = {
-  name: string;
-  color?: string;
-  description?: string;
 };
 
 type TagUpdateInput = {
@@ -67,7 +62,7 @@ type DbMock = {
   update: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -126,23 +121,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 12a member tags coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -165,7 +158,8 @@ describe('server/storage.js - iteration 12a member tags coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(tags);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(tags);
     }
   });
 
@@ -207,17 +201,18 @@ describe('server/storage.js - iteration 12a member tags coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const tagInput: TagInput = {
+    const tagInput = makeInsertTagInput({
       name: 'RH',
       color: '#F59E0B',
       description: 'Ressources humaines',
-    };
+    });
 
     const result = await storage.createTag(tagInput);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(createdTag);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdTag);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Tag créé', { tagId: 't-3', name: 'RH' });
   });
@@ -234,7 +229,7 @@ describe('server/storage.js - iteration 12a member tags coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createTag({ name: 'Finance' });
+    const result = await storage.createTag(makeInsertTagInput({ name: 'Finance' }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -292,7 +287,8 @@ describe('server/storage.js - iteration 12a member tags coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(existing);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(existing);
     }
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
@@ -330,7 +326,8 @@ describe('server/storage.js - iteration 12a member tags coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(created);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(created);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Tag assigné au membre', {
       memberEmail: 'nouveau@example.com',

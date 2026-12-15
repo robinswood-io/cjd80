@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { FinancialController } from '../../server/src/financial/financial.controller';
 import { FinancialService } from '../../server/src/financial/financial.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 type ExpenseStatsResponse = {
   success: true;
@@ -11,7 +12,7 @@ type ExpenseStatsResponse = {
 
 type ServiceMock = {
   getExpenseStats: ReturnType<
-    typeof vi.fn<[string | undefined, number | undefined], Promise<ExpenseStatsResponse>>
+    typeof vi.fn<(arg0?: string, arg1?: number) => Promise<ExpenseStatsResponse>>
   >;
 };
 
@@ -24,7 +25,10 @@ describe('FinancialController wave7 lorentz - getExpenseStats year undefined bra
       getExpenseStats: vi.fn(),
     };
 
-    const service = serviceMock as unknown as FinancialService;
+    const service = new FinancialService(createStubbedStorageService({}));
+    for (const [key, fn] of Object.entries(serviceMock)) {
+      Reflect.set(service, key, fn);
+    }
     controller = new FinancialController(service);
   });
 
@@ -37,6 +41,7 @@ describe('FinancialController wave7 lorentz - getExpenseStats year undefined bra
     const result = await controller.getExpenseStats('Q3', undefined);
 
     expect(serviceMock.getExpenseStats).toHaveBeenCalledWith('Q3', undefined);
-    expect(result).toEqual({ success: true, data: { totalExpenses: 0 } });
+    const actualResult: unknown = result;
+    expect(actualResult).toEqual({ success: true, data: { totalExpenses: 0 } });
   });
 });

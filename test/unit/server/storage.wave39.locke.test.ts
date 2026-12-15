@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -11,7 +11,19 @@ describe('server/storage.js wave39 locke', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: { id: 'wave39-idea' } as unknown,
+      data: {
+        id: 'wave39-idea',
+        title: 'Wave 39 Idea',
+        description: null,
+        proposedBy: 'Test User',
+        proposedByEmail: 'user@example.com',
+        status: 'pending',
+        featured: false,
+        deadline: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        updatedBy: null,
+      },
     });
 
     const tx = {

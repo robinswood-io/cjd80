@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave19 Leibniz - MembersService.getMemberActivities error mapping', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave19 Leibniz - MembersService.getMemberActivities error mapping', ()
   beforeEach(() => {
     getMemberActivitiesMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getMemberActivities: getMemberActivitiesMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,7 +23,7 @@ describe('Wave19 Leibniz - MembersService.getMemberActivities error mapping', ()
       error: new Error('activities query failed'),
     });
 
-    await expect(service.getMemberActivities('member@example.com')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.getMemberActivities('member@example.com'), BadRequestException);
     expect(getMemberActivitiesMock).toHaveBeenCalledWith('member@example.com');
   });
 });

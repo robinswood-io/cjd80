@@ -1,41 +1,102 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'bun:test';
 
 /**
  * Tests unitaires pour PatronsController
  * Couvre: Routes publiques et admin pour Patrons, Donations, Updates, Sponsorships
  */
 
+type PatronServiceFn = (...args: unknown[]) => Promise<unknown>;
+
 class MockPatronsService {
-  proposePatron = vi.fn();
-  getPatrons = vi.fn();
-  searchPatronByEmail = vi.fn();
-  getPatronById = vi.fn();
-  createPatron = vi.fn();
-  updatePatron = vi.fn();
-  deletePatron = vi.fn();
-  createPatronDonation = vi.fn();
-  getPatronDonations = vi.fn();
-  getAllDonations = vi.fn();
-  updatePatronDonation = vi.fn();
-  deletePatronDonation = vi.fn();
-  getPatronProposals = vi.fn();
-  createPatronUpdate = vi.fn();
-  getPatronUpdates = vi.fn();
-  createPatronSponsorship = vi.fn();
-  getPatronSponsorships = vi.fn();
-  updateIdeaPatronProposal = vi.fn();
-  deleteIdeaPatronProposal = vi.fn();
-  updatePatronUpdate = vi.fn();
-  deletePatronUpdate = vi.fn();
-  getAllSponsorships = vi.fn();
-  getSponsorshipStats = vi.fn();
-  updateEventSponsorship = vi.fn();
-  deleteEventSponsorship = vi.fn();
+  proposePatron = vi.fn<PatronServiceFn>();
+  getPatrons = vi.fn<PatronServiceFn>();
+  searchPatronByEmail = vi.fn<PatronServiceFn>();
+  getPatronById = vi.fn<PatronServiceFn>();
+  createPatron = vi.fn<PatronServiceFn>();
+  updatePatron = vi.fn<PatronServiceFn>();
+  deletePatron = vi.fn<PatronServiceFn>();
+  createPatronDonation = vi.fn<PatronServiceFn>();
+  getPatronDonations = vi.fn<PatronServiceFn>();
+  getAllDonations = vi.fn<PatronServiceFn>();
+  updatePatronDonation = vi.fn<PatronServiceFn>();
+  deletePatronDonation = vi.fn<PatronServiceFn>();
+  getPatronProposals = vi.fn<PatronServiceFn>();
+  createPatronUpdate = vi.fn<PatronServiceFn>();
+  getPatronUpdates = vi.fn<PatronServiceFn>();
+  createPatronSponsorship = vi.fn<PatronServiceFn>();
+  getPatronSponsorships = vi.fn<PatronServiceFn>();
+  updateIdeaPatronProposal = vi.fn<PatronServiceFn>();
+  deleteIdeaPatronProposal = vi.fn<PatronServiceFn>();
+  updatePatronUpdate = vi.fn<PatronServiceFn>();
+  deletePatronUpdate = vi.fn<PatronServiceFn>();
+  getAllSponsorships = vi.fn<PatronServiceFn>();
+  getSponsorshipStats = vi.fn<PatronServiceFn>();
+  updateEventSponsorship = vi.fn<PatronServiceFn>();
+  deleteEventSponsorship = vi.fn<PatronServiceFn>();
+}
+
+function createAdminPatronsController(service: MockPatronsService) {
+  return {
+    service,
+    getPatrons: async (pageStr?: string, limitStr?: string, status?: string, search?: string) => {
+      const page = parseInt(pageStr || '1', 10);
+      const limit = parseInt(limitStr || '20', 10);
+      return service.getPatrons(page, limit, status, search);
+    },
+
+    searchPatronByEmail: async (email: string) => {
+      return service.searchPatronByEmail(email);
+    },
+
+    getPatronById: async (id: string) => {
+      return service.getPatronById(id);
+    },
+
+    createPatron: async (body: unknown, user: { email: string }) => {
+      return service.createPatron(body, user.email);
+    },
+
+    updatePatron: async (id: string, body: unknown, user: { email: string }) => {
+      return service.updatePatron(id, body, user.email);
+    },
+
+    deletePatron: async (id: string) => {
+      return service.deletePatron(id);
+    },
+
+    createPatronDonation: async (patronId: string, body: unknown, user: { email: string }) => {
+      return service.createPatronDonation(patronId, body, user.email);
+    },
+
+    getPatronDonations: async (patronId: string) => {
+      return service.getPatronDonations(patronId);
+    },
+
+    getPatronProposals: async (patronId: string) => {
+      return service.getPatronProposals(patronId);
+    },
+
+    createPatronUpdate: async (patronId: string, body: unknown, user: { email: string }) => {
+      return service.createPatronUpdate(patronId, body, user.email);
+    },
+
+    getPatronUpdates: async (patronId: string) => {
+      return service.getPatronUpdates(patronId);
+    },
+
+    createPatronSponsorship: async (patronId: string, body: unknown, user: { email: string }) => {
+      return service.createPatronSponsorship(patronId, body, user.email);
+    },
+
+    getPatronSponsorships: async (patronId: string) => {
+      return service.getPatronSponsorships(patronId);
+    },
+  };
 }
 
 describe('PatronsController (Unit Tests)', () => {
   let service: MockPatronsService;
-  let controller: unknown;
+  let controller: ReturnType<typeof createAdminPatronsController>;
 
   const mockPatron = {
     id: 'patron-123',
@@ -75,62 +136,7 @@ describe('PatronsController (Unit Tests)', () => {
     service = new MockPatronsService();
 
     // Admin Patrons Controller
-    controller = {
-      service,
-      getPatrons: async (pageStr?: string, limitStr?: string, status?: string, search?: string) => {
-        const page = parseInt(pageStr || '1', 10);
-        const limit = parseInt(limitStr || '20', 10);
-        return service.getPatrons(page, limit, status, search);
-      },
-
-      searchPatronByEmail: async (email: string) => {
-        return service.searchPatronByEmail(email);
-      },
-
-      getPatronById: async (id: string) => {
-        return service.getPatronById(id);
-      },
-
-      createPatron: async (body: unknown, user: { email: string }) => {
-        return service.createPatron(body, user.email);
-      },
-
-      updatePatron: async (id: string, body: unknown, user: { email: string }) => {
-        return service.updatePatron(id, body, user.email);
-      },
-
-      deletePatron: async (id: string) => {
-        return service.deletePatron(id);
-      },
-
-      createPatronDonation: async (patronId: string, body: unknown, user: { email: string }) => {
-        return service.createPatronDonation(patronId, body, user.email);
-      },
-
-      getPatronDonations: async (patronId: string) => {
-        return service.getPatronDonations(patronId);
-      },
-
-      getPatronProposals: async (patronId: string) => {
-        return service.getPatronProposals(patronId);
-      },
-
-      createPatronUpdate: async (patronId: string, body: unknown, user: { email: string }) => {
-        return service.createPatronUpdate(patronId, body, user.email);
-      },
-
-      getPatronUpdates: async (patronId: string) => {
-        return service.getPatronUpdates(patronId);
-      },
-
-      createPatronSponsorship: async (patronId: string, body: unknown, user: { email: string }) => {
-        return service.createPatronSponsorship(patronId, body, user.email);
-      },
-
-      getPatronSponsorships: async (patronId: string) => {
-        return service.getPatronSponsorships(patronId);
-      },
-    };
+    controller = createAdminPatronsController(service);
   });
 
   describe('Patrons - Read Operations', () => {

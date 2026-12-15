@@ -4,24 +4,19 @@ import {
   Post,
   Body,
   Query,
-  UseGuards,
   Req,
   Res,
   HttpCode,
   HttpStatus,
   Inject,
-  UnauthorizedException,
   BadRequestException
 } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
-import { ApiTags, ApiOperation, ApiResponse, ApiBody, ApiQuery, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBody, ApiQuery } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service';
 import { PasswordResetService } from './password-reset.service';
-import { User } from './decorators/user.decorator';
 import { logger } from '../../lib/logger';
-import { JwtAuthGuard } from './guards/auth.guard';
 import { z } from 'zod';
 import passport from 'passport';
 import type { Admin } from '@shared/schema';
@@ -36,6 +31,37 @@ type PassportRequest = Request & {
   logout: (callback: (error?: unknown) => void) => void;
   isAuthenticated?: () => boolean;
 };
+
+type PassportMiddleware = (req: Request, res: Response) => void;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object';
+}
+
+function isPassportMiddleware(value: unknown): value is PassportMiddleware {
+  return typeof value === 'function';
+}
+
+function isPassportRequest(req: Request): req is PassportRequest {
+  return 'logIn' in req && typeof req.logIn === 'function' && 'logout' in req && typeof req.logout === 'function';
+}
+
+function isAdminUser(value: unknown): value is Admin {
+  return isRecord(value) && typeof value['email'] === 'string' && typeof value['role'] === 'string';
+}
+
+function toPassportError(error: unknown): PassportError {
+  if (!isRecord(error)) return {};
+  const response = isRecord(error['response']) && typeof error['response']['statusCode'] === 'number'
+    ? { statusCode: error['response']['statusCode'] }
+    : undefined;
+  return {
+    ...(typeof error['status'] === 'number' ? { status: error['status'] } : {}),
+    ...(typeof error['name'] === 'string' ? { name: error['name'] } : {}),
+    ...(response ? { response } : {}),
+    ...(typeof error['message'] === 'string' ? { message: error['message'] } : {}),
+  };
+}
 
 function isUnauthorizedPassportError(error: PassportError): boolean {
   return error.status === 401 || error.name === 'UnauthorizedException' || error.response?.statusCode === 401;
@@ -67,7 +93,7 @@ export class AuthController {
     @Inject('AUTH_MODE') private authMode: string,
   ) {
     // Dev login enabled only in non-production with explicit flag
-    this.devLoginEnabled = process.env.ENABLE_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+    this.devLoginEnabled = process.env['ENABLE_DEV_LOGIN'] === 'true' && process.env.NODE_ENV !== 'production';
     if (this.devLoginEnabled) {
       logger.warn('[AuthController] ⚠️  Dev login enabled - password checks bypassed');
     }
@@ -108,43 +134,65 @@ export class AuthController {
 
       // Utiliser la stratégie via Passport
       return new Promise<void>((resolve) => {
-        const passportRequest = req as PassportRequest;
-        passport.authenticate(strategy, (err: unknown, user: Admin | false, info: PassportInfo) => {
-          if (err) {
-            const authError = err as PassportError;
-            // Gérer les UnauthorizedException de la stratégie Passport
-            if (isUnauthorizedPassportError(authError)) {
-              logger.warn('[Auth] Authentification échouée', { email: validatedData.email, message: authError.message });
-              return res.status(401).json({ message: authError.message || 'Identifiants invalides' });
+        if (!isPassportRequest(req)) {
+          res.status(500).json({ message: 'Erreur lors de la connexion' });
+          resolve();
+          return;
+        }
+        const passportRequest = req;
+        const authenticateMiddleware: unknown = passport.authenticate(
+          strategy,
+          (err: unknown, user: Admin | false, info: PassportInfo) => {
+            if (err) {
+              const authError = toPassportError(err);
+              // Gérer les UnauthorizedException de la stratégie Passport
+              if (isUnauthorizedPassportError(authError)) {
+                logger.warn('[Auth] Authentification échouée', { email: validatedData.email, message: authError.message });
+                res.status(401).json({ message: authError.message || 'Identifiants invalides' });
+                resolve();
+                return;
+              }
+              logger.error('[Auth] Erreur authentification locale', { error: err });
+              res.status(500).json({ message: 'Erreur serveur' });
+              resolve();
+              return;
             }
-            logger.error('[Auth] Erreur authentification locale', { error: err });
-            return res.status(500).json({ message: 'Erreur serveur' });
-          }
-          
-          if (!user) {
-            logger.warn('[Auth] Authentification échouée', { email: validatedData.email });
-            return res.status(401).json({ message: info?.message || 'Identifiants invalides' });
-          }
 
-          passportRequest.logIn(user, (loginErr?: unknown) => {
-            if (loginErr) {
-              logger.error('[Auth] Erreur établissement session', { error: loginErr });
-              return res.status(500).json({ message: 'Erreur lors de la connexion' });
+            if (!user) {
+              logger.warn('[Auth] Authentification échouée', { email: validatedData.email });
+              res.status(401).json({ message: info?.message || 'Identifiants invalides' });
+              resolve();
+              return;
             }
 
-            logger.info('[Auth] Connexion locale réussie', {
-              email: user.email,
-              hasSession: Boolean(passportRequest.sessionID),
+            passportRequest.logIn(user, (loginErr?: unknown) => {
+              if (loginErr) {
+                logger.error('[Auth] Erreur établissement session', { error: loginErr });
+                res.status(500).json({ message: 'Erreur lors de la connexion' });
+                resolve();
+                return;
+              }
+
+              logger.info('[Auth] Connexion locale réussie', {
+                email: user.email,
+                hasSession: Boolean(passportRequest.sessionID),
+              });
+
+              res.json(this.authService.getUserWithoutPassword(user));
+              resolve();
             });
-
-            res.json(this.authService.getUserWithoutPassword(user));
-            resolve();
-          });
-        })(req, res);
+          },
+        );
+        if (!isPassportMiddleware(authenticateMiddleware)) {
+          res.status(500).json({ message: 'Erreur lors de la connexion' });
+          resolve();
+          return;
+        }
+        authenticateMiddleware(req, res);
       });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: error.issues[0].message });
+        return res.status(400).json({ message: error.issues[0]?.message ?? 'Données invalides' });
       }
       throw error;
     }
@@ -185,7 +233,7 @@ export class AuthController {
       };
     } catch (error) {
       if (error instanceof z.ZodError) {
-        throw new BadRequestException(error.issues[0].message);
+        throw new BadRequestException(error.issues[0]?.message ?? 'Email invalide');
       }
       throw error;
     }
@@ -242,7 +290,7 @@ export class AuthController {
       return { message: 'Mot de passe réinitialisé avec succès' };
     } catch (error) {
       if (error instanceof z.ZodError) {
-        throw new BadRequestException(error.issues[0].message);
+        throw new BadRequestException(error.issues[0]?.message ?? 'Données invalides');
       }
       throw error;
     }
@@ -263,16 +311,31 @@ export class AuthController {
   @ApiResponse({ status: 500, description: 'Erreur lors de la déconnexion' })
   async logout(@Req() req: Request, @Res() res: Response) {
     return new Promise<void>((resolve) => {
-      const passportRequest = req as PassportRequest;
+      if (!isPassportRequest(req)) {
+        res.status(500).json({ message: 'Erreur lors de la déconnexion' });
+        resolve();
+        return;
+      }
+      const passportRequest = req;
       passportRequest.logout((err?: unknown) => {
         if (err) {
           logger.error('[Auth] Erreur lors de la déconnexion', { error: err });
-          return res.status(500).json({ message: 'Erreur lors de la déconnexion' });
+          res.status(500).json({ message: 'Erreur lors de la déconnexion' });
+          resolve();
+          return;
         }
-        req.session?.destroy((destroyErr) => {
+        if (!req.session) {
+          res.clearCookie('connect.sid');
+          res.sendStatus(200);
+          resolve();
+          return;
+        }
+        req.session.destroy((destroyErr: unknown) => {
           if (destroyErr) {
             logger.error('[Auth] Erreur destruction session', { error: destroyErr });
-            return res.status(500).json({ message: 'Erreur lors de la destruction de session' });
+            res.status(500).json({ message: 'Erreur lors de la destruction de session' });
+            resolve();
+            return;
           }
           res.clearCookie('connect.sid');
           res.sendStatus(200);
@@ -296,11 +359,11 @@ export class AuthController {
       return this.authService.getUserWithoutPassword(getDemoAdminUser());
     }
 
-    const passportRequest = req as PassportRequest;
-    const user = passportRequest.user;
-    const isAuthenticated = typeof passportRequest.isAuthenticated === 'function'
-      ? passportRequest.isAuthenticated()
-      : !!user;
+    const rawUser: unknown = 'user' in req ? req.user : undefined;
+    const user = isAdminUser(rawUser) ? rawUser : undefined;
+    const isAuthenticated = 'isAuthenticated' in req && typeof req.isAuthenticated === 'function'
+      ? req.isAuthenticated()
+      : Boolean(user);
     if (!isAuthenticated || !user) {
       return { success: true, data: null };
     }

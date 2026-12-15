@@ -1,47 +1,55 @@
-// @vitest-environment jsdom
-import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'bun:test';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import HomePage from '@/app/(public)/page';
+import type HomePageType from '@/app/(public)/page';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../../utils/bun-test-compat';
 
 const pushMock = vi.fn();
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push: pushMock,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/navigation': () => ({
+    useRouter: () => ({
+      push: pushMock,
+    }),
   }),
-}));
-
-vi.mock('@/components/ideas-section', () => ({
-  default: ({ onNavigateToPropose }: { onNavigateToPropose: () => void }) => (
-    <button onClick={onNavigateToPropose}>Proposer une idée</button>
-  ),
-}));
-
-vi.mock('@/components/events-section', () => ({
-  default: () => <div>Events section</div>,
-}));
-
-vi.mock('@/contexts/BrandingContext', () => ({
-  useBranding: () => ({
-    branding: {
-      app: { shortName: 'Komuno' },
-      organization: { fullName: 'Organisation Test' },
-    },
+  '@/components/ideas-section': () => ({
+    default: ({ onNavigateToPropose }: { onNavigateToPropose: () => void }) => (
+      <button onClick={onNavigateToPropose}>Proposer une idée</button>
+    ),
   }),
-}));
-
-vi.mock('@/contexts/FeatureConfigContext', () => ({
-  useFeatureConfig: () => ({
-    isFeatureEnabled: (_feature: string) => true,
+  '@/components/events-section': () => ({
+    default: () => <div>Events section</div>,
   }),
-}));
+  '@/contexts/BrandingContext': () => ({
+    useBranding: () => ({
+      branding: {
+        app: { shortName: 'Komuno' },
+        organization: { fullName: 'Organisation Test' },
+      },
+    }),
+  }),
+  '@/contexts/FeatureConfigContext': () => ({
+    useFeatureConfig: () => ({
+      isFeatureEnabled: (_feature: string) => true,
+    }),
+  }),
+});
+
+const { default: HomePage } = loadIsolatedModule<{ default: typeof HomePageType }>(
+  cjsRequire,
+  '@/app/(public)/page',
+  ['default'],
+);
 
 describe('HomePage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal(
+    stubGlobal(
       'fetch',
       vi.fn(() =>
         Promise.resolve({
@@ -49,6 +57,10 @@ describe('HomePage', () => {
         })
       )
     );
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('navigates to admin when clicking Administration label', async () => {
@@ -75,7 +87,7 @@ describe('HomePage', () => {
       .mockResolvedValueOnce({
         json: () => Promise.resolve({ version: '9.9.9' }),
       });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     render(<HomePage />);
 

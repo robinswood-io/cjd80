@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'bun:test';
 import { EventsService } from '../../server/src/events/events.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
+import { FederationService } from '../../server/src/federation/federation.service';
 
 describe('EventsService wave16 archimedes', () => {
   it('splits member name and applies event_registered score impact during inscription tracking', async () => {
     const createOrUpdateMemberMock = vi.fn(async () => ({ success: true }));
     const trackMemberActivityMock = vi.fn(async () => ({ success: true }));
 
-    const storageService = {
-      instance: {
+    const storageService = createStubbedStorageService({
         createInscription: vi.fn(async () => ({
           success: true as const,
           data: { id: 'insc-wave16' },
@@ -18,10 +19,9 @@ describe('EventsService wave16 archimedes', () => {
         })),
         createOrUpdateMember: createOrUpdateMemberMock,
         trackMemberActivity: trackMemberActivityMock,
-      },
-    };
+      });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.createInscription({
       eventId: '608f39d1-53a8-46f7-b52d-a1b62b85b7dc',

@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type PoolStats = {
   waitingCount: number;
@@ -16,18 +21,9 @@ type PoolStats = {
   critical: { threshold: number; current: number; breached: boolean };
 };
 
-type DbHealthJsModule = typeof import('../../../server/utils/db-health.js');
+type DbHealthJsModule = typeof import('../../../server/utils/db-health');
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
-
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
 const dbHealthModulePath = cjsRequire.resolve('../../../server/utils/db-health.js');
@@ -47,20 +43,6 @@ const basePoolStats: PoolStats = {
   critical: { threshold: 18, current: 2, breached: false },
 };
 
-function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
-  cjsRequire.cache[modulePath] = {
-    ...(previous ?? {
-      id: modulePath,
-      filename: modulePath,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: moduleExports,
-  } as CjsModule;
-}
-
 function loadDbHealthJsModule(statsGetter: () => PoolStats): {
   module: DbHealthJsModule;
   getPoolStatsMock: ReturnType<typeof vi.fn<() => PoolStats>>;
@@ -68,20 +50,23 @@ function loadDbHealthJsModule(statsGetter: () => PoolStats): {
   const dbSelectMock = vi.fn(() => ({ from: vi.fn(() => ({ limit: vi.fn(async () => [{ id: 1 }]) })) }));
   const getPoolStatsMock = vi.fn<() => PoolStats>(() => statsGetter());
 
-  setCjsMock(dbModulePath, {
+  cjsRequire.resetModules();
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     db: {
       select: dbSelectMock,
     },
     getPoolStats: getPoolStatsMock,
-  });
-
-  setCjsMock(schemaModulePath, {
+  }));
+  cjsRequire.mockModule(schemaModulePath, () => ({
     admins: { table: 'admins' },
-  });
+  }));
 
-  delete cjsRequire.cache[dbHealthModulePath];
-  const module = cjsRequire(dbHealthModulePath) as DbHealthJsModule;
+  const module = loadIsolatedModule<DbHealthJsModule>(
+    cjsRequire,
+    dbHealthModulePath,
+    ['optimizePoolUsage'],
+  );
 
   return {
     module,
@@ -92,10 +77,8 @@ function loadDbHealthJsModule(statsGetter: () => PoolStats): {
 describe('server/utils/db-health.js iteration35 branch sweep', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
-    delete cjsRequire.cache[dbHealthModulePath];
-    delete cjsRequire.cache[dbModulePath];
-    delete cjsRequire.cache[schemaModulePath];
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('covers optimizePoolUsage branch combinations in one module instance', () => {
@@ -107,11 +90,11 @@ describe('server/utils/db-health.js iteration35 branch sweep', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined);
 
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
     randomSpy.mockReturnValueOnce(0.9);
     setup.module.optimizePoolUsage();
 
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
     randomSpy.mockReturnValueOnce(0.01);
     currentStats = {
       ...basePoolStats,
@@ -121,7 +104,7 @@ describe('server/utils/db-health.js iteration35 branch sweep', () => {
     };
     setup.module.optimizePoolUsage();
 
-    process.env.NODE_ENV = 'development';
+    stubEnv('NODE_ENV', 'development');
     currentStats = {
       ...basePoolStats,
       waitingCount: 1,
@@ -130,7 +113,7 @@ describe('server/utils/db-health.js iteration35 branch sweep', () => {
     };
     setup.module.optimizePoolUsage();
 
-    process.env.NODE_ENV = 'development';
+    stubEnv('NODE_ENV', 'development');
     currentStats = {
       ...basePoolStats,
       waitingCount: 6,

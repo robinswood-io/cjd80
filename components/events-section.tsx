@@ -70,8 +70,8 @@ function SponsorsPreview({ eventId }: { eventId: string }) {
     <div className="mb-5" data-testid={`sponsors-section-${eventId}`}>
       <div className="flex items-center gap-2 mb-3">
         <Award className="w-5 h-5 text-primary" />
-        <h4 className="font-semibold text-gray-800">
-          Sponsors {sponsors.length > 5 && <span className="text-sm text-gray-500 font-normal">({sponsors.length})</span>}
+        <h4 className="font-semibold text-foreground">
+          Sponsors {sponsors.length > 5 && <span className="text-sm text-muted-foreground font-normal">({sponsors.length})</span>}
         </h4>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -79,7 +79,7 @@ function SponsorsPreview({ eventId }: { eventId: string }) {
           <div
             key={sponsor.id}
             data-testid={`sponsor-item-${sponsor.id}`}
-            className="flex items-center gap-3 p-3 bg-white rounded-lg border border-gray-200 hover:border-primary hover:shadow-md transition-all duration-200"
+            className="flex items-center gap-3 p-3 bg-card rounded-lg border border-border hover:border-primary hover:shadow-md transition-all duration-200"
           >
             {sponsor.logoUrl ? (
               <img
@@ -89,16 +89,16 @@ function SponsorsPreview({ eventId }: { eventId: string }) {
                 className="w-12 h-12 object-contain flex-shrink-0"
               />
             ) : (
-              <div className="w-12 h-12 bg-primary rounded-lg flex items-center justify-center text-white font-bold text-lg flex-shrink-0">
+              <div className="w-12 h-12 bg-primary rounded-lg flex items-center justify-center text-primary-foreground font-bold text-lg flex-shrink-0">
                 {getSponsorshipLevelIcon(sponsor.level)}
               </div>
             )}
             <div className="flex-1 min-w-0">
-              <div className="font-medium text-gray-900 text-sm truncate">
+              <div className="font-medium text-foreground text-sm truncate">
                 {sponsor.patronFirstName} {sponsor.patronLastName}
               </div>
               {sponsor.patronCompany && (
-                <div className="text-xs text-gray-500 truncate">{sponsor.patronCompany}</div>
+                <div className="text-xs text-muted-foreground truncate">{sponsor.patronCompany}</div>
               )}
               <div className={getSponsorshipLevelBadgeClass(sponsor.level)}>
                 {getSponsorshipLevelIcon(sponsor.level)} {getSponsorshipLevelLabel(sponsor.level)}
@@ -110,7 +110,7 @@ function SponsorsPreview({ eventId }: { eventId: string }) {
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid={`sponsor-link-${sponsor.id}`}
-                className="flex-shrink-0 p-2 text-primary hover:bg-primary hover:text-white rounded-full transition-colors"
+                className="flex-shrink-0 p-2 text-primary hover:bg-primary hover:text-primary-foreground rounded-full transition-colors"
                 title="Visiter le site web"
               >
                 <ExternalLink className="w-4 h-4" />
@@ -141,8 +141,8 @@ export default function EventsSection() {
     queryFn: () => api.get<PaginatedResponse<EventWithInscriptions>>('/api/events', { page, limit }),
   });
 
-  const events = (response?.success && 'data' in response ? response.data : []) as EventWithInscriptions[];
-  const total = (response?.success && 'total' in response ? response.total : 0) as number;
+  const events = response?.success && 'data' in response ? response.data : [];
+  const total = response?.success && 'total' in response ? response.total : 0;
   const totalPages = Math.ceil(total / limit);
 
   if (error) {
@@ -226,14 +226,14 @@ export default function EventsSection() {
   return (
     <section className="space-y-6 sm:space-y-8">
       {/* Welcome Message */}
-      <div className="bg-primary rounded-xl shadow-lg p-6 sm:p-8 text-white">
+      <div className="bg-primary rounded-xl shadow-lg p-6 sm:p-8 text-primary-foreground">
         <div className="flex items-center gap-3 mb-3">
-          <div className="bg-white/20 rounded-full p-2">
-            <Calendar className="w-6 h-6 text-white" />
+          <div className="bg-primary-foreground/15 rounded-full p-2">
+            <Calendar className="w-6 h-6 text-primary-foreground" />
           </div>
           <h2 className="text-2xl sm:text-3xl font-bold">Événements à venir</h2>
         </div>
-        <p className="text-white text-base sm:text-lg opacity-90">
+        <p className="text-primary-foreground/95 text-base sm:text-lg">
           Découvrez les prochains événements de la section {branding?.app?.shortName || ''} et inscrivez-vous facilement
         </p>
       </div>
@@ -251,22 +251,22 @@ export default function EventsSection() {
             const isEventFull = Boolean(event.maxParticipants && event.inscriptionCount >= event.maxParticipants);
             
             return (
-              <Card key={event.id} className="group hover:shadow-xl hover:scale-[1.02] transition-all duration-300 border-l-4 border-l-primary overflow-hidden bg-gradient-to-br from-white to-gray-50">
+              <Card key={event.id} className="group hover:shadow-xl hover:scale-[1.02] transition-all duration-300 border-l-4 border-l-primary overflow-hidden bg-card">
                 <CardContent className="p-0">
                   <div className="flex flex-col lg:flex-row">
                     {/* Date Badge */}
-                    <div className="lg:w-32 flex lg:flex-col items-center justify-center bg-primary text-white p-4 lg:p-6">
+                    <div className="lg:w-32 flex lg:flex-col items-center justify-center bg-primary text-primary-foreground p-4 lg:p-6">
                       <div className="text-center">
                         <div className="text-2xl lg:text-4xl font-bold leading-tight">{shortDate.day}</div>
-                        <div className="text-sm lg:text-base font-medium uppercase tracking-wide opacity-90">{shortDate.month}</div>
-                        <div className="flex items-center justify-center mt-1 lg:mt-2 text-xs lg:text-sm opacity-80">
+                        <div className="text-sm lg:text-base font-medium uppercase tracking-wide opacity-95">{shortDate.month}</div>
+                        <div className="flex items-center justify-center mt-1 lg:mt-2 text-xs lg:text-sm opacity-90">
                           <Clock className="w-3 h-3 mr-1" />
                           {shortDate.time}
                         </div>
                       </div>
                       {isEventUpcoming && (
                         <div className="hidden lg:block mt-3">
-                          <div className="bg-white/20 backdrop-blur-sm rounded-full px-2 py-1 text-xs font-medium">
+                          <div className="bg-primary-foreground/15 backdrop-blur-sm rounded-full px-2 py-1 text-xs font-medium">
                             À venir
                           </div>
                         </div>
@@ -279,17 +279,17 @@ export default function EventsSection() {
                         <div className="flex-1 min-w-0">
                           {/* Title with status indicator */}
                           <div className="flex items-start gap-3 mb-4">
-                            <h3 className="font-bold text-xl lg:text-2xl text-gray-800 leading-tight group-hover:text-primary transition-colors">
+                            <h3 className="font-bold text-xl lg:text-2xl text-foreground leading-tight group-hover:text-primary transition-colors">
                               {event.title}
                             </h3>
                             {isEventFull && (
-                              <span className="bg-error text-white text-xs font-medium px-2 py-1 rounded-full flex-shrink-0">
+                              <span className="bg-destructive text-destructive-foreground text-xs font-medium px-2 py-1 rounded-full flex-shrink-0">
                                 COMPLET
                               </span>
                             )}
                             {!isEventFull && isEventUpcoming && event.maxParticipants && (
                               event.inscriptionCount / event.maxParticipants > 0.8 && (
-                                <span className="bg-warning text-white text-xs font-medium px-2 py-1 rounded-full flex-shrink-0 animate-pulse">
+                                <span className="bg-warning text-warning-foreground text-xs font-medium px-2 py-1 rounded-full flex-shrink-0 animate-pulse">
                                   DERNIÈRES PLACES
                                 </span>
                               )
@@ -298,31 +298,31 @@ export default function EventsSection() {
 
                           {/* Event Info */}
                           <div className="space-y-3 mb-5">
-                            <div className="flex items-start text-gray-600">
+                            <div className="flex items-start text-muted-foreground">
                               <Calendar className="w-5 h-5 mr-3 mt-0.5 text-primary flex-shrink-0" />
                               <div>
-                                <span className="font-medium text-gray-800">{formatDate(event.date.toString())}</span>
-                                <div className="text-sm text-gray-500 mt-1">
+                                <span className="font-medium text-foreground">{formatDate(event.date.toString())}</span>
+                                <div className="text-sm text-muted-foreground mt-1">
                                   {isEventUpcoming ? "Événement à venir" : "Événement passé"}
                                 </div>
                               </div>
                             </div>
                             
                             {event.location && (
-                              <div className="flex items-start text-gray-600">
+                              <div className="flex items-start text-muted-foreground">
                                 <MapPin className="w-5 h-5 mr-3 mt-0.5 text-primary flex-shrink-0" />
-                                <span className="text-base font-medium text-gray-800">{event.location}</span>
+                                <span className="text-base font-medium text-foreground">{event.location}</span>
                               </div>
                             )}
                             
                             {event.helloAssoLink && (
-                              <div className="flex items-center text-gray-600 bg-info-light rounded-lg p-3">
-                                <Star className="w-5 h-5 mr-3 text-info flex-shrink-0" />
+                              <div className="flex items-center text-muted-foreground bg-info-light rounded-lg p-3">
+                                <Star className="w-5 h-5 mr-3 text-info-dark flex-shrink-0" />
                                 <a 
                                   href={event.helloAssoLink} 
                                   target="_blank" 
                                   rel="noopener noreferrer" 
-                                  className="text-info hover:text-info-dark font-medium hover:underline transition-colors"
+                                  className="text-info-dark font-medium hover:underline transition-colors"
                                 >
                                   💳 Inscription payante - HelloAsso
                                 </a>
@@ -332,8 +332,8 @@ export default function EventsSection() {
 
                           {/* Description */}
                           {event.description && (
-                            <div className="mb-5 p-4 bg-gray-50 rounded-lg border-l-2 border-l-primary">
-                              <p className="text-gray-700 text-base leading-relaxed whitespace-pre-line">{event.description}</p>
+                            <div className="mb-5 p-4 bg-muted/40 rounded-lg border-l-2 border-l-primary">
+                              <p className="text-foreground/90 text-base leading-relaxed whitespace-pre-line">{event.description}</p>
                             </div>
                           )}
 
@@ -342,15 +342,15 @@ export default function EventsSection() {
 
                           {/* Participants Info - Admin only */}
                           {isAdmin && (event.maxParticipants || event.showInscriptionsCount) && (
-                            <div className="flex flex-wrap items-center gap-3 p-4 bg-info/10 rounded-lg border border-info">
+                            <div className="flex flex-wrap items-center gap-3 p-4 bg-info-light rounded-lg border border-info">
                               {event.showInscriptionsCount && (
-                                <div className="flex items-center bg-white rounded-full px-4 py-2 shadow-sm">
-                                  <Users className="w-4 h-4 mr-2 text-info" />
-                                  <span className="font-medium text-gray-800">
-                                    <span className="text-info font-bold">{event.inscriptionCount}</span> inscrit{event.inscriptionCount > 1 ? 's' : ''}
+                                <div className="flex items-center bg-card rounded-full px-4 py-2 shadow-sm">
+                                  <Users className="w-4 h-4 mr-2 text-info-dark" />
+                                  <span className="font-medium text-foreground">
+                                    <span className="text-info-dark font-bold">{event.inscriptionCount}</span> inscrit{event.inscriptionCount > 1 ? 's' : ''}
                                     {event.maxParticipants && (
                                       <>
-                                        <span className="text-gray-500 mx-1">/</span>
+                                        <span className="text-muted-foreground mx-1">/</span>
                                         <span className="font-bold">{event.maxParticipants}</span> places
                                       </>
                                     )}
@@ -361,10 +361,10 @@ export default function EventsSection() {
                               {event.maxParticipants && event.showAvailableSeats && (
                                 <div className={`inline-flex items-center px-4 py-2 text-sm font-bold rounded-full shadow-sm ${
                                   isEventFull
-                                    ? 'bg-error text-white'
+                                    ? 'bg-destructive text-destructive-foreground'
                                     : event.inscriptionCount / event.maxParticipants > 0.8 
-                                      ? 'bg-warning text-white'
-                                      : 'bg-success text-white'
+                                      ? 'bg-warning text-warning-foreground'
+                                      : 'bg-primary text-primary-foreground'
                                 }`}>
                                   {isEventFull
                                     ? '🚫 Événement complet' 
@@ -389,8 +389,9 @@ export default function EventsSection() {
                                 className={`text-sm font-semibold px-6 py-3 transition-all duration-200 shadow-lg hover:shadow-xl ${
                                   isEventFull
                                     ? 'bg-muted cursor-not-allowed text-muted-foreground'
-                                    : 'bg-primary text-white hover:bg-primary/90 transform hover:scale-105'
+                                    : 'border-primary text-primary hover:bg-primary hover:text-primary-foreground'
                                 }`}
+                                variant={isEventFull ? 'secondary' : 'outline'}
                                 data-testid="button-register-event"
                               >
                                 <CalendarPlus className="w-4 h-4 mr-2" />
@@ -406,8 +407,8 @@ export default function EventsSection() {
                                 size="lg"
                                 className={`text-sm font-semibold px-6 py-3 transition-all duration-200 shadow-lg hover:shadow-xl ${
                                   event.redUnsubscribeButton 
-                                    ? 'bg-error text-white hover:bg-error-dark border-error' 
-                                    : 'border-error text-error hover:bg-error-light hover:border-error'
+                                    ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90 border-destructive' 
+                                    : 'border-error-dark text-error-dark hover:bg-error-light'
                                 }`}
                                 data-testid="button-unsubscribe-event"
                               >
@@ -421,7 +422,7 @@ export default function EventsSection() {
                               <Button
                                 variant="outline"
                                 size="lg"
-                                className="border-info text-info hover:bg-info-light"
+                                className="border-info text-info-dark hover:bg-info-light"
                                 data-testid="button-custom-event"
                               >
                                 <MessageCircle className="w-4 h-4 mr-2" />
@@ -434,7 +435,7 @@ export default function EventsSection() {
                               onClick={() => handleShare(event)}
                               variant="ghost"
                               size="sm"
-                              className="text-gray-600 hover:text-primary"
+                              className="text-muted-foreground hover:text-primary"
                               data-testid={`button-share-event-${event.id}`}
                               title="Partager cet événement"
                             >
@@ -452,11 +453,11 @@ export default function EventsSection() {
         </div>
       ) : (
         <div className="text-center py-12">
-          <div className="bg-gray-100 rounded-full w-24 h-24 flex items-center justify-center mx-auto mb-6">
-            <Calendar className="w-12 h-12 text-gray-400" />
+          <div className="bg-muted rounded-full w-24 h-24 flex items-center justify-center mx-auto mb-6">
+            <Calendar className="w-12 h-12 text-muted-foreground" />
           </div>
-          <h3 className="text-xl font-bold text-gray-700 mb-3">Aucun événement prévu pour le moment</h3>
-          <p className="text-gray-500 text-lg max-w-md mx-auto">
+          <h3 className="text-xl font-bold text-foreground mb-3">Aucun événement prévu pour le moment</h3>
+          <p className="text-muted-foreground text-lg max-w-md mx-auto">
             Restez connecté ! De nouveaux événements seront bientôt disponibles pour enrichir vos échanges professionnels.
           </p>
           <div className="mt-6 p-4 bg-success-light rounded-lg inline-block border border-success/20">

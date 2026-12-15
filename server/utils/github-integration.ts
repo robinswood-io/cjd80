@@ -1,10 +1,11 @@
 import type { InsertDevelopmentRequest } from "@shared/schema";
 
 interface GitHubIssueResponse {
-  id: number;
+  id?: number;
   number: number;
-  html_url: string;
-  state: GitHubIssueState;
+  html_url?: string;
+  state?: GitHubIssueState;
+  title?: string;
   labels?: Array<{ name?: string }>;
 }
 
@@ -30,12 +31,69 @@ type GitHubIssueUpdatePayload = {
   state?: GitHubIssueState;
 };
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseGitHubIssueResponse(raw: unknown): GitHubIssueResponse | null {
+  if (!isPlainRecord(raw)) return null;
+  const id = raw['id'];
+  const number = raw['number'];
+  const htmlUrl = raw['html_url'];
+  const state = raw['state'];
+  const title = raw['title'];
+  if (typeof number !== 'number') return null;
+  const labelsRaw = Array.isArray(raw['labels']) ? raw['labels'] : undefined;
+  const labels = labelsRaw
+    ? labelsRaw.filter(isPlainRecord).map((item) => {
+      const name = item['name'];
+      return typeof name === 'string' ? { name } : {};
+    })
+    : undefined;
+  return {
+    ...(typeof id === 'number' ? { id } : {}),
+    number,
+    ...(typeof htmlUrl === 'string' ? { html_url: htmlUrl } : {}),
+    ...(typeof state === 'string' ? { state: state === 'closed' ? 'closed' : 'open' } : {}),
+    ...(typeof title === 'string' ? { title } : {}),
+    ...(labels !== undefined ? { labels } : {}),
+  };
+}
+
+function parseGitHubIssueStatusResponse(
+  raw: unknown,
+): { state: GitHubIssueState; labels: Array<{ name?: string }> } | null {
+  if (!isPlainRecord(raw)) return null;
+  const state = raw['state'];
+  const labelsRaw = Array.isArray(raw['labels']) ? raw['labels'] : undefined;
+  const labels = labelsRaw
+    ? labelsRaw.filter(isPlainRecord).map((item) => {
+      const name = item['name'];
+      return typeof name === 'string' ? { name } : {};
+    })
+    : [];
+  return {
+    state: state === 'closed' ? 'closed' : 'open',
+    labels,
+  };
+}
+
+function parseGitHubErrorResponse(raw: unknown): GitHubErrorResponse {
+  if (!isPlainRecord(raw)) return { message: typeof raw === 'string' ? raw : 'Unknown error' };
+  const message = typeof raw['message'] === 'string' ? raw['message'] : 'Unknown GitHub error';
+  const documentationUrl = typeof raw['documentation_url'] === 'string' ? raw['documentation_url'] : undefined;
+  return {
+    message,
+    ...(documentationUrl !== undefined ? { documentation_url: documentationUrl } : {}),
+  };
+}
+
 function resolveRepoOwner(): string {
-  return process.env.GITHUB_REPO_OWNER || process.env.GITHUB_OWNER || "Aoleon";
+  return process.env['GITHUB_REPO_OWNER'] || process.env['GITHUB_OWNER'] || "Aoleon";
 }
 
 function resolveRepoName(): string {
-  return process.env.GITHUB_REPO_NAME || process.env.GITHUB_REPO || "cjd80";
+  return process.env['GITHUB_REPO_NAME'] || process.env['GITHUB_REPO'] || "cjd80";
 }
 
 function buildIssueBody(request: {
@@ -61,8 +119,10 @@ function buildIssueBody(request: {
 /**
  * Crée une issue GitHub à partir d'une demande de développement
  */
-export async function createGitHubIssue(request: InsertDevelopmentRequest): Promise<GitHubIssueResponse | null> {
-  const token = process.env.GITHUB_TOKEN;
+export async function createGitHubIssue(
+  request: Omit<InsertDevelopmentRequest, 'priority'> & { priority: string },
+): Promise<GitHubIssueResponse | null> {
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
   
@@ -87,7 +147,8 @@ export async function createGitHubIssue(request: InsertDevelopmentRequest): Prom
     });
     
     if (!repoResponse.ok) {
-      const repoError = await repoResponse.json() as GitHubErrorResponse;
+      const rawError: unknown = await repoResponse.json();
+      const repoError = parseGitHubErrorResponse(rawError);
       console.error(`[GitHub] Erreur accès repository (${repoResponse.status}):`, repoError);
       return null;
     }
@@ -121,13 +182,16 @@ export async function createGitHubIssue(request: InsertDevelopmentRequest): Prom
     });
 
     if (!response.ok) {
-      const errorData = await response.json() as GitHubErrorResponse;
+      const rawError: unknown = await response.json();
+      const errorData = parseGitHubErrorResponse(rawError);
       console.error("[GitHub] Erreur création issue:", response.status, errorData);
       
       return null;
     }
 
-    const issueData = await response.json() as GitHubIssueResponse;
+    const rawIssue: unknown = await response.json();
+    const issueData = parseGitHubIssueResponse(rawIssue);
+    if (!issueData) return null;
     console.log(`[GitHub] Issue créée avec succès: #${issueData.number} - ${request.title}`);
     
     return issueData;
@@ -143,7 +207,7 @@ export async function createGitHubIssue(request: InsertDevelopmentRequest): Prom
 export async function syncGitHubIssueStatus(
   issueNumber: number,
 ): Promise<{ status: GitHubIssueState; closed: boolean; labels: string[] } | null> {
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
   
@@ -165,13 +229,14 @@ export async function syncGitHubIssueStatus(
       return null;
     }
 
-    const issueData = await response.json() as GitHubIssueResponse;
-    const labels = Array.isArray(issueData.labels)
-      ? issueData.labels.map((label) => label.name).filter((labelName): labelName is string => Boolean(labelName))
-      : [];
+    const rawIssue: unknown = await response.json();
+    const issueData = parseGitHubIssueStatusResponse(rawIssue);
+    if (!issueData) return null;
+    const labels = issueData.labels
+      .map((label) => label.name)
+      .filter((labelName): labelName is string => Boolean(labelName));
 
-    const normalizedState: GitHubIssueState =
-      issueData.state === 'closed' ? 'closed' : 'open';
+    const normalizedState: GitHubIssueState = issueData.state;
     
     return {
       status: normalizedState,
@@ -188,7 +253,7 @@ export async function syncGitHubIssueStatus(
  * Ferme une issue GitHub
  */
 export async function closeGitHubIssue(issueNumber: number, reason?: string): Promise<boolean> {
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
   
@@ -232,7 +297,7 @@ export async function closeGitHubIssue(issueNumber: number, reason?: string): Pr
  * Ajoute un commentaire à une issue GitHub
  */
 export async function addGitHubComment(issueNumber: number, comment: string): Promise<boolean> {
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
   
@@ -272,7 +337,7 @@ export async function updateGitHubIssueStatus(
   state: GitHubIssueState,
   labels: string[],
 ): Promise<GitHubIssueResponse | null> {
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
 
@@ -302,13 +367,14 @@ export async function updateGitHubIssueStatus(
     });
 
     if (!response.ok) {
-      const errorData = await response.json() as GitHubErrorResponse;
+      const rawError: unknown = await response.json();
+      const errorData = parseGitHubErrorResponse(rawError);
       console.error(`[GitHub] Erreur mise à jour issue #${issueNumber}:`, response.status, errorData);
       return null;
     }
 
-    const issueData = await response.json() as GitHubIssueResponse;
-    return issueData;
+    const rawIssue: unknown = await response.json();
+    return parseGitHubIssueResponse(rawIssue);
   } catch (error) {
     console.error(`[GitHub] Erreur mise à jour issue #${issueNumber}:`, error);
     return null;
@@ -322,7 +388,7 @@ export async function updateGitHubIssueDetails(
   issueNumber: number,
   payload: GitHubIssueUpdatePayload,
 ): Promise<GitHubIssueResponse | null> {
-  const token = process.env.GITHUB_TOKEN;
+  const token = process.env['GITHUB_TOKEN'];
   const repoOwner = resolveRepoOwner();
   const repoName = resolveRepoName();
 
@@ -349,13 +415,14 @@ export async function updateGitHubIssueDetails(
     });
 
     if (!response.ok) {
-      const errorData = await response.json() as GitHubErrorResponse;
+      const rawError: unknown = await response.json();
+      const errorData = parseGitHubErrorResponse(rawError);
       console.error(`[GitHub] Erreur mise à jour issue #${issueNumber}:`, response.status, errorData);
       return null;
     }
 
-    const issueData = await response.json() as GitHubIssueResponse;
-    return issueData;
+    const rawIssue: unknown = await response.json();
+    return parseGitHubIssueResponse(rawIssue);
   } catch (error) {
     console.error(`[GitHub] Erreur mise à jour issue #${issueNumber}:`, error);
     return null;

@@ -77,8 +77,8 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
     queryFn: () => api.get<PaginatedResponse<IdeaWithVotes>>('/api/ideas', { page, limit }),
   });
 
-  const ideas = (response?.success && 'data' in response ? response.data : []) as IdeaWithVotes[];
-  const total = (response?.success && 'total' in response ? response.total : 0) as number;
+  const ideas = response?.success && 'data' in response ? response.data : [];
+  const total = response?.success && 'total' in response ? response.total : 0;
   const totalPages = Math.ceil(total / limit);
 
   if (error) {
@@ -112,7 +112,7 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
         title: "Partagé",
         description: "L'idée a été partagée avec succès",
       });
-    } catch (error) {
+    } catch {
       toast({
         title: "Erreur",
         description: "Impossible de partager l'idée",
@@ -126,16 +126,16 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-primary flex items-center gap-2" data-testid="ideas-page-title">
-            <Lightbulb className="w-6 h-6 sm:w-8 sm:h-8" />
+          <h1 className="text-3xl sm:text-4xl font-bold text-primary flex items-center gap-2 tracking-tight" data-testid="ideas-page-title">
+            <Lightbulb className="w-7 h-7 sm:w-8 sm:h-8" />
             Idées - {branding?.app?.ideaBoxName || 'Boîte à Kiffs'}
           </h1>
-          <p className="text-gray-600 mt-1">Proposez vos idées et votez pour vos préférées</p>
+          <p className="text-muted-foreground mt-1">Proposez vos idées et votez pour vos préférées</p>
         </div>
         {onNavigateToPropose && (
           <Button
             onClick={onNavigateToPropose}
-            className="bg-primary hover:bg-primary text-white shadow-md"
+            className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-md"
             data-testid="button-propose-idea"
           >
             <Plus className="mr-2 h-4 w-4" />
@@ -153,11 +153,11 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
 
       {/* Ideas Grid */}
       {!isLoading && ideas.length === 0 && (
-        <Card className="bg-gray-50">
+        <Card className="bg-muted/30">
           <CardContent className="text-center py-12">
-            <Lightbulb className="w-16 h-16 mx-auto text-gray-400 mb-4" />
-            <p className="text-gray-600 text-lg">Aucune idée pour le moment</p>
-            <p className="text-gray-500 text-sm mt-2">Soyez le premier à proposer une idée !</p>
+            <Lightbulb className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+            <p className="text-foreground font-medium text-lg">Aucune idée pour le moment</p>
+            <p className="text-muted-foreground text-sm mt-2">Soyez le premier à proposer une idée !</p>
           </CardContent>
         </Card>
       )}
@@ -176,7 +176,7 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
               return (
                 <Card
                   key={idea.id}
-                  className="bg-white hover:shadow-lg transition-shadow duration-200 border border-gray-200 relative overflow-hidden"
+                  className="bg-card hover:shadow-lg transition-shadow duration-200 border border-border relative overflow-hidden"
                 >
                   {/* Status Badge */}
                   <div className="absolute top-3 right-3 z-10">
@@ -188,7 +188,7 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
                   {/* New Badge */}
                   {isNew && (
                     <div className="absolute top-3 left-3 z-10">
-                      <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-info text-white animate-pulse">
+                      <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-info text-info-foreground animate-pulse">
                         <Star className="w-3 h-3" />
                         Nouveau
                       </span>
@@ -198,20 +198,21 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
                   <CardContent className="p-4 sm:p-6">
                     <div className="space-y-4">
                       {/* Title */}
-                      <h3 className={`text-lg sm:text-xl font-semibold text-gray-900 pr-24 ${isNew ? 'pt-6' : ''}`}>
+                      <h3 className={`text-lg sm:text-xl font-semibold text-foreground pr-24 ${isNew ? 'pt-6' : ''}`}>
                         {idea.title}
                       </h3>
 
                       {/* Description */}
                       {idea.description && (
                         <div>
-                          <p className="text-gray-700 text-sm sm:text-base whitespace-pre-wrap">
+                          <p className="text-foreground/90 text-sm sm:text-base whitespace-pre-wrap">
                             {displayDescription}
                           </p>
                           {descriptionTooLong && (
                             <button
+                              type="button"
                               onClick={() => toggleDescription(idea.id)}
-                              className="text-primary hover:text-primary text-sm font-medium mt-2 flex items-center gap-1"
+                              className="text-primary hover:underline text-sm font-medium mt-2 flex items-center gap-1"
                             >
                               {isExpanded ? (
                                 <>
@@ -230,16 +231,16 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
                       )}
 
                       {/* Footer */}
-                      <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+                      <div className="flex items-center justify-between pt-4 border-t border-border">
                         <div className="flex items-center gap-4">
                           {/* Vote Count */}
-                          <div className="flex items-center gap-1 text-gray-600">
+                          <div className="flex items-center gap-1 text-muted-foreground">
                             <ThumbsUp className="w-4 h-4" />
                             <span className="text-sm font-medium">{idea.voteCount || 0}</span>
                           </div>
 
                           {/* Proposed By */}
-                          <div className="text-xs text-gray-500">
+                          <div className="text-xs text-muted-foreground">
                             Par {idea.proposedBy}
                           </div>
                         </div>
@@ -251,7 +252,7 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
                               variant="ghost"
                               size="sm"
                               onClick={() => handleShare(idea)}
-                              className="text-gray-600 hover:text-primary"
+                              className="text-muted-foreground hover:text-primary"
                             >
                               <Share2 className="w-4 h-4" />
                             </Button>
@@ -260,12 +261,13 @@ export default function IdeasSection({ onNavigateToPropose }: IdeasSectionProps)
                           {/* Vote Button */}
                           {idea.status === IDEA_STATUS.APPROVED && (
                             <Button
+                              variant="outline"
                               size="sm"
                               onClick={() => {
                                 setSelectedIdea(idea);
                                 setVoteModalOpen(true);
                               }}
-                              className="bg-primary hover:bg-primary text-white"
+                              className="border-primary text-primary hover:bg-primary hover:text-primary-foreground"
                               data-testid={`button-vote-${idea.id}`}
                             >
                               <Vote className="mr-1 h-4 w-4" />

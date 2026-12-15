@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertMemberRelationInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -36,12 +37,6 @@ type SelectWhereOrderByChain<T> = {
   };
 };
 
-type SelectOrderByChain<T> = {
-  from: (_table: unknown) => {
-    orderBy: (..._ordering: unknown[]) => Promise<T[]>;
-  };
-};
-
 type DeleteWhereChain = {
   where: (_criteria: unknown) => Promise<unknown>;
 };
@@ -54,12 +49,6 @@ type UpdateSetWhereReturningChain<T> = {
   };
 };
 
-type InsertValuesReturningChain<T> = {
-  values: (_payload: unknown) => {
-    returning: () => Promise<T[]>;
-  };
-};
-
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
   delete: ReturnType<typeof vi.fn>;
@@ -67,7 +56,7 @@ type DbMock = {
   insert: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -128,23 +117,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 13b disjoint branches tasks/relations/tags', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -247,17 +234,18 @@ describe('server/storage.js - iteration 13b disjoint branches tasks/relations/ta
 
     const result = await storage.updateTask('task-1', {
       status: 'completed',
-      dueDate: null,
+      dueDate: '',
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedRow);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedRow);
     }
 
-    const setPayload = capturedSetPayload as Record<string, unknown>;
-    expect(setPayload.completedAt).toBeDefined();
-    expect(setPayload.dueDate).toBeNull();
+    const setPayload = asRecord(capturedSetPayload);
+    expect(setPayload['completedAt']).toBeDefined();
+    expect(setPayload['dueDate']).toBeNull();
   });
 
   it('getAllTasks uses combined status+assignedTo branch', async () => {
@@ -292,7 +280,8 @@ describe('server/storage.js - iteration 13b disjoint branches tasks/relations/ta
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(tasks);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(tasks);
     }
   });
 
@@ -337,17 +326,18 @@ describe('server/storage.js - iteration 13b disjoint branches tasks/relations/ta
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createRelation({
+    const result = await storage.createRelation(makeInsertMemberRelationInput({
       memberEmail: 'a@example.com',
       relatedMemberEmail: 'b@example.com',
-      relationType: 'mentor',
-    });
+      relationType: 'team',
+    }));
 
     expect(limitSpy).toHaveBeenCalledWith(1);
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(existingRelation);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(existingRelation);
     }
   });
 
@@ -367,11 +357,11 @@ describe('server/storage.js - iteration 13b disjoint branches tasks/relations/ta
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createRelation({
+    const result = await storage.createRelation(makeInsertMemberRelationInput({
       memberEmail: 'x@example.com',
       relatedMemberEmail: 'y@example.com',
-      relationType: 'peer',
-    });
+      relationType: 'custom',
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

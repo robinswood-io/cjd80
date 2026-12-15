@@ -1,34 +1,34 @@
-import { describe, expect, it } from 'vitest';
-
+import { describe, expect, it } from 'bun:test';
+import { brandingCore, getShortAppName } from '../../../lib/config/branding-core';
 import {
   createNewEventEmailTemplate,
   createNewIdeaEmailTemplate,
   createNewLoanItemEmailTemplate,
   createNewMemberProposalEmailTemplate,
   createTestEmailTemplate,
-} from '../../../server/email-templates.js';
-import { brandingCore, getShortAppName } from '../../../lib/config/branding-core';
+} from '../../../server/email-templates';
+import { makeEventRow, makeIdeaRow, makeLoanItemRow } from '../../utils/schema-fixtures';
 
 describe('server/email-templates.js - iteration 1 focused branches', () => {
   it('idea template maps pending status label and keeps unknown status as-is', () => {
     const pendingTemplate = createNewIdeaEmailTemplate(
-      {
+      makeIdeaRow({
         title: 'Idée pending',
         proposedByEmail: 'pending@example.com',
         status: 'pending',
-      },
+      }),
       'Alice',
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     const customTemplate = createNewIdeaEmailTemplate(
-      {
+      makeIdeaRow({
         title: 'Idée custom',
         proposedByEmail: 'custom@example.com',
         status: 'validated',
-      },
+      }),
       'Bob',
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(pendingTemplate.html).toContain('En attente');
@@ -37,12 +37,12 @@ describe('server/email-templates.js - iteration 1 focused branches', () => {
 
   it('event template always includes organizer and formatted date row', () => {
     const template = createNewEventEmailTemplate(
-      {
+      makeEventRow({
         title: 'Rencontre mensuelle',
-        date: '2026-09-21T18:45:00.000Z',
-      },
+        date: new Date('2026-09-21T18:45:00.000Z'),
+      }),
       'Camille',
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(template.subject).toBe('Nouvel événement : Rencontre mensuelle');
@@ -60,7 +60,7 @@ describe('server/email-templates.js - iteration 1 focused branches', () => {
         proposedBy: 'Lucas',
         notes: 'Première ligne\nSeconde ligne',
       },
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(template.subject).toBe('Nouveau membre proposé : Nina Martin');
@@ -70,13 +70,13 @@ describe('server/email-templates.js - iteration 1 focused branches', () => {
 
   it('loan item template keeps fixed validation status text', () => {
     const template = createNewLoanItemEmailTemplate(
-      {
+      makeLoanItemRow({
         title: 'Caméra 4K',
         lenderName: 'Sophie',
         proposedBy: 'Marc',
         proposedByEmail: 'marc@example.com',
-      },
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      }),
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(template.subject).toBe('Nouveau matériel proposé au prêt : Caméra 4K');

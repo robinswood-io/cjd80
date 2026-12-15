@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.server.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "..",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
+  },
+  "include": [
+    "./**/*",
+    "../shared/**/*",
+    "../types/**/*.d.ts"
+  ],
+  "exclude": [
+    "../node_modules",
+    "../dist",
+    "../build",
+    "../.next"
+  ]
+}

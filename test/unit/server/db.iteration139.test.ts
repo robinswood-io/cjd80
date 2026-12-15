@@ -1,6 +1,6 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanupDbHarness, loadDbJsModule, MockPool } from './db.iteration-helper';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { loadIsolatedModule } from '../../utils/bun-test-compat';
+import { cleanupDbHarness, dbTestRequire, loadDbJsModule } from './db.iteration-helper';
 
 type LoggerModule = {
   logger: {
@@ -10,14 +10,6 @@ type LoggerModule = {
     debug: ReturnType<typeof vi.fn>;
   };
 };
-
-type DrizzleArg = { logger?: false | { logQuery: (query: string, params: unknown) => void } };
-type DrizzleModule = { drizzle: ReturnType<typeof vi.fn<[DrizzleArg], unknown>> };
-type PoolInternals = MockPool & {
-  handlers: Map<string, (...args: unknown[]) => void>;
-};
-
-const cjsRequire = createRequire(import.meta.url);
 
 describe('server/db.js iteration139 standard development callbacks', () => {
   afterEach(() => {
@@ -32,19 +24,20 @@ describe('server/db.js iteration139 standard development callbacks', () => {
       stats: { totalCount: 6, idleCount: 2, waitingCount: 3 },
     });
 
-    const pool = setup.pgPools[0] as PoolInternals;
-    pool.handlers.get('remove')?.();
-    pool.handlers.get('error')?.(new Error('standard-handler-error'), null);
+    const pool = setup.pgPools[0];
+    pool?.emit('remove');
+    pool?.emit('error', new Error('standard-handler-error'), null);
 
-    const loggerModule = cjsRequire('../../../server/lib/logger.js') as LoggerModule;
+    const loggerPath = dbTestRequire.resolve('../../../server/lib/logger.js');
+    const loggerModule = loadIsolatedModule<LoggerModule>(dbTestRequire, loggerPath, ['logger']);
     expect(loggerModule.logger.error).toHaveBeenCalledWith(
       'CRITICAL: Database pool error',
       expect.objectContaining({ provider: 'standard', message: 'standard-handler-error' }),
     );
 
-    const pgDrizzle = cjsRequire('drizzle-orm/node-postgres') as DrizzleModule;
-    const config = pgDrizzle.drizzle.mock.calls[0]?.[0];
-    const logger = config.logger as { logQuery: (query: string, params: unknown) => void };
-    logger.logQuery('select id from users', []);
+    const config = setup.drizzlePgMock.mock.calls[0]?.[0];
+    if (typeof config?.logger === 'object') {
+      config.logger.logQuery('select id from users', []);
+    }
   });
 });

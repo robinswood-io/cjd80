@@ -1,8 +1,23 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { Admin } from '../../shared/schema';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import type { Admin } from '../../../shared/schema';
 
-// Test du service sans importer directement depuis d'autres modules
-// pour éviter les problèmes de configuration de base de données au chargement
+function createAdminFixture(overrides: Partial<Admin> = {}): Admin {
+  const now = new Date('2026-01-01T00:00:00.000Z');
+  return {
+    email: 'admin@example.com',
+    firstName: 'John',
+    lastName: 'Doe',
+    password: 'hashed_password',
+    role: 'super_admin',
+    status: 'active',
+    isActive: true,
+    notificationEmail: null,
+    createdAt: now,
+    updatedAt: now,
+    addedBy: null,
+    ...overrides,
+  };
+}
 
 describe('AuthService', () => {
   let userCache: Map<string, { user: Admin; timestamp: number }>;
@@ -14,18 +29,7 @@ describe('AuthService', () => {
 
   describe('serializeUser', () => {
     it('should serialize user to email', () => {
-      const user: Admin = {
-        email: 'admin@example.com',
-        firstName: 'John',
-        lastName: 'Doe',
-        password: 'hashed_password',
-        role: 'super_admin',
-        status: 'active',
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        addedBy: null,
-      };
+      const user = createAdminFixture();
 
       const result = user.email;
       expect(result).toBe('admin@example.com');
@@ -55,7 +59,7 @@ describe('AuthService', () => {
         status: 'active',
       };
 
-      const { password, ...userWithoutPassword } = user;
+      const { password: _password, ...userWithoutPassword } = user;
 
       expect(userWithoutPassword).not.toHaveProperty('password');
       expect(userWithoutPassword).toEqual({
@@ -86,7 +90,7 @@ describe('AuthService', () => {
         updatedAt: new Date(),
       };
 
-      const { password, ...result } = user;
+      const { password: _password, ...result } = user;
 
       expect(result).not.toHaveProperty('password');
       expect(result.email).toBe('admin@example.com');
@@ -96,18 +100,7 @@ describe('AuthService', () => {
 
   describe('Cache logic', () => {
     it('should store and retrieve from cache', () => {
-      const mockUser: Admin = {
-        email: 'admin@example.com',
-        firstName: 'John',
-        lastName: 'Doe',
-        password: 'hashed_password',
-        role: 'super_admin',
-        status: 'active',
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        addedBy: null,
-      };
+      const mockUser = createAdminFixture();
 
       userCache.set('admin@example.com', { user: mockUser, timestamp: Date.now() });
 
@@ -117,20 +110,9 @@ describe('AuthService', () => {
     });
 
     it('should identify expired cache entries', () => {
-      const mockUser: Admin = {
-        email: 'admin@example.com',
-        firstName: 'John',
-        lastName: 'Doe',
-        password: 'hashed_password',
-        role: 'super_admin',
-        status: 'active',
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        addedBy: null,
-      };
+      const mockUser = createAdminFixture();
 
-      const pastTimestamp = Date.now() - (CACHE_TTL + 1000); // Expirée
+      const pastTimestamp = Date.now() - (CACHE_TTL + 1000);
       userCache.set('admin@example.com', { user: mockUser, timestamp: pastTimestamp });
 
       const cached = userCache.get('admin@example.com');
@@ -141,20 +123,9 @@ describe('AuthService', () => {
     });
 
     it('should identify valid cache entries', () => {
-      const mockUser: Admin = {
-        email: 'admin@example.com',
-        firstName: 'John',
-        lastName: 'Doe',
-        password: 'hashed_password',
-        role: 'super_admin',
-        status: 'active',
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        addedBy: null,
-      };
+      const mockUser = createAdminFixture();
 
-      const recentTimestamp = Date.now() - (CACHE_TTL - 1000); // Valide
+      const recentTimestamp = Date.now() - (CACHE_TTL - 1000);
       userCache.set('admin@example.com', { user: mockUser, timestamp: recentTimestamp });
 
       const cached = userCache.get('admin@example.com');
@@ -165,7 +136,7 @@ describe('AuthService', () => {
     });
 
     it('should handle cache deletion', () => {
-      userCache.set('admin@example.com', { user: {} as Admin, timestamp: Date.now() });
+      userCache.set('admin@example.com', { user: createAdminFixture(), timestamp: Date.now() });
       expect(userCache.has('admin@example.com')).toBe(true);
 
       userCache.delete('admin@example.com');
@@ -177,7 +148,7 @@ describe('AuthService', () => {
 
       users.forEach((email) => {
         userCache.set(email, {
-          user: { email } as Admin,
+          user: createAdminFixture({ email }),
           timestamp: Date.now(),
         });
       });
@@ -191,21 +162,18 @@ describe('AuthService', () => {
     it('should clear all expired entries', () => {
       const now = Date.now();
 
-      // Add valid entry
       userCache.set('valid@example.com', {
-        user: { email: 'valid@example.com' } as Admin,
+        user: createAdminFixture({ email: 'valid@example.com' }),
         timestamp: now - (CACHE_TTL - 1000),
       });
 
-      // Add expired entry
       userCache.set('expired@example.com', {
-        user: { email: 'expired@example.com' } as Admin,
+        user: createAdminFixture({ email: 'expired@example.com' }),
         timestamp: now - (CACHE_TTL + 1000),
       });
 
-      // Cleanup logic
       const currentTime = Date.now();
-      const toDelete = [];
+      const toDelete: string[] = [];
       userCache.forEach((cached, email) => {
         if (currentTime - cached.timestamp >= CACHE_TTL) {
           toDelete.push(email);
@@ -221,18 +189,7 @@ describe('AuthService', () => {
 
   describe('User data validation', () => {
     it('should validate user email format', () => {
-      const user: Admin = {
-        email: 'admin@example.com',
-        firstName: 'John',
-        lastName: 'Doe',
-        password: 'hashed_password',
-        role: 'super_admin',
-        status: 'active',
-        isActive: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        addedBy: null,
-      };
+      const user = createAdminFixture();
 
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       expect(emailRegex.test(user.email)).toBe(true);

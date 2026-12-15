@@ -78,37 +78,37 @@ export default function AdminLoansPage() {
 
   // Query pour lister les items de prêt
   const { data, isLoading, error } = useQuery({
-    queryKey: queryKeys.loans.listAll({ page, limit: 20, search: search || undefined }),
+    queryKey: queryKeys.loans.listAll({ page, limit: 20, ...(search ? { search } : {}) }),
     queryFn: () => api.get<PaginatedResponse<LoanItem>>('/api/admin/loan-items', {
       page,
       limit: 20,
-      search: search || undefined,
+      ...(search ? { search } : {}),
     }),
   });
 
   // Mutation pour créer un item
   const createMutation = useMutation({
-    mutationFn: (data: {
+    mutationFn: (payload: {
       title: string;
       description?: string;
       lenderName: string;
       photoUrl?: string;
       proposedBy: string;
       proposedByEmail: string;
-    }) => api.post('/api/admin/loan-items', data),
+    }) => api.post('/api/admin/loan-items', payload),
     onSuccess: () => {
       toast({
         title: 'Objet créé',
         description: 'L\'objet de prêt a été ajouté avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
       setShowCreateModal(false);
       resetForm();
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -116,22 +116,22 @@ export default function AdminLoansPage() {
 
   // Mutation pour mettre à jour un item
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<LoanItem> }) =>
-      api.put(`/api/admin/loan-items/${id}`, data),
+    mutationFn: ({ id, data: itemData }: { id: string; data: Partial<LoanItem> }) =>
+      api.put(`/api/admin/loan-items/${id}`, itemData),
     onSuccess: () => {
       toast({
         title: 'Item mis à jour',
         description: 'L\'item de prêt a été modifié avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
       setShowEditModal(false);
       setSelectedItem(null);
       resetForm();
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -146,12 +146,12 @@ export default function AdminLoansPage() {
         title: 'Statut mis à jour',
         description: 'Le statut de l\'item a été modifié avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -165,12 +165,12 @@ export default function AdminLoansPage() {
         title: 'Item supprimé',
         description: 'L\'item de prêt a été supprimé avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -200,9 +200,9 @@ export default function AdminLoansPage() {
 
     createMutation.mutate({
       title: formData.title,
-      description: formData.description || undefined,
+      ...(formData.description ? { description: formData.description } : {}),
       lenderName: formData.lenderName,
-      photoUrl: formData.photoUrl || undefined,
+      ...(formData.photoUrl ? { photoUrl: formData.photoUrl } : {}),
       proposedBy: formData.proposedBy || [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Admin',
       proposedByEmail: formData.proposedByEmail || user?.email || 'admin@komuno.org',
     });
@@ -215,9 +215,9 @@ export default function AdminLoansPage() {
       id: selectedItem.id,
       data: {
         title: formData.title,
-        description: formData.description || undefined,
+        ...(formData.description ? { description: formData.description } : {}),
         lenderName: formData.lenderName,
-        photoUrl: formData.photoUrl || undefined,
+        ...(formData.photoUrl ? { photoUrl: formData.photoUrl } : {}),
       },
     });
   };
@@ -293,7 +293,7 @@ export default function AdminLoansPage() {
             <CardDescription>Impossible de charger les items de prêt</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
           </CardContent>
         </Card>
       </div>
@@ -301,9 +301,9 @@ export default function AdminLoansPage() {
   }
 
   // Extract data with proper type narrowing
-  const items = (data && 'data' in data ? data.data : []) as LoanItem[];
-  const total = (data && 'total' in data ? data.total : 0) as number;
-  const limit = (data && 'limit' in data ? data.limit : 20) as number;
+  const items = data && 'data' in data ? data.data : [];
+  const total = data && 'total' in data ? data.total : 0;
+  const limit = data && 'limit' in data ? data.limit : 20;
 
   // Filtrer les items par statut
   const filteredItems = statusFilter === 'all'

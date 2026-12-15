@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = { success: boolean; data?: { config?: unknown } & Record<string, unknown> };
-type AdminRecord = { isActive: boolean; status: string; email: string };
+type AdminRecord = { isActive: boolean; status: string; email: string | null };
 type AdminsResult = { success: true; data: AdminRecord[] } | { success: false; error: Error };
 type RecruitmentResult =
   | { success: true; data: { email?: string | null } | null }
@@ -20,7 +20,7 @@ type StorageMock = {
   getMemberByCjdRole: ReturnType<typeof vi.fn<() => Promise<RecruitmentResult>>>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -63,12 +63,12 @@ function setupDependencies(): { storageMock: StorageMock } {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.BASE_URL = 'https://komuno.example';
+  process.env['BASE_URL'] = 'https://komuno.example';
 });
 
 describe('email-notification-service wave25 plato', () => {

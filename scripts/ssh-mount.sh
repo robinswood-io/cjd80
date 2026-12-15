@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Fonction d'aide
@@ -61,7 +64,8 @@ detect_os() {
 # Vérifier que sshfs est installé
 check_sshfs() {
   if ! command -v sshfs &> /dev/null; then
-    local os=$(detect_os)
+    local os
+  os=$(detect_os)
     echo "❌ sshfs n'est pas installé"
     case "$os" in
       macos)
@@ -135,25 +139,24 @@ mount_remote() {
     exit 1
   fi
   
-  local os=$(detect_os)
-  local sshfs_opts="-o follow_symlinks,default_permissions"
-  
+  local os
+  os=$(detect_os)
+  local sshfs_opts="follow_symlinks,default_permissions"
+
   # Options spécifiques selon l'OS
   case "$os" in
     macos)
       # Sur macOS, utiliser allow_other peut nécessiter des permissions spéciales
-      sshfs_opts="$sshfs_opts,volname=$(basename $local_path)"
+      sshfs_opts="$sshfs_opts,volname=$(basename "$local_path")"
       ;;
     linux)
       # Sur Linux, options standard
       ;;
   esac
-  
+
   echo "📁 Montage de $user@$server:$remote_path vers $local_path..."
   echo "   OS détecté: $os"
-  sshfs "$user@$server:$remote_path" "$local_path" $sshfs_opts
-  
-  if [ $? -eq 0 ]; then
+  if sshfs "$user@$server:$remote_path" "$local_path" -o "$sshfs_opts"; then
     echo "✅ Système de fichiers monté avec succès"
     echo "💡 Accédez au répertoire: cd $local_path"
     echo "💡 Pour démonter: $0 unmount"
@@ -191,9 +194,7 @@ unmount_remote() {
   fi
   
   echo "📁 Démonte de $local_path..."
-  umount "$local_path"
-  
-  if [ $? -eq 0 ]; then
+  if umount "$local_path"; then
     echo "✅ Système de fichiers démonté avec succès"
   else
     echo "❌ Échec du démontage"

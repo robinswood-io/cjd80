@@ -1,4 +1,4 @@
-import { pool, db, getPoolStats } from '../db';
+import { db, getPoolStats } from '../db';
 import { admins } from '@shared/schema';
 
 /**

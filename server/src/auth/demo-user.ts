@@ -8,7 +8,7 @@ export function isDemoModeEnabled(env: NodeJS.ProcessEnv = process.env): boolean
 export function getDemoAdminUser(): Admin {
   const now = new Date();
   return {
-    email: process.env.KOMUNO_DEMO_ADMIN_EMAIL || 'demo@komuno.fr',
+    email: process.env['KOMUNO_DEMO_ADMIN_EMAIL'] || 'demo@komuno.fr',
     firstName: 'Demo',
     lastName: 'Komuno',
     password: null,
@@ -19,10 +19,10 @@ export function getDemoAdminUser(): Admin {
     notificationEmail: null,
     createdAt: now,
     updatedAt: now,
-  } as Admin;
+  };
 }
 
-export function attachDemoUser(request: { user?: Admin; isAuthenticated?: () => boolean }): Admin {
+export function attachDemoUser(request: { user?: unknown; isAuthenticated?: (() => boolean) | undefined }): Admin {
   const user = getDemoAdminUser();
   request.user = user;
   request.isAuthenticated = () => true;

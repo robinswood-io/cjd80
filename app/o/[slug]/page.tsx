@@ -18,12 +18,13 @@ type Organization = {
 let pool: Pool | null = null;
 
 function getPool() {
-  if (!process.env.DATABASE_URL) {
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (!databaseUrl) {
     throw new Error('DATABASE_URL is required to load organization tenant pages');
   }
   if (!pool) {
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: databaseUrl,
       max: 2,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
@@ -46,7 +47,7 @@ async function loadOrganization(slug: string): Promise<Organization | null> {
 
 export default async function OrganizationTenantPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const organization = await loadOrganization(slug).catch((error) => {
+  const organization = await loadOrganization(slug).catch((error: unknown) => {
     console.error('[Komuno] tenant organization lookup failed', {
       slug,
       message: error instanceof Error ? error.message : 'unknown error',
@@ -57,25 +58,25 @@ export default async function OrganizationTenantPage({ params }: { params: Promi
   if (!organization) notFound();
 
   return (
-    <main className="min-h-screen bg-gray-50 px-4 py-10 text-gray-900">
-      <section className="mx-auto max-w-4xl rounded-3xl border border-gray-200 bg-white p-8 shadow-sm">
+    <main className="min-h-screen bg-background px-4 py-10 text-foreground">
+      <section className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-8 shadow-sm">
         <p className="text-sm font-bold uppercase tracking-[0.22em] text-primary">Espace Komuno</p>
-        <h1 className="mt-4 text-4xl font-black tracking-tight text-gray-950 md:text-6xl">{organization.name}</h1>
-        <p className="mt-5 max-w-2xl text-lg leading-relaxed text-gray-600">
+        <h1 className="mt-4 text-4xl font-black tracking-tight text-foreground md:text-6xl">{organization.name}</h1>
+        <p className="mt-5 max-w-2xl text-lg leading-relaxed text-muted-foreground">
           Votre organisation est créée dans Komuno. L’accès administrateur et l’import des données peuvent maintenant être initialisés.
         </p>
 
-        <div className="mt-8 grid gap-4 rounded-2xl bg-gray-50 p-5 text-sm text-gray-700 md:grid-cols-2">
+        <div className="mt-8 grid gap-4 rounded-2xl bg-muted p-5 text-sm text-foreground md:grid-cols-2">
           <div>
-            <p className="font-bold text-gray-950">Identifiant</p>
+            <p className="font-bold text-foreground">Identifiant</p>
             <p>{organization.slug}</p>
           </div>
           <div>
-            <p className="font-bold text-gray-950">Statut</p>
+            <p className="font-bold text-foreground">Statut</p>
             <p>{organization.is_active ? 'Active' : 'Inactive'}</p>
           </div>
           <div>
-            <p className="font-bold text-gray-950">Type</p>
+            <p className="font-bold text-foreground">Type</p>
             <p>{organization.type}</p>
           </div>
           <div>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration79 runDbQuery propagates primitive return', () => {
@@ -13,6 +13,7 @@ describe('server/db.js iteration79 runDbQuery propagates primitive return', () =
       nodeEnv: 'testing',
     });
 
-    await expect(setup.module.runDbQuery(async () => 42, 'quick')).resolves.toBe(42);
+    const res = await setup.module.runDbQuery(async () => 42, 'quick');
+    expect(res).toBe(42);
   });
 });

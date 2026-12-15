@@ -11,9 +11,9 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { resolveProjectTargets } from "./utils/projectTargets";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(__dirname, "..");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const repoRoot = path.resolve(currentDirname, "..");
 const defaultsFile = path.join(repoRoot, "config", "shared-env.defaults");
 
 if (!fs.existsSync(defaultsFile)) {

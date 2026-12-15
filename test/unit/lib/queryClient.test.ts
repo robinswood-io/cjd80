@@ -1,34 +1,42 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import {
   apiRequest,
   getQueryFn,
   invalidateAndRefetch,
   queryClient,
 } from '@/lib/queryClient';
+import {
+  asRecord,
+  expectRejection,
+  getSpyArg,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../utils/bun-test-compat';
 
 const mockFetch = vi.fn();
 
 describe('lib/queryClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    unstubAllGlobals();
   });
 
   it('apiRequest returns response on success', async () => {
-    const response = {
-      ok: true,
-      statusText: 'OK',
-      text: async () => '',
-    } as unknown as Response;
+    const response = new Response('', { status: 200, statusText: 'OK' });
     mockFetch.mockResolvedValueOnce(response);
 
     const result = await apiRequest('POST', '/api/auth/login', { email: 'a@b.c' });
 
     expect(result).toBe(response);
-    const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(options.credentials).toBe('include');
-    expect(options.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(options.body).toBe(JSON.stringify({ email: 'a@b.c' }));
+    const options = asRecord(getSpyArg(mockFetch.mock.calls, 0, 1));
+    expect(options['credentials']).toBe('include');
+    expect(options['headers']).toEqual({ 'Content-Type': 'application/json' });
+    expect(options['body']).toBe(JSON.stringify({ email: 'a@b.c' }));
   });
 
   it('apiRequest throws formatted error on failure', async () => {
@@ -39,7 +47,7 @@ describe('lib/queryClient', () => {
       text: async () => 'Access denied',
     });
 
-    await expect(apiRequest('GET', '/api/admin')).rejects.toThrow('403: Access denied');
+    await expectRejection(apiRequest('GET', '/api/admin'), '403: Access denied');
   });
 
   it('getQueryFn returns null on 401 when configured with returnNull', async () => {
@@ -50,7 +58,12 @@ describe('lib/queryClient', () => {
       text: async () => '',
     });
 
-    const result = await queryFn({ queryKey: ['/api/auth/user'] } as { queryKey: string[] });
+    const result = await queryFn({
+      queryKey: ['/api/auth/user'],
+      client: queryClient,
+      signal: new AbortController().signal,
+      meta: undefined,
+    });
     expect(result).toBeNull();
   });
 
@@ -63,7 +76,12 @@ describe('lib/queryClient', () => {
       json: async () => ({ success: true, data: { id: 'u-1' } }),
     });
 
-    const result = await queryFn({ queryKey: ['/api/auth/user'] } as { queryKey: string[] });
+    const result = await queryFn({
+      queryKey: ['/api/auth/user'],
+      client: queryClient,
+      signal: new AbortController().signal,
+      meta: undefined,
+    });
     expect(result).toEqual({ id: 'u-1' });
   });
 
@@ -77,9 +95,10 @@ describe('lib/queryClient', () => {
     expect(typeof retryDelay).toBe('function');
 
     if (typeof retryDelay === 'function') {
-      expect(retryDelay(0)).toBe(1000);
-      expect(retryDelay(2)).toBe(4000);
-      expect(retryDelay(10)).toBe(30000);
+      const dummyErr = new Error('retry');
+      expect(retryDelay(0, dummyErr)).toBe(1000);
+      expect(retryDelay(2, dummyErr)).toBe(4000);
+      expect(retryDelay(10, dummyErr)).toBe(30000);
     }
   });
 

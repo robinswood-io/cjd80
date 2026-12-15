@@ -1,90 +1,115 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { NotificationsService } from './notifications.service';
-import type { Database } from '../common/database/database.providers';
-import { DATABASE } from '../common/database/database.providers';
-import { eq, and, desc, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import { NotFoundException } from '@nestjs/common';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool as PgPool } from 'pg';
+import * as schema from '../../../shared/schema';
+import type { Notification } from '../../../shared/schema';
+import {
+  createIsolatedRequire,
+  expectEqualUnknown,
+  expectObjectContaining,
+  expectRejection,
+  loadIsolatedModule,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../../test/utils/bun-test-compat';
+import type { DrizzleDb } from '../common/database/types';
+import type { NotificationsService as NotificationsServiceType } from './notifications.service';
 
-// Mock the schema module
-vi.mock('../../../shared/schema', () => ({
-  notifications: {
-    id: {},
-    userId: {},
-    type: {},
-    title: {},
-    body: {},
-    icon: {},
-    isRead: {},
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+function makeNotification(overrides: Partial<Notification> = {}): Notification {
+  const now = new Date();
+  return {
+    id: 'notif-1',
+    userId: 'user-123',
+    type: 'idea_update',
+    title: 'Test Notification',
+    body: 'Test body',
+    icon: null,
+    isRead: false,
     metadata: {},
-    entityType: {},
-    entityId: {},
-    relatedProjectId: {},
-    relatedOfferId: {},
-    createdAt: {},
-    updatedAt: {},
-  },
-}));
+    entityType: null,
+    entityId: null,
+    relatedProjectId: null,
+    relatedOfferId: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
 
 describe('NotificationsService', () => {
-  let service: NotificationsService;
-  let mockDb: Partial<Database>;
+  let service: NotificationsServiceType;
+  let mockDb: DrizzleDb;
+  let insertSpy: ReturnType<typeof vi.fn>;
+  let selectSpy: ReturnType<typeof vi.fn>;
+  let updateSpy: ReturnType<typeof vi.fn>;
+  let deleteSpy: ReturnType<typeof vi.fn>;
 
-  beforeEach(async () => {
-    // Mock the database
-    mockDb = {
-      insert: vi.fn().mockReturnValue({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([
-            {
-              id: 'notif-1',
-              userId: 'user-123',
-              type: 'idea_update',
-              title: 'Test Notification',
-              body: 'Test body',
-              isRead: false,
-              metadata: { projectId: 'proj-1' },
-              entityType: 'idea',
-              entityId: 'idea-1',
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            },
-          ]),
-        }),
+  beforeEach(() => {
+    cjsRequire.resetModules();
+    cjsRequire.mockModule('../common/database/database.providers', () => ({
+      DATABASE: 'DATABASE',
+    }));
+    cjsRequire.mockModule('../../../shared/schema', () => schema);
+
+    const { NotificationsService } = loadIsolatedModule<{
+      NotificationsService: typeof NotificationsServiceType;
+    }>(cjsRequire, './notifications.service', ['NotificationsService']);
+
+    const pool = new PgPool({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:5432/komuno' });
+    mockDb = drizzle(pool, { schema });
+
+    insertSpy = vi.fn().mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([
+          {
+            id: 'notif-1',
+            userId: 'user-123',
+            type: 'idea_update',
+            title: 'Test Notification',
+            body: 'Test body',
+            isRead: false,
+            metadata: { projectId: 'proj-1' },
+            entityType: 'idea',
+            entityId: 'idea-1',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ]),
       }),
-      select: vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            orderBy: vi.fn().mockResolvedValue([]),
-          }),
-        }),
-      }),
-      update: vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([
-              { id: 'notif-1', isRead: true },
-            ]),
-          }),
-        }),
-      }),
-      delete: vi.fn().mockReturnValue({
+    });
+    selectSpy = vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
         where: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{ id: 'notif-1' }]),
+          orderBy: vi.fn().mockResolvedValue([]),
         }),
       }),
-    } as unknown;
+    });
+    updateSpy = vi.fn().mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'notif-1', isRead: true }]),
+        }),
+      }),
+    });
+    deleteSpy = vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ id: 'notif-1' }]),
+      }),
+    });
 
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        NotificationsService,
-        { provide: DATABASE, useValue: mockDb },
-      ],
-    }).compile();
+    patchMethod(mockDb, 'insert', insertSpy);
+    patchMethod(mockDb, 'select', selectSpy);
+    patchMethod(mockDb, 'update', updateSpy);
+    patchMethod(mockDb, 'delete', deleteSpy);
 
-    service = module.get<NotificationsService>(NotificationsService);
+    service = new NotificationsService(mockDb);
   });
 
   afterEach(() => {
+    restorePatchedMethods();
     vi.clearAllMocks();
   });
 
@@ -95,6 +120,7 @@ describe('NotificationsService', () => {
         type: 'idea_update',
         title: 'Test Notification',
         body: 'Test body',
+        isRead: false,
         metadata: { projectId: 'proj-1' },
       };
 
@@ -103,11 +129,11 @@ describe('NotificationsService', () => {
       expect(result).toBeDefined();
       expect(result.id).toBe('notif-1');
       expect(result.userId).toBe('user-123');
-      expect(mockDb.insert).toHaveBeenCalled();
+      expect(insertSpy).toHaveBeenCalled();
     });
 
     it('should handle errors during creation', async () => {
-      mockDb.insert = vi.fn().mockReturnValue({
+      insertSpy.mockReturnValue({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockRejectedValue(new Error('DB Error')),
         }),
@@ -118,11 +144,11 @@ describe('NotificationsService', () => {
         type: 'idea_update',
         title: 'Test',
         body: 'Test',
+        isRead: false,
+        metadata: {},
       };
 
-      await expect(
-        service.createNotification(notificationData)
-      ).rejects.toThrow('DB Error');
+      await expectRejection(service.createNotification(notificationData), 'DB Error');
     });
   });
 
@@ -130,7 +156,7 @@ describe('NotificationsService', () => {
     it('should fetch all notifications for a user', async () => {
       const userId = 'user-123';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockResolvedValue([
@@ -151,7 +177,7 @@ describe('NotificationsService', () => {
       const result = await service.getNotificationsByUser(userId);
 
       expect(result).toHaveLength(1);
-      expect(result[0].userId).toBe(userId);
+      expect(result[0]?.userId).toBe(userId);
     });
   });
 
@@ -160,7 +186,7 @@ describe('NotificationsService', () => {
       const userId = 'user-123';
       const projectId = 'project-42';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockResolvedValue([{ id: 'notif-p1', userId }]),
@@ -171,14 +197,14 @@ describe('NotificationsService', () => {
       const result = await service.getNotificationsByProject(userId, projectId);
 
       expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('notif-p1');
+      expect(result[0]?.id).toBe('notif-p1');
     });
 
     it('should fetch notifications filtered by offer', async () => {
       const userId = 'user-123';
       const offerId = 'offer-42';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockResolvedValue([{ id: 'notif-o1', userId }]),
@@ -189,15 +215,15 @@ describe('NotificationsService', () => {
       const result = await service.getNotificationsByOffer(userId, offerId);
 
       expect(result).toHaveLength(1);
-      expect(result[0].id).toBe('notif-o1');
+      expect(result[0]?.id).toBe('notif-o1');
     });
   });
 
   describe('getGroupedNotifications', () => {
     it('should group notifications by project', async () => {
       const userId = 'user-123';
-      const mockNotifications = [
-        {
+      const mockNotifications: Notification[] = [
+        makeNotification({
           id: 'notif-1',
           userId,
           type: 'idea_update',
@@ -207,9 +233,8 @@ describe('NotificationsService', () => {
           metadata: { projectId: 'proj-1' },
           entityId: 'idea-1',
           entityType: 'idea',
-          createdAt: new Date(),
-        },
-        {
+        }),
+        makeNotification({
           id: 'notif-2',
           userId,
           type: 'event_update',
@@ -219,9 +244,8 @@ describe('NotificationsService', () => {
           metadata: { projectId: 'proj-1' },
           entityId: 'event-1',
           entityType: 'event',
-          createdAt: new Date(),
-        },
-        {
+        }),
+        makeNotification({
           id: 'notif-3',
           userId,
           type: 'idea_update',
@@ -231,13 +255,10 @@ describe('NotificationsService', () => {
           metadata: { projectId: 'proj-2' },
           entityId: 'idea-2',
           entityType: 'idea',
-          createdAt: new Date(),
-        },
+        }),
       ];
 
-      vi
-        .spyOn(service, 'getNotificationsByUser')
-        .mockResolvedValue(mockNotifications as unknown);
+      spyOn(service, 'getNotificationsByUser').mockResolvedValue(mockNotifications);
 
       const result = await service.getGroupedNotifications(userId, 'project');
 
@@ -249,8 +270,8 @@ describe('NotificationsService', () => {
 
     it('should group notifications by offer', async () => {
       const userId = 'user-123';
-      const mockNotifications = [
-        {
+      const mockNotifications: Notification[] = [
+        makeNotification({
           id: 'notif-1',
           userId,
           type: 'offer_update',
@@ -260,9 +281,8 @@ describe('NotificationsService', () => {
           metadata: { offerId: 'offer-1' },
           entityId: 'offer-1',
           entityType: 'offer',
-          createdAt: new Date(),
-        },
-        {
+        }),
+        makeNotification({
           id: 'notif-2',
           userId,
           type: 'offer_update',
@@ -272,13 +292,10 @@ describe('NotificationsService', () => {
           metadata: { offerId: 'offer-2' },
           entityId: 'offer-2',
           entityType: 'offer',
-          createdAt: new Date(),
-        },
+        }),
       ];
 
-      vi
-        .spyOn(service, 'getNotificationsByUser')
-        .mockResolvedValue(mockNotifications as unknown);
+      spyOn(service, 'getNotificationsByUser').mockResolvedValue(mockNotifications);
 
       const result = await service.getGroupedNotifications(userId, 'offer');
 
@@ -288,8 +305,8 @@ describe('NotificationsService', () => {
 
     it('should group by entity and fallback to ungrouped for missing fields', async () => {
       const userId = 'user-123';
-      const mockNotifications = [
-        {
+      const mockNotifications: Notification[] = [
+        makeNotification({
           id: 'notif-1',
           userId,
           type: 'idea_update',
@@ -299,32 +316,28 @@ describe('NotificationsService', () => {
           metadata: {},
           entityType: 'idea',
           entityId: 'idea-77',
-          createdAt: new Date(),
-        },
-        {
+        }),
+        makeNotification({
           id: 'notif-2',
           userId,
           type: 'misc',
           title: 'No entity and no metadata',
           body: 'Body 2',
           isRead: false,
-          metadata: undefined,
-          entityType: undefined,
-          entityId: undefined,
-          createdAt: new Date(),
-        },
+          metadata: {},
+          entityType: null,
+          entityId: null,
+        }),
       ];
 
-      vi.spyOn(service, 'getNotificationsByUser').mockResolvedValue(
-        mockNotifications as unknown as Awaited<ReturnType<typeof service.getNotificationsByUser>>,
-      );
+      spyOn(service, 'getNotificationsByUser').mockResolvedValue(mockNotifications);
 
       const result = await service.getGroupedNotifications(userId, 'entity');
 
       expect(result).toHaveProperty('idea:idea-77');
       expect(result).toHaveProperty('ungrouped');
       expect(result['idea:idea-77']).toHaveLength(1);
-      expect(result.ungrouped).toHaveLength(1);
+      expect(result['ungrouped']).toHaveLength(1);
     });
   });
 
@@ -336,11 +349,11 @@ describe('NotificationsService', () => {
 
       expect(result).toBeDefined();
       expect(result.isRead).toBe(true);
-      expect(mockDb.update).toHaveBeenCalled();
+      expect(updateSpy).toHaveBeenCalled();
     });
 
-    it('should return undefined when no row is updated', async () => {
-      mockDb.update = vi.fn().mockReturnValue({
+    it('should throw NotFoundException when no row is updated', async () => {
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([]),
@@ -348,9 +361,7 @@ describe('NotificationsService', () => {
         }),
       });
 
-      const result = await service.markAsRead('missing-id');
-
-      expect(result).toBeUndefined();
+      await expectRejection(service.markAsRead('missing-id'), NotFoundException);
     });
   });
 
@@ -358,7 +369,7 @@ describe('NotificationsService', () => {
     it('should mark multiple notifications as read', async () => {
       const notificationIds = ['notif-1', 'notif-2', 'notif-3'];
 
-      mockDb.update = vi.fn().mockReturnValue({
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([
@@ -388,11 +399,11 @@ describe('NotificationsService', () => {
       const result = await service.deleteNotification(notificationId);
 
       expect(result).toBe(true);
-      expect(mockDb.delete).toHaveBeenCalled();
+      expect(deleteSpy).toHaveBeenCalled();
     });
 
     it('should return false when no notification is deleted', async () => {
-      mockDb.delete = vi.fn().mockReturnValue({
+      deleteSpy.mockReturnValue({
         where: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([]),
         }),
@@ -406,7 +417,7 @@ describe('NotificationsService', () => {
 
   describe('markAllAsRead / markProjectAsRead / updateNotification', () => {
     it('should mark all unread notifications as read for a user', async () => {
-      mockDb.update = vi.fn().mockReturnValue({
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([{ id: 'n1' }, { id: 'n2' }]),
@@ -420,7 +431,7 @@ describe('NotificationsService', () => {
     });
 
     it('should mark project notifications as read for a user', async () => {
-      mockDb.update = vi.fn().mockReturnValue({
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([{ id: 'n1' }]),
@@ -440,7 +451,7 @@ describe('NotificationsService', () => {
         metadata: { projectId: 'project-1', extra: 'yes' },
       };
 
-      mockDb.update = vi.fn().mockReturnValue({
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([updated]),
@@ -449,15 +460,15 @@ describe('NotificationsService', () => {
       });
 
       const result = await service.updateNotification('notif-1', {
-        metadata: { projectId: 'project-1', extra: 'yes' } as unknown as import('../../../shared/schema').NotificationMetadata,
+        metadata: { projectId: 'project-1', extra: 'yes' },
       });
 
-      expect(result).toEqual(updated);
+      expectEqualUnknown(result, expectObjectContaining(updated));
     });
 
     it('should update notification with isRead only', async () => {
       const updated = { id: 'notif-1', isRead: true, metadata: { offerId: 'offer-1' } };
-      mockDb.update = vi.fn().mockReturnValue({
+      updateSpy.mockReturnValue({
         set: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             returning: vi.fn().mockResolvedValue([updated]),
@@ -475,7 +486,7 @@ describe('NotificationsService', () => {
     it('should search with type filter', async () => {
       const userId = 'user-123';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockReturnValue({
@@ -501,7 +512,7 @@ describe('NotificationsService', () => {
       const userId = 'user-123';
       const projectId = 'proj-1';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
             orderBy: vi.fn().mockReturnValue({
@@ -524,8 +535,7 @@ describe('NotificationsService', () => {
     });
 
     it('should return total=0 when count query is empty and honor explicit limit/offset', async () => {
-      mockDb.select = vi
-        .fn()
+      selectSpy
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue([]),
@@ -559,8 +569,7 @@ describe('NotificationsService', () => {
       const userId = 'user-123';
       const offerId = 'offer-99';
 
-      mockDb.select = vi
-        .fn()
+      selectSpy
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
             where: vi.fn().mockResolvedValue([{ count: 2 }]),
@@ -585,7 +594,7 @@ describe('NotificationsService', () => {
 
       expect(result.total).toBe(2);
       expect(result.notifications).toHaveLength(2);
-      expect(mockDb.select).toHaveBeenCalledTimes(2);
+      expect(selectSpy).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -593,7 +602,7 @@ describe('NotificationsService', () => {
     it('should return unread count for user', async () => {
       const userId = 'user-123';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([{ count: 5 }]),
         }),
@@ -607,7 +616,7 @@ describe('NotificationsService', () => {
     it('should return 0 when count query has no rows', async () => {
       const userId = 'user-123';
 
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([]),
         }),
@@ -621,7 +630,7 @@ describe('NotificationsService', () => {
 
   describe('getUnreadCountByProject / getUnreadCountByOffer', () => {
     it('should return unread count by project', async () => {
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([{ count: 3 }]),
         }),
@@ -632,7 +641,7 @@ describe('NotificationsService', () => {
     });
 
     it('should return unread count by offer with fallback to 0', async () => {
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([]),
         }),
@@ -645,7 +654,7 @@ describe('NotificationsService', () => {
 
   describe('deleteOldNotifications', () => {
     it('should delete notifications older than specified days', async () => {
-      mockDb.delete = vi.fn().mockReturnValue({
+      deleteSpy.mockReturnValue({
         where: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([
             { id: 'notif-1' },
@@ -657,14 +666,13 @@ describe('NotificationsService', () => {
       const result = await service.deleteOldNotifications(30);
 
       expect(result).toBe(2);
-      expect(mockDb.delete).toHaveBeenCalled();
+      expect(deleteSpy).toHaveBeenCalled();
     });
   });
 
   describe('getStatistics', () => {
     it('should return aggregated statistics', async () => {
-      mockDb.select = vi
-        .fn()
+      selectSpy
         .mockReturnValueOnce({
           from: vi.fn().mockResolvedValue([{ count: 10 }]),
         })
@@ -712,11 +720,11 @@ describe('NotificationsService', () => {
     });
 
     it('should rethrow when statistics query fails', async () => {
-      mockDb.select = vi.fn().mockReturnValue({
+      selectSpy.mockReturnValue({
         from: vi.fn().mockRejectedValue(new Error('stats query failed')),
       });
 
-      await expect(service.getStatistics()).rejects.toThrow('stats query failed');
+      await expectRejection(service.getStatistics(), 'stats query failed');
     });
   });
 });

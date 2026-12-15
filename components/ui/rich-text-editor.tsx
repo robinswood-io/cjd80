@@ -54,11 +54,11 @@ export default function RichTextEditor({
         class: 'prose prose-sm max-w-none focus:outline-none min-h-[120px] px-3 py-2',
       },
     },
-    onUpdate: ({ editor }: { editor: NonNullable<ReturnType<typeof useEditor>> }) => {
-      const html = editor.getHTML();
+    onUpdate: ({ editor: updatedEditor }: { editor: NonNullable<ReturnType<typeof useEditor>> }) => {
+      const html = updatedEditor.getHTML();
       // Check max length if specified (count text only, not HTML tags)
       if (maxLength) {
-        const text = editor.getText();
+        const text = updatedEditor.getText();
         if (text.length > maxLength) {
           return;
         }
@@ -75,7 +75,9 @@ export default function RichTextEditor({
     input.accept = 'image/*';
     
     input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
+      const target = e.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      const file = target.files?.[0];
       if (!file) return;
 
       // Check file size (max 2MB)
@@ -87,7 +89,8 @@ export default function RichTextEditor({
       // Convert to base64
       const reader = new FileReader();
       reader.onload = (event) => {
-        const base64 = event.target?.result as string;
+        const base64 = event.target?.result;
+        if (typeof base64 !== 'string') return;
         editor.chain().focus().setImage({ src: base64 }).run();
       };
       reader.readAsDataURL(file);
@@ -104,9 +107,9 @@ export default function RichTextEditor({
   const isMaxLengthReached = maxLength ? currentLength >= maxLength : false;
 
   return (
-    <div className={`border border-gray-300 rounded-md focus-within:ring-2 focus-within:ring-primary focus-within:border-primary ${className}`} data-testid={testId}>
+    <div className={`border border-border rounded-md focus-within:ring-2 focus-within:ring-primary focus-within:border-primary ${className}`} data-testid={testId}>
       {/* Toolbar */}
-      <div className="border-b border-gray-200 bg-gray-50 p-2 flex flex-wrap gap-1">
+      <div className="border-b border-border bg-muted p-2 flex flex-wrap gap-1">
         <Button
           type="button"
           variant="ghost"

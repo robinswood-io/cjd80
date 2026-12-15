@@ -3,6 +3,32 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, invalidateAndRefetch } from "@/lib/queryClient";
 import type { EventWithInscriptions } from "@/types/admin";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isEventWithInscriptions(value: unknown): value is EventWithInscriptions {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["title"] === "string" &&
+    typeof value["status"] === "string"
+  );
+}
+
+function parseAdminEventsPayload(raw: unknown): EventWithInscriptions[] {
+  const list = isUnknownArray(raw)
+    ? raw
+    : isRecord(raw) && isUnknownArray(raw["data"])
+      ? raw["data"]
+      : [];
+  return list.filter(isEventWithInscriptions);
+}
+
 export function useAdminEvents(enabled: boolean = true) {
   const { toast } = useToast();
 
@@ -11,7 +37,8 @@ export function useAdminEvents(enabled: boolean = true) {
     queryFn: async () => {
       const res = await fetch('/api/admin/events?limit=1000');
       if (!res.ok) throw new Error('Failed to fetch events');
-      return res.json();
+      const raw: unknown = await res.json();
+      return parseAdminEventsPayload(raw);
     },
     enabled,
   });

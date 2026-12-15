@@ -49,7 +49,6 @@ ssh_exec() {
 get_latest_version() {
     # Récupérer le dernier commit de origin/main
     git fetch origin main 2>/dev/null || true
-    LATEST_COMMIT=$(git rev-parse origin/main 2>/dev/null || git rev-parse HEAD)
     LATEST_SHORT=$(git rev-parse --short origin/main 2>/dev/null || git rev-parse --short HEAD)
     
     LATEST_IMAGE="ghcr.io/aoleon/cjd80:main-${LATEST_SHORT}"

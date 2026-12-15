@@ -7,6 +7,10 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptEvent {
+  return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstallable, setIsInstallable] = useState(false);
@@ -20,14 +24,17 @@ export function usePWAInstall() {
   const installInstructions = PWAUtils.getInstallInstructions();
 
   useEffect(() => {
-    // Vérifier si l'app est déjà installée
-    setIsInstalled(PWAUtils.isAppInstalled());
+    queueMicrotask(() => {
+      setIsInstalled(PWAUtils.isAppInstalled());
+    });
 
     // Gérer l'événement beforeinstallprompt (Android/Desktop)
     const handleBeforeInstallPrompt = (e: Event) => {
+      if (!isBeforeInstallPromptEvent(e)) {
+        return;
+      }
       e.preventDefault();
-      const installEvent = e as BeforeInstallPromptEvent;
-      setDeferredPrompt(installEvent);
+      setDeferredPrompt(e);
       setIsInstallable(true);
       
       // Afficher automatiquement le prompt sur mobile (après 3 secondes)

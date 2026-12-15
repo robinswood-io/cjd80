@@ -41,7 +41,7 @@ export class FeaturesController {
         success: true,
         data: features,
       };
-    } catch (error) {
+    } catch {
       throw new HttpException(
         {
           success: false,
@@ -130,7 +130,7 @@ export class FeaturesController {
         data: updated,
         message: `Feature ${featureKey} ${body.enabled ? 'enabled' : 'disabled'}`,
       };
-    } catch (error) {
+    } catch {
       throw new HttpException(
         {
           success: false,

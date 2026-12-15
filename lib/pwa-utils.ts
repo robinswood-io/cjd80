@@ -5,6 +5,10 @@ interface IOSNavigator extends Navigator {
   standalone?: boolean;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export const PWAUtils = {
   // Vérifier si l'app est installée
   isAppInstalled(): boolean {
@@ -28,13 +32,25 @@ export const PWAUtils = {
   // Obtenir les informations de cache du Service Worker
   async getCacheInfo(): Promise<Record<string, number>> {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      const controller = navigator.serviceWorker.controller;
       return new Promise((resolve) => {
         const messageChannel = new MessageChannel();
-        messageChannel.port1.onmessage = (event) => {
-          resolve(event.data || {});
+        messageChannel.port1.onmessage = (event: MessageEvent<unknown>) => {
+          const rawData: unknown = event.data;
+          if (isPlainRecord(rawData)) {
+            const cacheInfo: Record<string, number> = {};
+            for (const [key, value] of Object.entries(rawData)) {
+              if (typeof value === 'number') {
+                cacheInfo[key] = value;
+              }
+            }
+            resolve(cacheInfo);
+            return;
+          }
+          resolve({});
         };
         
-        navigator.serviceWorker.controller!.postMessage(
+        controller.postMessage(
           { type: 'GET_CACHE_STATUS' },
           [messageChannel.port2]
         );
@@ -96,9 +112,8 @@ export const PWAUtils = {
     if ('performance' in window && 'getEntriesByType' in performance) {
       // Navigation Timing - logs seulement en développement
       if (process.env.NODE_ENV === 'development') {
-        const navigationEntries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-        if (navigationEntries.length > 0) {
-          const navigation = navigationEntries[0];
+        const navigation = performance.getEntriesByType('navigation')[0];
+        if (navigation instanceof PerformanceNavigationTiming) {
           console.log('[PWA] Métriques de navigation:', {
             domContentLoaded: navigation.domContentLoadedEventEnd - navigation.domContentLoadedEventStart,
             loadComplete: navigation.loadEventEnd - navigation.loadEventStart,
@@ -156,14 +171,15 @@ export const PWAUtils = {
   // Afficher une notification PWA
   showNotification(title: string, options: NotificationOptions = {}): void {
     if ('serviceWorker' in navigator && Notification.permission === 'granted') {
-      navigator.serviceWorker.ready.then(registration => {
-        registration.showNotification(title, {
+      void (async () => {
+        const registration = await navigator.serviceWorker.ready;
+        await registration.showNotification(title, {
           icon: '/icon-192.svg',
           badge: '/icon-192.svg',
           tag: 'komuno-notification',
           ...options
         });
-      });
+      })();
     }
   },
 

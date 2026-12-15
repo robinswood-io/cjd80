@@ -15,7 +15,7 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Plus, Pencil, Trash2, Tag, GripVertical } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, GripVertical } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -109,8 +109,8 @@ export default function MemberStatusesPage() {
   // Query - Liste des statuts
   const { data: statusesData, isLoading } = useQuery({
     queryKey: queryKeys.admin.memberStatuses({
-      category: categoryFilter === 'all' ? undefined : categoryFilter,
-      isActive: showActiveOnly ? true : undefined,
+      ...(categoryFilter !== 'all' ? { category: categoryFilter } : {}),
+      ...(showActiveOnly ? { isActive: true } : {}),
     }),
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -131,7 +131,7 @@ export default function MemberStatusesPage() {
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
       toast({
         title: 'Statut créé',
         description: 'Le statut a été créé avec succès',
@@ -161,7 +161,7 @@ export default function MemberStatusesPage() {
       return response.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
       toast({
         title: 'Statut mis à jour',
         description: 'Le statut a été modifié avec succès',
@@ -184,7 +184,7 @@ export default function MemberStatusesPage() {
       await api.delete(`/api/admin/member-statuses/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.memberStatuses() });
       toast({
         title: 'Statut supprimé',
         description: 'Le statut a été supprimé avec succès',
@@ -242,19 +242,19 @@ export default function MemberStatusesPage() {
   };
 
   const getColorClass = (color: string) => {
-    const colorMap: Record<string, string> = {
-      green: 'bg-success-light text-success-dark border-success',
-      red: 'bg-error-light text-error-dark border-error',
-      blue: 'bg-info-light text-info-dark border-info',
-      yellow: 'bg-warning-light text-warning-dark border-warning',
-      purple: 'bg-purple-100 text-purple-800 border-purple-300',
-      cyan: 'bg-cyan-100 text-cyan-800 border-cyan-300',
-      pink: 'bg-pink-100 text-pink-800 border-pink-300',
-      indigo: 'bg-indigo-100 text-indigo-800 border-indigo-300',
-      gray: 'bg-gray-100 text-gray-800 border-gray-300',
-      orange: 'bg-warning-light text-warning-dark border-warning',
-    };
-    return colorMap[color] || colorMap.blue;
+    const colorMap = new Map<string, string>([
+      ['green', 'bg-success-light text-success-dark border-success'],
+      ['red', 'bg-error-light text-error-dark border-error'],
+      ['blue', 'bg-info-light text-info-dark border-info'],
+      ['yellow', 'bg-warning-light text-warning-dark border-warning'],
+      ['purple', 'bg-purple-100 text-purple-800 border-purple-300'],
+      ['cyan', 'bg-cyan-100 text-cyan-800 border-cyan-300'],
+      ['pink', 'bg-pink-100 text-pink-800 border-pink-300'],
+      ['indigo', 'bg-indigo-100 text-indigo-800 border-indigo-300'],
+      ['gray', 'bg-gray-100 text-gray-800 border-gray-300'],
+      ['orange', 'bg-warning-light text-warning-dark border-warning'],
+    ]);
+    return colorMap.get(color) ?? 'bg-info-light text-info-dark border-info';
   };
 
   return (
@@ -285,7 +285,12 @@ export default function MemberStatusesPage() {
           {/* Filtres */}
           <div className="flex gap-4 mb-6">
             <div className="flex-1">
-              <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v as typeof categoryFilter)}>
+              <Select
+                value={categoryFilter}
+                onValueChange={(v) => {
+                  if (v === 'all' || v === 'member' || v === 'prospect') setCategoryFilter(v);
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Catégorie" />
                 </SelectTrigger>
@@ -428,7 +433,12 @@ export default function MemberStatusesPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="category">Catégorie *</Label>
-              <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v as 'member' | 'prospect' })}>
+              <Select
+                value={formData.category}
+                onValueChange={(v) => {
+                  if (v === 'member' || v === 'prospect') setFormData({ ...formData, category: v });
+                }}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

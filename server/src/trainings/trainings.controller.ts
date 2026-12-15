@@ -42,7 +42,7 @@ export class FederatedTrainingsController {
   @Post('catalog/ingest')
   async ingestCatalog(@Body() body: unknown, @Req() req: RequestWithHeaders) {
     const tokenHeader = req.headers?.['x-komuno-federation-token'];
-    const authorization = req.headers?.authorization;
+    const authorization = req.headers?.['authorization'];
     const bearerToken = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i)?.[1] : undefined;
     const token = typeof tokenHeader === 'string' ? tokenHeader : bearerToken;
     return await this.trainingsService.ingestFederatedCatalog(body, token);
@@ -51,7 +51,7 @@ export class FederatedTrainingsController {
   @Post('interests/ingest')
   async ingestInterest(@Body() body: unknown, @Req() req: RequestWithHeaders) {
     const tokenHeader = req.headers?.['x-komuno-federation-token'];
-    const authorization = req.headers?.authorization;
+    const authorization = req.headers?.['authorization'];
     const bearerToken = typeof authorization === 'string' ? authorization.match(/^Bearer\s+(.+)$/i)?.[1] : undefined;
     const token = typeof tokenHeader === 'string' ? tokenHeader : bearerToken;
     return await this.trainingsService.ingestFederatedInterest(body, token);

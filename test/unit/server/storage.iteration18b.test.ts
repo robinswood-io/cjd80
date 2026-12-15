@@ -1,16 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertMemberActivityInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type MemberActivityInput = {
-  memberEmail: string;
-  activityType: string;
-  entityType: string;
-  entityId?: string;
-  scoreImpact: number;
-  metadata?: Record<string, unknown>;
-};
 
 type MemberActivityRow = {
   id: string;
@@ -59,7 +51,7 @@ type DbMock = {
   select: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -116,39 +108,37 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 18b member activities block', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
   it('trackMemberActivity inserts activity, updates member and returns success', async () => {
-    const activityInput: MemberActivityInput = {
+    const activityInput = makeInsertMemberActivityInput({
       memberEmail: 'member@example.com',
-      activityType: 'idea_created',
+      activityType: 'idea_proposed',
       entityType: 'idea',
       entityId: 'idea-42',
       scoreImpact: 5,
-    };
+    });
 
     const createdActivity: MemberActivityRow = {
       id: 'act-1',
       memberEmail: 'member@example.com',
-      activityType: 'idea_created',
+      activityType: 'idea_proposed',
       entityType: 'idea',
       scoreImpact: 5,
       occurredAt: new Date('2038-03-01T10:00:00.000Z'),
@@ -178,25 +168,26 @@ describe('server/storage.js - iteration 18b member activities block', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(createdActivity);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdActivity);
     }
     expect(updateSetMock).toHaveBeenCalledTimes(1);
     expect(updateWhereMock).toHaveBeenCalledTimes(1);
     expect(loggerMock.info).toHaveBeenCalledWith('Member activity tracked', {
       memberEmail: 'member@example.com',
-      activityType: 'idea_created',
+      activityType: 'idea_proposed',
       scoreImpact: 5,
       entityType: 'idea',
     });
   });
 
   it('trackMemberActivity returns DatabaseError when transaction fails', async () => {
-    const activityInput: MemberActivityInput = {
+    const activityInput = makeInsertMemberActivityInput({
       memberEmail: 'member@example.com',
       activityType: 'event_registered',
       entityType: 'event',
       scoreImpact: 2,
-    };
+    });
 
     mockDb.transaction.mockRejectedValueOnce(new Error('activity tx failed'));
 
@@ -239,7 +230,8 @@ describe('server/storage.js - iteration 18b member activities block', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(activities);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(activities);
     }
   });
 
@@ -298,7 +290,8 @@ describe('server/storage.js - iteration 18b member activities block', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(activities);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(activities);
     }
     expect(capturedLimit).toBe(500);
   });

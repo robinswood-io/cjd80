@@ -74,21 +74,22 @@ export class TrackingService {
 
   async createTrackingMetric(data: unknown, userEmail: string) {
     try {
-      const dataObj = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+      const dataObj: Record<string, unknown> =
+        data && typeof data === 'object' && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {};
       const validatedData = insertTrackingMetricSchema.parse({
         ...dataObj,
         recordedBy: userEmail,
       });
 
-      const result = await this.storageService.instance.createTrackingMetric(validatedData as {
-        entityType: "member" | "patron";
-        entityId: string;
-        entityEmail: string;
-        metricType: "status_change" | "engagement" | "contact" | "conversion" | "activity";
-        metricValue?: number;
-        metricData?: string;
-        description?: string;
-        recordedBy?: string;
+      const result = await this.storageService.instance.createTrackingMetric({
+        entityType: validatedData.entityType,
+        entityId: validatedData.entityId,
+        entityEmail: validatedData.entityEmail,
+        metricType: validatedData.metricType,
+        ...(validatedData.metricValue !== undefined ? { metricValue: validatedData.metricValue } : {}),
+        ...(validatedData.metricData !== undefined ? { metricData: validatedData.metricData } : {}),
+        ...(validatedData.description !== undefined ? { description: validatedData.description } : {}),
+        ...(validatedData.recordedBy !== undefined ? { recordedBy: validatedData.recordedBy } : {}),
       });
       if (!result.success) {
         throw new BadRequestException(('error' in result ? result.error : new Error('Unknown error')).message);
@@ -129,28 +130,23 @@ export class TrackingService {
 
   async createTrackingAlert(data: unknown, userEmail: string) {
     try {
-      const dataObj = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+      const dataObj: Record<string, unknown> =
+        data && typeof data === 'object' && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {};
       const validatedData = insertTrackingAlertSchema.parse({
         ...dataObj,
         createdBy: userEmail,
       });
 
-      // Convertir expiresAt de string à Date si présent
-      const alertData = {
-        ...validatedData,
-        expiresAt: validatedData.expiresAt ? new Date(validatedData.expiresAt) : undefined,
-      };
-
-      const result = await this.storageService.instance.createTrackingAlert(alertData as {
-        entityType: "member" | "patron";
-        entityId: string;
-        entityEmail: string;
-        alertType: "stale" | "high_potential" | "needs_followup" | "conversion_opportunity";
-        severity?: "high" | "medium" | "low" | "critical";
-        title: string;
-        message: string;
-        createdBy?: string;
-        expiresAt?: Date;
+      const result = await this.storageService.instance.createTrackingAlert({
+        entityType: validatedData.entityType,
+        entityId: validatedData.entityId,
+        entityEmail: validatedData.entityEmail,
+        alertType: validatedData.alertType,
+        title: validatedData.title,
+        message: validatedData.message,
+        ...(validatedData.severity !== undefined ? { severity: validatedData.severity } : {}),
+        ...(validatedData.createdBy !== undefined ? { createdBy: validatedData.createdBy } : {}),
+        ...(validatedData.expiresAt !== undefined ? { expiresAt: new Date(validatedData.expiresAt) } : {}),
       });
       if (!result.success) {
         throw new BadRequestException(('error' in result ? result.error : new Error('Unknown error')).message);
@@ -166,13 +162,18 @@ export class TrackingService {
 
   async updateTrackingAlert(id: string, data: unknown, userEmail: string) {
     try {
-      const dataObj = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+      const dataObj: Record<string, unknown> =
+        data && typeof data === 'object' && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {};
       const validatedData = updateTrackingAlertSchema.parse({
         ...dataObj,
-        resolvedBy: dataObj.resolved ? userEmail : undefined,
+        resolvedBy: dataObj['resolved'] ? userEmail : undefined,
       });
 
-      const result = await this.storageService.instance.updateTrackingAlert(id, validatedData);
+      const result = await this.storageService.instance.updateTrackingAlert(id, {
+        ...(validatedData.isRead !== undefined ? { isRead: validatedData.isRead } : {}),
+        ...(validatedData.isResolved !== undefined ? { isResolved: validatedData.isResolved } : {}),
+        ...(validatedData.resolvedBy !== undefined ? { resolvedBy: validatedData.resolvedBy } : {}),
+      });
       if (!result.success) {
         throw new NotFoundException(('error' in result ? result.error : new Error('Unknown error')).message);
       }

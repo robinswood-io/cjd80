@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -14,7 +14,7 @@ describe('server/db.js wave27 zeno branch coverage', () => {
       nodeEnv: 'testing',
     });
 
-    expect(setup.pgPools[0].registeredEvents).toEqual(['error']);
+    expect(setup.pgPools[0]?.registeredEvents).toEqual(['error']);
   });
 });
 

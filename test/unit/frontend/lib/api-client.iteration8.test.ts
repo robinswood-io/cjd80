@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { api, ApiError } from '@/lib/api/client';
+import { stubGlobal, unstubAllGlobals } from '../../../utils/bun-test-compat';
 
 interface MockResponse {
   ok: boolean;
@@ -18,15 +19,19 @@ function mockSuccessJson(payload: unknown): void {
   });
 }
 
-function getFirstFetchCall(): [RequestInfo | URL, RequestInit | undefined] {
+function getFirstFetchCall(): [RequestInfo | URL | undefined, RequestInit | undefined] {
   const firstCall = mockFetch.mock.calls[0];
-  return [firstCall[0], firstCall[1]];
+  return [firstCall?.[0], firstCall?.[1]];
 }
 
 describe('lib/api/client iteration8', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('inclut les paramètres false et 0 dans la query string', async () => {
@@ -102,11 +107,13 @@ describe('lib/api/client iteration8', () => {
     }
 
     expect(capturedError).toBeInstanceOf(ApiError);
+    if (!(capturedError instanceof ApiError)) {
+      throw new Error('Expected ApiError');
+    }
 
-    const apiError = capturedError as ApiError;
-    expect(apiError.message).toBe('Bad Gateway');
-    expect(apiError.status).toBe(502);
-    expect(apiError.data).toBe('gateway-down');
-    expect(apiError.name).toBe('ApiError');
+    expect(capturedError.message).toBe('Bad Gateway');
+    expect(capturedError.status).toBe(502);
+    expect(capturedError.data).toBe('gateway-down');
+    expect(capturedError.name).toBe('ApiError');
   });
 });

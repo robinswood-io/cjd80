@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = {
   success: boolean;
@@ -51,7 +51,7 @@ type EmailNotificationServiceModule = {
   emailNotificationService: EmailNotificationServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
@@ -145,13 +145,13 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js - iteration 43 business-only paths', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('notifyNewEvent returns success with no send when recipients collapse to empty', async () => {

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectAny, expectObjectContaining, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertEventInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -7,17 +8,6 @@ type EventRow = {
   id: string;
   title: string;
   date: Date;
-};
-
-type InitialInscriptionInput = {
-  name: string;
-  email: string;
-};
-
-type EventCreateInput = {
-  title: string;
-  date: string;
-  maxParticipants?: number;
 };
 
 type TxInsertChain<T> = {
@@ -34,7 +24,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -89,23 +79,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 25b createEventWithInscriptions branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -115,10 +103,10 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(true);
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Soirée CJD',
         date: '2099-06-01T18:00:00.000Z',
-      },
+      }),
       [],
     );
 
@@ -136,10 +124,10 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Afterwork passé',
         date: '2000-01-01T00:00:00.000Z',
-      },
+      }),
       [],
     );
 
@@ -156,18 +144,18 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     const storage = new DatabaseStorage();
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
-    const initialInscriptions: InitialInscriptionInput[] = [
-      { name: 'Alice', email: 'alice@example.com' },
-      { name: 'Bob', email: 'bob@example.com' },
-      { name: 'Chloé', email: 'chloe@example.com' },
+    const initialInscriptions = [
+      { name: 'Alice', email: 'alice@example.com', company: undefined, phone: undefined, comments: undefined },
+      { name: 'Bob', email: 'bob@example.com', company: undefined, phone: undefined, comments: undefined },
+      { name: 'Chloé', email: 'chloe@example.com', company: undefined, phone: undefined, comments: undefined },
     ];
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Atelier limité',
         date: '2099-09-15T10:00:00.000Z',
         maxParticipants: 2,
-      },
+      }),
       initialInscriptions,
     );
 
@@ -209,16 +197,17 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Conférence sans préinscriptions',
         date: '2099-11-01T14:00:00.000Z',
-      },
+      }),
       [],
     );
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.event).toEqual(createdEvent);
+      const actualEvent: unknown = result.data.event;
+      expect(actualEvent).toEqual(createdEvent);
       expect(result.data.inscriptions).toEqual([]);
     }
     expect(insertCalls).toBe(1);
@@ -232,11 +221,11 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Workshop résilient',
         date: '2099-12-10T09:30:00.000Z',
-      },
-      [{ name: 'Dina', email: 'dina@example.com' }],
+      }),
+      [{ name: 'Dina', email: 'dina@example.com', company: undefined, phone: undefined, comments: undefined }],
     );
 
     expect(result.success).toBe(false);
@@ -246,8 +235,8 @@ describe('server/storage.js - iteration 25b createEventWithInscriptions branches
     }
     expect(loggerMock.error).toHaveBeenCalledWith(
       'Event with inscriptions creation failed',
-      expect.objectContaining({
-        error: expect.any(Error),
+      expectObjectContaining({
+        error: expectAny(Error),
       }),
     );
   });

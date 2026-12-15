@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Wrench, ExternalLink, Star, Tag, Loader2 } from 'lucide-react';
+import { Wrench, ExternalLink, Star, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -174,8 +174,9 @@ export default function ToolsPage() {
           </p>
           <button
             onClick={() => {
-              if (branding?.organization?.email) {
-                window.location.href = `mailto:${branding.organization.email}?subject=Suggestions pour les outils du dirigeant`;
+              const orgEmail: string = branding?.organization?.email ?? '';
+              if (orgEmail) {
+                window.location.href = `mailto:${orgEmail}?subject=Suggestions pour les outils du dirigeant`;
               }
             }}
             disabled={!branding?.organization?.email}
@@ -239,7 +240,11 @@ function ToolCard({ tool, featured = false }: { tool: ToolWithCategory; featured
             variant="outline"
             size="sm"
             className="w-full"
-            onClick={() => window.open(tool.link!, '_blank', 'noopener,noreferrer')}
+            onClick={() => {
+              if (tool.link) {
+                window.open(tool.link, '_blank', 'noopener,noreferrer');
+              }
+            }}
           >
             <ExternalLink className="w-4 h-4 mr-2" />
             Accéder à l'outil

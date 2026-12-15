@@ -246,7 +246,7 @@ show_menu() {
     echo "12. 🔍 Vérification complète"
     echo "13. 🚪 Quitter"
     echo ""
-    read -p "Choisissez une option (1-13): " choice
+    read -r -p "Choisissez une option (1-13): " choice
 }
 
 # ============================================================================
@@ -301,7 +301,7 @@ main() {
                     *) print_error "Option invalide" ;;
                 esac
                 echo ""
-                read -p "Appuyez sur Entrée pour continuer..."
+                read -r -p "Appuyez sur Entrée pour continuer..."
             done
             ;;
         *)

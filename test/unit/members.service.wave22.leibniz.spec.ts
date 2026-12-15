@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave22 Leibniz - MembersService.getMembers unknown error fallback', () => {
   let service: MembersService;
@@ -10,16 +10,14 @@ describe('Wave22 Leibniz - MembersService.getMembers unknown error fallback', ()
   beforeEach(() => {
     getMembersMock = vi.fn().mockResolvedValue({ success: false });
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getMembers: getMembersMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
 
   it('throws BadRequestException with unknown error fallback when error is missing', async () => {
-    await expect(service.getMembers()).rejects.toThrow(BadRequestException);
+    await expectRejection(service.getMembers(), BadRequestException);
   });
 });

@@ -1,20 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow, makeInscriptionRow, makeInsertInscriptionInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type EventRow = {
-  id: string;
-  title: string;
-  date: Date;
-  maxParticipants?: number | null;
-};
-
-type InscriptionInput = {
-  eventId: string;
-  name: string;
-  email: string;
-};
 
 type InscriptionRow = {
   id: string;
@@ -38,7 +26,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -95,23 +83,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 10b createInscription coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -121,11 +107,11 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
 
     vi.spyOn(storage, 'hasUserRegistered').mockResolvedValue(true);
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-1',
       name: 'Alice Dupont',
       email: 'alice@example.com',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -147,11 +133,11 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
       error: upstreamError,
     });
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-2',
       name: 'Bob Martin',
       email: 'bob@example.com',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -164,12 +150,12 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const eventRow: EventRow = {
+    const eventRow = makeEventRow({
       id: 'evt-3',
       title: 'Conférence CJD',
       date: new Date('2035-03-14T18:00:00.000Z'),
       maxParticipants: 2,
-    };
+    });
 
     vi.spyOn(storage, 'hasUserRegistered').mockResolvedValue(false);
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
@@ -179,16 +165,16 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
     vi.spyOn(storage, 'getEventInscriptions').mockResolvedValue({
       success: true,
       data: [
-        { id: 'i-1', eventId: 'evt-3', name: 'A', email: 'a@example.com' },
-        { id: 'i-2', eventId: 'evt-3', name: 'B', email: 'b@example.com' },
+        makeInscriptionRow({ id: 'i-1', eventId: 'evt-3', name: 'A', email: 'a@example.com' }),
+        makeInscriptionRow({ id: 'i-2', eventId: 'evt-3', name: 'B', email: 'b@example.com' }),
       ],
     });
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-3',
       name: 'Charlie Durand',
       email: 'charlie@example.com',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -225,22 +211,23 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
     vi.spyOn(storage, 'hasUserRegistered').mockResolvedValue(false);
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-4',
         title: 'Meetup Produit',
         date: new Date('2035-04-22T08:00:00.000Z'),
-      },
+      }),
     });
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-4',
       name: 'Diane Leroy',
       email: 'diane@example.com',
-    });
+    }));
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Event registration created', {
       inscriptionId: 'ins-100',
@@ -258,18 +245,18 @@ describe('server/storage.js - iteration 10b createInscription coverage', () => {
     vi.spyOn(storage, 'hasUserRegistered').mockResolvedValue(false);
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-5',
         title: 'Atelier Final',
         date: new Date('2036-01-10T10:00:00.000Z'),
-      },
+      }),
     });
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-5',
       name: 'Emma Robert',
       email: 'emma@example.com',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

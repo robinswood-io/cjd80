@@ -1,6 +1,5 @@
 'use client';
 
-import React, { useState } from 'react';
 import { GraphCanvas, darkTheme, lightTheme } from 'reagraph';
 import { useTheme } from 'next-themes';
 import { type GraphNode, type GraphEdge } from '@/hooks/use-relation-graph';
@@ -19,21 +18,12 @@ export function RelationGraphView({
   nodes,
   edges,
   onNodeSelect,
-  selectedNode,
+  selectedNode: _selectedNode,
 }: RelationGraphViewProps) {
   const { theme } = useTheme();
-  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
   const handleNodeClick = (node: { id: string }) => {
     onNodeSelect(node.id);
-  };
-
-  const handleNodePointerOver = (node: { id: string }) => {
-    setHoveredNode(node.id);
-  };
-
-  const handleNodePointerOut = () => {
-    setHoveredNode(null);
   };
 
   // Choisir le thème Reagraph selon le thème de l'app
@@ -58,8 +48,6 @@ export function RelationGraphView({
             layoutType="forceDirected2d"
             theme={graphTheme}
             onNodeClick={handleNodeClick}
-            onNodePointerOver={handleNodePointerOver}
-            onNodePointerOut={handleNodePointerOut}
           />
         </div>
       ) : (

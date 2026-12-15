@@ -35,8 +35,8 @@
   --popover: 0 0% 100%;
   --popover-foreground: 210 25% 7.8431%;
 
-  /* Couleurs principales (CJD Green #00a844) */
-  --primary: 140 69% 33%;
+  /* Couleurs principales (CJD Green WCAG AA) */
+  --primary: 140 74% 24%;
   --primary-foreground: 0 0% 100%;
 
   /* Couleurs secondaires */
@@ -45,23 +45,23 @@
 
   /* États discrets */
   --muted: 240 1.9608% 90%;
-  --muted-foreground: 210 25% 7.8431%;
+  --muted-foreground: 210 25% 18%;
 
   /* Accents */
   --accent: 211.5789 51.3514% 92.7451%;
-  --accent-foreground: 140 69% 33%;
+  --accent-foreground: 140 74% 24%;
 
   /* Destructif */
-  --destructive: 4 90% 58%;
+  --destructive: 4 74% 44%;
   --destructive-foreground: 0 0% 100%;
 
   /* Bordures et inputs */
   --border: 201.4286 30.4348% 90.9804%;
   --input: 200 23.0769% 97.4510%;
-  --ring: 140 69% 33%;
+  --ring: 140 74% 24%;
 
   /* Charts */
-  --chart-1: 140 69% 33%;
+  --chart-1: 140 74% 24%;
   --chart-2: 159 100% 37%;
   --chart-3: 42 93% 56%;
   --chart-4: 174 77% 45%;
@@ -70,37 +70,37 @@
   /* Sidebar */
   --sidebar-background: 180 6.6667% 97.0588%;
   --sidebar-foreground: 210 25% 7.8431%;
-  --sidebar-primary: 140 69% 33%;
+  --sidebar-primary: 140 74% 24%;
   --sidebar-primary-foreground: 0 0% 100%;
   --sidebar-accent: 211.5789 51.3514% 92.7451%;
-  --sidebar-accent-foreground: 140 69% 33%;
+  --sidebar-accent-foreground: 140 74% 24%;
   --sidebar-border: 205.0000 25.0000% 90.5882%;
-  --sidebar-ring: 140 69% 33%;
+  --sidebar-ring: 140 74% 24%;
 
   /* Couleurs de statut */
   --success: 145 100% 39%;
   --success-foreground: 0 0% 100%;
-  --success-dark: 140 69% 33%;
+  --success-dark: 140 74% 24%;
   --success-light: 120 51% 93%;
 
   --warning: 32 99% 57%;
   --warning-foreground: 0 0% 0%;
-  --warning-dark: 32 100% 48%;
+  --warning-dark: 32 95% 28%;
   --warning-light: 36 100% 94%;
 
   --error: 4 90% 58%;
   --error-foreground: 0 0% 100%;
-  --error-dark: 0 69% 51%;
+  --error-dark: 0 69% 43%;
   --error-light: 0 100% 97%;
 
-  --info: 207 90% 54%;
+  --info: 207 82% 38%;
   --info-foreground: 0 0% 100%;
-  --info-dark: 207 77% 47%;
+  --info-dark: 207 85% 32%;
   --info-light: 207 89% 94%;
 
   /* Alias de marque (compatibilité) */
-  --cjd-green: 140 69% 33%;
-  --cjd-green-dark: 140 69% 28%;
+  --cjd-green: 140 74% 24%;
+  --cjd-green-dark: 140 75% 20%;
   --cjd-green-light: 140 71% 41%;
 
   /* Typographie */
@@ -148,7 +148,7 @@
   --popover-foreground: 200 6.6667% 91.1765%;
 
   /* Couleurs principales (restent identiques) */
-  --primary: 140 69% 33%;
+  --primary: 140 74% 24%;
   --primary-foreground: 0 0% 100%;
 
   /* Couleurs secondaires */
@@ -157,30 +157,30 @@
 
   /* États discrets */
   --muted: 0 0% 9.4118%;
-  --muted-foreground: 210 3.3898% 46.2745%;
+  --muted-foreground: 210 8% 68%;
 
   /* Accents */
   --accent: 205.7143 70% 7.8431%;
-  --accent-foreground: 140 69% 33%;
+  --accent-foreground: 140 74% 34%;
 
   /* Destructif */
-  --destructive: 4 90% 58%;
+  --destructive: 4 74% 44%;
   --destructive-foreground: 0 0% 100%;
 
   /* Bordures et inputs */
   --border: 210 5.2632% 14.9020%;
   --input: 207.6923 27.6596% 18.4314%;
-  --ring: 140 69% 33%;
+  --ring: 140 74% 24%;
 
   /* Sidebar */
   --sidebar-background: 228 9.8039% 10%;
   --sidebar-foreground: 0 0% 85.0980%;
-  --sidebar-primary: 140 69% 33%;
+  --sidebar-primary: 140 74% 24%;
   --sidebar-primary-foreground: 0 0% 100%;
   --sidebar-accent: 205.7143 70% 7.8431%;
-  --sidebar-accent-foreground: 140 69% 33%;
+  --sidebar-accent-foreground: 140 74% 34%;
   --sidebar-border: 205.7143 15.7895% 26.0784%;
-  --sidebar-ring: 140 69% 33%;
+  --sidebar-ring: 140 74% 24%;
 
   /* Couleurs de statut (adaptées pour dark mode) */
   --success-light: 120 30% 20%;

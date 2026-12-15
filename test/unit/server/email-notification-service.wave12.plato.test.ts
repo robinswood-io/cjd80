@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type SendEmailResult = { success: boolean; data?: unknown; error?: Error };
 
@@ -7,44 +7,29 @@ type EmailServiceLike = {
   sendEmail: (emailData: { to: string[]; subject: string; html: string; text?: string }) => Promise<SendEmailResult>;
 };
 
-type EmailServiceInternals = EmailServiceLike & {
-  transporter: { sendMail: (input: Record<string, unknown>) => Promise<unknown>; verify: () => Promise<void> } | null;
-  config:
-    | {
-        host: string;
-        port: number;
-        secure: boolean;
-        auth: { user: string; pass: string };
-        fromName: string;
-        fromEmail: string;
-      }
-    | null;
-};
-
 type EmailServiceModule = { emailService: EmailServiceLike };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-service.js');
 
 function loadServiceModule(): EmailServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailServiceModule;
+  return loadIsolatedModule<EmailServiceModule>(cjsRequire, modulePath, ['emailService']);
 }
 
 beforeEach(() => {
-  process.env.SMTP_USER = '';
-  process.env.SMTP_PASSWORD = '';
+  process.env['SMTP_USER'] = '';
+  process.env['SMTP_PASSWORD'] = '';
 });
 
 describe('server/email-service.js wave12 plato', () => {
   it('sendEmail returns an explicit configuration error when transporter is not initialized', async () => {
     const { emailService } = loadServiceModule();
-    const service = emailService as EmailServiceInternals;
 
-    service.transporter = null;
-    service.config = null;
+    Reflect.set(emailService, 'transporter', null);
+    Reflect.set(emailService, 'config', null);
 
-    const result = await service.sendEmail({
+    const result = await emailService.sendEmail({
       to: ['admin@example.com'],
       subject: 'Wave 12',
       html: '<p>Email de test</p>',

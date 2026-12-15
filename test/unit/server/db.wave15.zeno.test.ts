@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -22,10 +22,10 @@ describe('server/db.js wave15 zeno branch coverage', () => {
     expect(setup.pgPools).toHaveLength(1);
     expect(setup.neonPools).toHaveLength(0);
 
-    const options = setup.pgPools[0].options;
-    expect(options.application_name).toBe('komuno-app');
-    expect(options.min).toBe(1);
-    expect(options.max).toBe(2);
-    expect(options.connectionTimeoutMillis).toBe(5000);
+    const options = setup.pgPools[0]?.options;
+    expect(options?.application_name).toBe('komuno-app');
+    expect(options?.min).toBe(1);
+    expect(options?.max).toBe(2);
+    expect(options?.connectionTimeoutMillis).toBe(5000);
   });
 });

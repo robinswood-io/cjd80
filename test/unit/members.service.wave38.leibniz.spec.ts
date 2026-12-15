@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('Wave38 Leibniz - MembersService.deleteTask success path', () => {
   let service: MembersService;
@@ -8,12 +8,12 @@ describe('Wave38 Leibniz - MembersService.deleteTask success path', () => {
 
   beforeEach(() => {
     deleteTaskMock = vi.fn().mockResolvedValue({ success: true });
-    const mockedStorage = { instance: { deleteTask: deleteTaskMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ deleteTask: deleteTaskMock });
     service = new MembersService(mockedStorage);
   });
 
   it('completes without throwing when deleteTask succeeds', async () => {
-    await expect(service.deleteTask('task-1')).resolves.toBeUndefined();
+    expect(await service.deleteTask('task-1')).toBeUndefined();
     expect(deleteTaskMock).toHaveBeenCalledWith('task-1');
   });
 });

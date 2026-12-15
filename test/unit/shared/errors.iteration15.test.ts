@@ -1,30 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys, restorePatchedMethods } from '../../utils/bun-test-compat';
 
-type ErrorsModule = typeof import('../../../shared/errors.js');
+type ErrorsModule = typeof import('../../../shared/errors');
 
-const cjsRequire = createRequire(import.meta.url);
-const errorsModulePath = cjsRequire.resolve('../../../shared/errors.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const errorsModulePath = cjsRequire.resolve('../../../shared/errors.ts');
 
 function loadErrorsModule(): ErrorsModule {
   delete cjsRequire.cache[errorsModulePath];
-  return cjsRequire(errorsModulePath) as ErrorsModule;
+  const loaded = cjsRequire(errorsModulePath);
+  if (!hasObjectKeys<ErrorsModule>(loaded, ['ApiError', 'NotFoundError'])) {
+    throw new Error('Failed to load shared/errors module');
+  }
+  return loaded;
 }
 
 describe('shared/errors.js - iteration 15', () => {
-  let originalCaptureStackTrace: typeof Error.captureStackTrace;
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    originalCaptureStackTrace = Error.captureStackTrace;
   });
 
   afterEach(() => {
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: originalCaptureStackTrace,
-      configurable: true,
-      writable: true,
-    });
+    restorePatchedMethods();
   });
 
   it('ApiError n’appelle pas captureStackTrace quand la valeur est définie mais non fonctionnelle', () => {

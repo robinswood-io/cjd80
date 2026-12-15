@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave12 Leibniz - MembersService.getMemberContacts error mapping', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave12 Leibniz - MembersService.getMemberContacts error mapping', () =
   beforeEach(() => {
     getMemberContactsMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getMemberContacts: getMemberContactsMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,7 +23,7 @@ describe('Wave12 Leibniz - MembersService.getMemberContacts error mapping', () =
       error: new Error('contacts lookup failed'),
     });
 
-    await expect(service.getMemberContacts('member@example.com')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.getMemberContacts('member@example.com'), BadRequestException);
     expect(getMemberContactsMock).toHaveBeenCalledWith('member@example.com');
   });
 });

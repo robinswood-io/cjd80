@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 18 - remaining table callback and fk reference branches', () => {
@@ -23,12 +27,14 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     const adminsConfig = getTableConfig(schema.admins);
     const resetTokensConfig = getTableConfig(schema.passwordResetTokens);
 
-    expect(adminsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining(['admins_role_idx', 'admins_status_idx', 'admins_active_idx']),
+    expectEqualUnknown(
+      adminsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining(['admins_role_idx', 'admins_status_idx', 'admins_active_idx']),
     );
 
-    expect(resetTokensConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      resetTokensConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'password_reset_tokens_email_idx',
         'password_reset_tokens_token_idx',
         'password_reset_tokens_expires_at_idx',
@@ -80,8 +86,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     const tagsConfig = getTableConfig(schema.memberTags);
 
     expect(membersConfig.indexes).toHaveLength(6);
-    expect(membersConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      membersConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'members_email_idx',
         'members_last_activity_at_idx',
         'members_engagement_score_idx',
@@ -91,8 +98,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     );
 
     expect(activitiesConfig.foreignKeys).toHaveLength(1);
-    expect(activitiesConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      activitiesConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'member_activities_member_email_idx',
         'member_activities_occurred_at_idx',
         'member_activities_activity_type_idx',
@@ -105,8 +113,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     expect(activityFk?.foreignColumns.map((column) => column.name)).toEqual(['email']);
 
     expect(subscriptionsConfig.foreignKeys).toHaveLength(2);
-    expect(subscriptionsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      subscriptionsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'member_subscriptions_member_email_idx',
         'member_subscriptions_start_date_idx',
         'member_subscriptions_subscription_type_id_idx',
@@ -126,8 +135,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     const tasksConfig = getTableConfig(schema.memberTasks);
 
     expect(tagAssignmentsConfig.indexes).toHaveLength(3);
-    expect(tagAssignmentsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      tagAssignmentsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'member_tag_assignments_member_tag_idx',
         'member_tag_assignments_member_email_idx',
         'member_tag_assignments_tag_id_idx',
@@ -137,8 +147,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     expect(tagAssignmentsConfig.foreignKeys).toHaveLength(2);
     const assignmentRefs = tagAssignmentsConfig.foreignKeys.map((foreignKey) => foreignKey.reference());
 
-    expect(assignmentRefs.map((ref) => ref.foreignTable)).toEqual(
-      expect.arrayContaining([schema.members, schema.memberTags]),
+    expectEqualUnknown(
+      assignmentRefs.map((ref) => ref.foreignTable),
+      expectArrayContaining([schema.members, schema.memberTags]),
     );
 
     const memberAssignmentRef = assignmentRefs.find((ref) => ref.foreignTable === schema.members);
@@ -150,8 +161,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     expect(tagAssignmentRef?.foreignColumns.map((column) => column.name)).toEqual(['id']);
 
     expect(tasksConfig.indexes).toHaveLength(4);
-    expect(tasksConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      tasksConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'member_tasks_member_email_idx',
         'member_tasks_status_idx',
         'member_tasks_due_date_idx',
@@ -169,8 +181,9 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     const relationsConfig = getTableConfig(schema.memberRelations);
 
     expect(relationsConfig.indexes).toHaveLength(4);
-    expect(relationsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      relationsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'member_relations_member_relation_idx',
         'member_relations_member_email_idx',
         'member_relations_related_member_email_idx',
@@ -184,7 +197,7 @@ describe('shared/schema.js iteration 18 - remaining table callback and fk refere
     expect(memberRefs.every((ref) => ref.foreignTable === schema.members)).toBe(true);
 
     const fkColumnNames = memberRefs.map((ref) => ref.columns.map((column) => column.name).join(','));
-    expect(fkColumnNames).toEqual(expect.arrayContaining(['member_email', 'related_member_email']));
+    expectEqualUnknown(fkColumnNames, expectArrayContaining(['member_email', 'related_member_email']));
 
     for (const ref of memberRefs) {
       expect(ref.foreignColumns.map((column) => column.name)).toEqual(['email']);

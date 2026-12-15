@@ -2,12 +2,20 @@
   "schema_version": 1,
   "environment_reference": "bmad/PROJECT-POLICY.md",
   "max_lines": 800,
+  "typescript_linter": "oxlint",
+  "typescript_configs": [
+    "tsconfig.json",
+    "tsconfig.server.json",
+    "tsconfig.nest.json"
+  ],
   "languages": [
     "css",
+    "dockerfile",
     "javascript",
     "json",
     "shell",
     "sql",
+    "toml",
     "typescript",
     "yaml"
   ],
@@ -15,44 +23,33 @@
     "environment": [
       "rtk",
       "bun",
-      "--version"
+      "run",
+      "quality:environment"
     ],
     "dependencies": [
       "rtk",
       "bun",
-      "audit",
-      "--audit-level=high"
+      "run",
+      "quality:dependencies"
     ],
     "typecheck": [
       "rtk",
       "bun",
-      "x",
-      "tsc",
-      "--noEmit"
+      "run",
+      "quality:typecheck"
     ],
     "lint": [
       "rtk",
       "bun",
-      "x",
-      "oxlint",
-      "--type-aware",
-      "--type-check",
-      "--deny-warnings",
-      "--max-warnings",
-      "0",
-      "."
+      "run",
+      "quality:lint"
     ],
     "tests": [
       "rtk",
       "bun",
-      "x",
-      "vitest",
-      "run"
+      "run",
+      "quality:tests"
     ]
   },
-  "rules": {},
-  "typescript_configs": [
-    "tsconfig.json"
-  ],
-  "typescript_linter": "oxlint"
+  "rules": {}
 }

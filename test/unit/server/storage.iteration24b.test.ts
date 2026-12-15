@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeTrackingAlertInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -22,18 +23,6 @@ type TrackingAlertRow = {
   createdAt: Date;
   resolvedBy?: string | null;
   resolvedAt?: Date | null;
-};
-
-type TrackingAlertInput = {
-  entityType: string;
-  entityId?: string;
-  entityEmail?: string;
-  alertType: string;
-  severity?: 'low' | 'medium' | 'high' | 'critical';
-  title: string;
-  message: string;
-  createdBy?: string;
-  expiresAt?: Date;
 };
 
 type UpdateTrackingAlertInput = {
@@ -66,7 +55,9 @@ type QueryChain<T> = {
 };
 
 type SelectFromChain<T> = {
-  from: (table: unknown) => QueryChain<T>;
+  from: (table: unknown) => {
+    $dynamic: () => QueryChain<T>;
+  };
 };
 
 type DbMock = {
@@ -75,7 +66,7 @@ type DbMock = {
   select: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -134,23 +125,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 24b tracking metrics/alerts branch saturation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -181,7 +170,7 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: TrackingAlertInput = {
+    const input = makeTrackingAlertInput({
       entityType: 'member',
       entityId: 'm-1',
       alertType: 'stale',
@@ -190,22 +179,23 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
       message: 'Needs immediate action',
       createdBy: 'admin@example.com',
       expiresAt: new Date('2041-02-01T00:00:00.000Z'),
-    };
+    });
 
     const result = await storage.createTrackingAlert(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(created);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(created);
     }
 
-    const payload = capturedValues as Record<string, unknown>;
-    expect(payload.severity).toBe('critical');
-    expect(payload.isRead).toBe(false);
-    expect(payload.isResolved).toBe(false);
-    expect(payload.createdBy).toBe('admin@example.com');
-    expect(payload.expiresAt).toBeInstanceOf(Date);
-    expect(payload.createdAt).toBeInstanceOf(Date);
+    const payload = asRecord(capturedValues);
+    expect(payload['severity']).toBe('critical');
+    expect(payload['isRead']).toBe(false);
+    expect(payload['isResolved']).toBe(false);
+    expect(payload['createdBy']).toBe('admin@example.com');
+    expect(payload['expiresAt']).toBeInstanceOf(Date);
+    expect(payload['createdAt']).toBeInstanceOf(Date);
   });
 
   it('createTrackingAlert returns DatabaseError when insert fails', async () => {
@@ -220,12 +210,12 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createTrackingAlert({
+    const result = await storage.createTrackingAlert(makeTrackingAlertInput({
       entityType: 'member',
       alertType: 'stale',
       title: 'x',
       message: 'y',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -244,8 +234,10 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     mockDb.select.mockImplementationOnce((): SelectFromChain<TrackingAlertRow> => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: orderBySpy,
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: orderBySpy,
+        }),
       }),
     }));
 
@@ -256,7 +248,8 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).not.toHaveBeenCalled();
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -283,8 +276,10 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     mockDb.select.mockImplementationOnce((): SelectFromChain<TrackingAlertRow> => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: vi.fn(async (_ordering: unknown) => rows),
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: vi.fn(async (_ordering: unknown) => rows),
+        }),
       }),
     }));
 
@@ -302,7 +297,8 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -336,8 +332,10 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     mockDb.select.mockImplementationOnce((): SelectFromChain<TrackingMetricRow> => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: orderBySpy,
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: orderBySpy,
+        }),
       }),
     }));
 
@@ -348,7 +346,8 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).not.toHaveBeenCalled();
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -370,8 +369,10 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     mockDb.select.mockImplementationOnce((): SelectFromChain<TrackingMetricRow> => ({
       from: (_table: unknown) => ({
-        where: whereSpy,
-        orderBy: vi.fn(async (_ordering: unknown) => rows),
+        $dynamic: () => ({
+          where: whereSpy,
+          orderBy: vi.fn(async (_ordering: unknown) => rows),
+        }),
       }),
     }));
 
@@ -382,15 +383,16 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
       entityType: 'member',
       entityId: 'm-77',
       entityEmail: 'm77@example.com',
-      metricType: 'followup',
-      startDate: '2041-01-01',
-      endDate: '2041-12-31',
+      metricType: 'contact',
+      startDate: new Date('2041-01-01'),
+      endDate: new Date('2041-12-31'),
       limit: 4,
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(orderBySpy).toHaveBeenCalledTimes(1);
@@ -453,14 +455,15 @@ describe('server/storage.js - iteration 24b tracking metrics/alerts branch satur
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
 
-    const setPayload = capturedSetPayload as Record<string, unknown>;
-    expect(setPayload.isRead).toBe(true);
-    expect(setPayload.isResolved).toBe(true);
-    expect(setPayload.resolvedBy).toBeUndefined();
-    expect(setPayload.resolvedAt).toBeUndefined();
+    const setPayload = asRecord(capturedSetPayload);
+    expect(setPayload['isRead']).toBe(true);
+    expect(setPayload['isResolved']).toBe(true);
+    expect(setPayload['resolvedBy']).toBeUndefined();
+    expect(setPayload['resolvedAt']).toBeUndefined();
   });
 
   it('updateTrackingAlert returns DatabaseError when update fails', async () => {

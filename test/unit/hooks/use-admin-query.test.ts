@@ -1,12 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-// Mock dependencies
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: vi.fn(),
-  useQueryClient: vi.fn(() => ({
-    invalidateQueries: vi.fn(),
-  })),
-}));
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 
 describe('useAdminQuery', () => {
   beforeEach(() => {

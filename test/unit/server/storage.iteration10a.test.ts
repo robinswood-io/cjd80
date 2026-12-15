@@ -1,20 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow, makeIdeaRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type IdeaRow = {
-  id: string;
-  title: string;
-  status?: string;
-};
-
-type EventRow = {
-  id: string;
-  title: string;
-  date: Date;
-  status?: string;
-};
 
 type TxUpdateChain = {
   set: (payload: unknown) => {
@@ -30,7 +18,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -85,23 +73,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 10a idea/event status update branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -161,11 +147,11 @@ describe('server/storage.js - iteration 10a idea/event status update branches', 
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-1',
         title: 'Idée initiale',
         status: 'pending',
-      } as IdeaRow,
+      }),
     });
 
     const result = await storage.updateIdeaStatus('idea-1', 'approved');
@@ -188,11 +174,11 @@ describe('server/storage.js - iteration 10a idea/event status update branches', 
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-2',
         title: 'Idée erreur',
         status: 'pending',
-      } as IdeaRow,
+      }),
     });
 
     const result = await storage.updateIdeaStatus('idea-2', 'completed');
@@ -260,12 +246,12 @@ describe('server/storage.js - iteration 10a idea/event status update branches', 
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'event-1',
         title: 'Événement initial',
         date: new Date('2034-03-22T18:00:00.000Z'),
         status: 'draft',
-      } as EventRow,
+      }),
     });
 
     const result = await storage.updateEventStatus('event-1', 'published');
@@ -288,12 +274,12 @@ describe('server/storage.js - iteration 10a idea/event status update branches', 
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'event-2',
         title: 'Événement erreur',
         date: new Date('2034-04-10T09:30:00.000Z'),
         status: 'draft',
-      } as EventRow,
+      }),
     });
 
     const result = await storage.updateEventStatus('event-2', 'cancelled');

@@ -1,18 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -20,12 +13,12 @@ const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
+const schema = loadIsolatedModule<SchemaModule>(cjsRequire, schemaPath, ['admins', 'ideas', 'events']);
 
 const mockSelect = vi.fn();
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -35,7 +28,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -63,11 +56,9 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
   setCjsModule(emailServiceModulePath, {
     emailService: {
@@ -97,15 +88,14 @@ function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
 async function createStorage(): Promise<InstanceType<StorageModule['DatabaseStorage']>> {
   setupStorageDependencies();
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = (await import('../../../server/storage.js')) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js iteration 37 - annual report uncovered filters around 4165-4199', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.resetModules();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
   });
 
   it('filters annual sponsorships and expenses by year and groups expenses with fallback category', async () => {
@@ -169,8 +159,9 @@ describe('server/storage.js iteration 37 - annual report uncovered filters aroun
       total: 1600,
     });
     expect(result.data.expenses.total).toBe(400);
-    expect(result.data.expenses.byCategory).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      result.data.expenses.byCategory,
+      expectArrayContaining([
         { category: 'Operations', amount: 300 },
         { category: 'Autre', amount: 100 },
       ]),
@@ -197,7 +188,7 @@ describe('server/storage.js iteration 37 - annual report uncovered filters aroun
     );
 
     const storage = await createStorage();
-    const result = await storage.getFinancialReport('annual', 1, 2026);
+    const result = await storage.getFinancialReport('yearly', 1, 2026);
 
     expect(result.success).toBe(true);
     if (!result.success) {

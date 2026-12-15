@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 import { createStorage, resetStorageTestState } from './storage.test-helpers';
 
@@ -8,7 +8,7 @@ describe('server/storage.js wave1 locke', () => {
   });
 
   it('throws when DATABASE_URL targets Neon because PostgresSessionStore is unsupported', () => {
-    process.env.DATABASE_URL = 'postgresql://user:pwd@ep-test.neon.tech/dbname';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@ep-test.neon.tech/dbname';
 
     expect(() => createStorage()).toThrow(
       'PostgresSessionStore ne supporte pas Neon. Utilisez un autre store de sessions.',
@@ -16,7 +16,7 @@ describe('server/storage.js wave1 locke', () => {
   });
 
   it('creates storage when DATABASE_URL is standard postgres', () => {
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
 
     const storage = createStorage();
 

@@ -1,5 +1,5 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { ConfigService } from '@nestjs/config';
 import { and, eq, inArray, lte, gte, isNotNull } from 'drizzle-orm';
 import { DATABASE } from '../database/database.providers';
@@ -16,7 +16,7 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
 };
 
 const escapeHtml = (value: string | number | null | undefined): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char]);
+  String(value ?? '').replace(/[&<>"']/g, (char) => HTML_ESCAPE_MAP[char] ?? char);
 
 const safeAppBaseUrl = (rawUrl: string | undefined): string => {
   try {
@@ -100,7 +100,7 @@ export class TaskReminderService {
           ),
         );
 
-      dueTasks = rows as TaskRow[];
+      dueTasks = rows;
     } catch (err) {
       this.logger.error('Erreur lors de la récupération des tâches dues', err);
       return { tasksFound: 0 };
@@ -114,7 +114,7 @@ export class TaskReminderService {
     this.logger.log(`${dueTasks.length} tâche(s) due(s) trouvée(s)`);
 
     // Résoudre les notification emails des admins assignés
-    const assignedEmails = [...new Set(dueTasks.map(t => t.assignedTo).filter(Boolean))] as string[];
+    const assignedEmails = [...new Set(dueTasks.map(t => t.assignedTo).filter((email): email is string => Boolean(email)))];
     const adminRows = assignedEmails.length > 0
       ? await this.db.select({ email: admins.email, notificationEmail: admins.notificationEmail })
           .from(admins)

@@ -83,9 +83,16 @@ const ChartContainer = React.forwardRef<
 })
 ChartContainer.displayName = "Chart"
 
+function resolvePayloadKey(rawKey: unknown): string {
+  if (typeof rawKey === "string" || typeof rawKey === "number") {
+    return String(rawKey)
+  }
+  return "value"
+}
+
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
   const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme || config.color
+    ([, itemConfig]) => itemConfig.theme || itemConfig.color
   )
 
   if (!colorConfig.length) {
@@ -97,12 +104,12 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
       dangerouslySetInnerHTML={{
         __html: Object.entries(THEMES)
           .map(
-            ([theme, prefix]) => `
+            ([themeName, prefix]) => `
 ${prefix} [data-chart=${id}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
     const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
+      (themeName === "dark" ? itemConfig.theme?.dark : itemConfig.theme?.light) ||
       itemConfig.color
     return color ? `  --color-${key}: ${color};` : null
   })
@@ -125,7 +132,7 @@ const ChartTooltipContent = React.forwardRef<
   (
     {
       active,
-      payload = [],
+      payload,
       className,
       indicator = "dot",
       hideLabel = false,
@@ -148,11 +155,11 @@ const ChartTooltipContent = React.forwardRef<
       }
 
       const [item] = payload
-      const key = `${labelKey || item?.dataKey || item?.name || "value"}`
+      const key = resolvePayloadKey(labelKey || item?.dataKey || item?.name)
       const itemConfig = getPayloadConfigFromPayload(config, item, key)
       const value =
         !labelKey && typeof label === "string"
-          ? config[label as keyof typeof config]?.label || label
+          ? config[label]?.label || label
           : itemConfig?.label
 
       if (labelFormatter) {
@@ -195,27 +202,27 @@ const ChartTooltipContent = React.forwardRef<
         {!nestLabel ? tooltipLabel : null}
         <div className="grid gap-1.5">
           {payload.map((item, index) => {
-            const key = `${nameKey || item.name || item.dataKey || "value"}`
+            const key = resolvePayloadKey(nameKey || item.name || item.dataKey)
             const itemConfig = getPayloadConfigFromPayload(config, item, key)
-            const payloadFill =
-              typeof item.payload === "object" &&
-              item.payload !== null &&
-              "fill" in item.payload &&
-              typeof item.payload.fill === "string"
-                ? item.payload.fill
+            const payloadObj: unknown = item.payload
+            const payloadFill: string | undefined =
+              isRecord(payloadObj) && typeof payloadObj["fill"] === "string"
+                ? payloadObj["fill"]
                 : undefined
-            const indicatorColor = color || payloadFill || item.color
+            const rawItemColor: unknown = item.color
+            const indicatorColor: string | undefined =
+              color || payloadFill || (typeof rawItemColor === "string" ? rawItemColor : undefined)
 
             return (
               <div
-                key={`${String(item.dataKey ?? item.name ?? "value")}-${index}`}
+                key={`${resolvePayloadKey(item.dataKey ?? item.name)}-${index}`}
                 className={cn(
                   "flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
                   indicator === "dot" && "items-center"
                 )}
               >
                 {formatter && item?.value !== undefined && item.name ? (
-                  formatter(item.value, item.name, item, index, item.payload)
+                  formatter(item.value, item.name, item, index, payload)
                 ) : (
                   <>
                     {itemConfig?.icon ? (
@@ -224,7 +231,7 @@ const ChartTooltipContent = React.forwardRef<
                       !hideIndicator && (
                         <div
                           className={cn(
-                            "shrink-0 rounded-[2px] border-[--color-border] bg-[--color-bg]",
+                            "shrink-0 rounded-[2px] border",
                             {
                               "h-2.5 w-2.5": indicator === "dot",
                               "w-1": indicator === "line",
@@ -234,10 +241,12 @@ const ChartTooltipContent = React.forwardRef<
                             }
                           )}
                           style={
-                            {
-                              "--color-bg": indicatorColor,
-                              "--color-border": indicatorColor,
-                            } as React.CSSProperties
+                            indicator === "dashed"
+                              ? { borderColor: indicatorColor }
+                              : {
+                                  backgroundColor: indicatorColor,
+                                  borderColor: indicatorColor,
+                                }
                           }
                         />
                       )
@@ -304,7 +313,7 @@ const ChartLegendContent = React.forwardRef<
         )}
       >
         {payload.map((item, index) => {
-          const key = `${nameKey || item.dataKey || "value"}`
+          const key = resolvePayloadKey(nameKey || item.dataKey)
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (
@@ -334,43 +343,37 @@ const ChartLegendContent = React.forwardRef<
 )
 ChartLegendContent.displayName = "ChartLegend"
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
 // Helper to extract item config from a payload.
 function getPayloadConfigFromPayload(
   config: ChartConfig,
   payload: unknown,
   key: string
 ) {
-  if (typeof payload !== "object" || payload === null) {
+  if (!isRecord(payload)) {
     return undefined
   }
 
-  const payloadPayload =
-    "payload" in payload &&
-    typeof payload.payload === "object" &&
-    payload.payload !== null
-      ? payload.payload
-      : undefined
+  const rawPayloadPayload: unknown = payload["payload"]
+  const payloadPayload = isRecord(rawPayloadPayload) ? rawPayloadPayload : undefined
 
   let configLabelKey: string = key
+  const directValue: unknown = payload[key]
 
-  if (
-    key in payload &&
-    typeof payload[key as keyof typeof payload] === "string"
-  ) {
-    configLabelKey = payload[key as keyof typeof payload] as string
-  } else if (
-    payloadPayload &&
-    key in payloadPayload &&
-    typeof payloadPayload[key as keyof typeof payloadPayload] === "string"
-  ) {
-    configLabelKey = payloadPayload[
-      key as keyof typeof payloadPayload
-    ] as string
+  if (typeof directValue === "string") {
+    configLabelKey = directValue
+  } else if (payloadPayload) {
+    const nestedValue: unknown = payloadPayload[key]
+    if (typeof nestedValue === "string") {
+      configLabelKey = nestedValue
+    }
   }
 
-  return configLabelKey in config
-    ? config[configLabelKey]
-    : config[key as keyof typeof config]
+  const configMap = new Map<string, ChartConfig[string]>(Object.entries(config))
+  return configMap.get(configLabelKey) ?? configMap.get(key)
 }
 
 export {

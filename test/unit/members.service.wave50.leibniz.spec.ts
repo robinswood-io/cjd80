@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave50 Leibniz - MembersService.deleteMemberContact unknown error fallback', () => {
   let service: MembersService;
@@ -9,11 +9,11 @@ describe('Wave50 Leibniz - MembersService.deleteMemberContact unknown error fall
 
   beforeEach(() => {
     deleteContactMock = vi.fn().mockResolvedValue({ success: false });
-    const mockedStorage = { instance: { deleteMemberContact: deleteContactMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ deleteMemberContact: deleteContactMock });
     service = new MembersService(mockedStorage);
   });
 
   it('throws BadRequestException when deletion fails without explicit error object', async () => {
-    await expect(service.deleteMemberContact('contact-1')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.deleteMemberContact('contact-1'), BadRequestException);
   });
 });

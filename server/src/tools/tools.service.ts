@@ -1,16 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { eq, desc, asc, and } from 'drizzle-orm';
+import { eq, asc, and } from 'drizzle-orm';
 import { StorageService } from '../common/storage/storage.service';
 import {
   toolCategories,
   tools,
-  InsertToolCategory,
-  UpdateToolCategory,
-  InsertTool,
-  UpdateTool,
-  ToolCategory,
-  Tool,
-  ToolWithCategory,
+  type InsertToolCategory,
+  type UpdateToolCategory,
+  type InsertTool,
+  type UpdateTool,
+  type ToolCategory,
+  type Tool,
+  type ToolWithCategory,
 } from '../../../shared/schema';
 
 @Injectable()
@@ -57,6 +57,9 @@ export class ToolsService {
         updatedAt: new Date(),
       })
       .returning();
+    if (!category) {
+      throw new Error('Échec de la création de catégorie');
+    }
     return category;
   }
 
@@ -187,6 +190,9 @@ export class ToolsService {
         updatedAt: new Date(),
       })
       .returning();
+    if (!tool) {
+      throw new Error("Échec de la création de l'outil");
+    }
     return tool;
   }
 
@@ -227,22 +233,6 @@ export class ToolsService {
   async getStats(): Promise<{ categoriesCount: number; toolsCount: number; featuredCount: number }> {
     const db = this.storage.getDb();
 
-    const [categoriesResult] = await db
-      .select({ count: toolCategories.id })
-      .from(toolCategories)
-      .where(eq(toolCategories.isActive, true));
-
-    const [toolsResult] = await db
-      .select({ count: tools.id })
-      .from(tools)
-      .where(eq(tools.isActive, true));
-
-    const [featuredResult] = await db
-      .select({ count: tools.id })
-      .from(tools)
-      .where(and(eq(tools.isFeatured, true), eq(tools.isActive, true)));
-
-    // Note: count returns the id here, we need proper count
     const categories = await db.select().from(toolCategories).where(eq(toolCategories.isActive, true));
     const allTools = await db.select().from(tools).where(eq(tools.isActive, true));
     const featured = await db.select().from(tools).where(and(eq(tools.isFeatured, true), eq(tools.isActive, true)));

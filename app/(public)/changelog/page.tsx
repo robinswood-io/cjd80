@@ -55,6 +55,44 @@ function formatDate(value: string): string {
   }).format(date);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function toStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item: unknown): item is string => typeof item === 'string') : [];
+}
+
+function parseChangelogEntry(raw: unknown): ChangelogEntry | null {
+  if (!isRecord(raw)) return null;
+  const version: unknown = raw['version'];
+  const releasedAt: unknown = raw['releasedAt'];
+  const summary: unknown = raw['summary'];
+  const rawSections: unknown = raw['sections'];
+  const commitCount: unknown = raw['commitCount'];
+
+  if (typeof version !== 'string' || typeof releasedAt !== 'string' || typeof summary !== 'string') {
+    return null;
+  }
+
+  const secRecord = isRecord(rawSections) ? rawSections : null;
+
+  return {
+    version,
+    releasedAt,
+    summary,
+    commitCount: typeof commitCount === 'number' ? commitCount : 0,
+    sections: {
+      majeurs: toStringArray(secRecord?.['majeurs']),
+      nouveautes: toStringArray(secRecord?.['nouveautes']),
+      corrections: toStringArray(secRecord?.['corrections']),
+      ameliorations: toStringArray(secRecord?.['ameliorations']),
+      securite: toStringArray(secRecord?.['securite']),
+      maintenance: toStringArray(secRecord?.['maintenance']),
+    },
+  };
+}
+
 export default function ChangelogPage() {
   const [payload, setPayload] = useState<ChangelogPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,27 +100,42 @@ export default function ChangelogPage() {
   useEffect(() => {
     let mounted = true;
 
-    fetch('/changelog.json', { cache: 'no-store' })
-      .then(async (res) => {
+    const loadChangelog = async () => {
+      try {
+        const res = await fetch('/changelog.json', { cache: 'no-store' });
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
-        const data = (await res.json()) as ChangelogPayload;
-        if (mounted) {
-          setPayload(data);
+        const raw: unknown = await res.json();
+        if (mounted && isRecord(raw)) {
+          const latestParsed = parseChangelogEntry(raw['latest']);
+          const rawHistory: unknown = raw['history'];
+          const historyParsed = Array.isArray(rawHistory)
+            ? rawHistory
+                .map((entry: unknown) => parseChangelogEntry(entry))
+                .filter((item): item is ChangelogEntry => item !== null)
+            : undefined;
+          const generatedAtVal: unknown = raw['generatedAt'];
+          setPayload({
+            ...(latestParsed ? { latest: latestParsed } : {}),
+            ...(historyParsed ? { history: historyParsed } : {}),
+            ...(typeof generatedAtVal === 'string' ? { generatedAt: generatedAtVal } : {}),
+          });
+          return;
         }
-      })
-      .catch(async () => {
+      } catch {
         try {
           const response = await fetch('/api/version', { cache: 'no-store' });
           if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
           }
-          const data = (await response.json()) as { version?: string };
-          if (mounted && data.version) {
+          const rawVersion: unknown = await response.json();
+          const versionValue: unknown = isRecord(rawVersion) ? rawVersion['version'] : undefined;
+          if (mounted && typeof versionValue === 'string' && versionValue) {
+            const releasedAt = new Date().toISOString();
             const fallbackEntry: ChangelogEntry = {
-              version: data.version,
-              releasedAt: new Date().toISOString(),
+              version: versionValue,
+              releasedAt,
               summary:
                 "Cette version est en cours de publication. Les details complets arrivent automatiquement.",
               sections: {
@@ -99,18 +152,21 @@ export default function ChangelogPage() {
             setPayload({
               latest: fallbackEntry,
               history: [fallbackEntry],
-              generatedAt: new Date().toISOString(),
+              generatedAt: releasedAt,
             });
             return;
           }
         } catch {
           // Garde le message d'erreur utilisateur ci-dessous.
         }
+      }
 
-        if (mounted) {
-          setError('Les notes de version ne sont pas encore disponibles.');
-        }
-      });
+      if (mounted) {
+        setError('Les notes de version ne sont pas encore disponibles.');
+      }
+    };
+
+    void loadChangelog();
 
     return () => {
       mounted = false;

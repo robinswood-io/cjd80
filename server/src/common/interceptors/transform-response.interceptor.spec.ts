@@ -1,13 +1,15 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import { firstValueFrom, of, throwError } from 'rxjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import { expectRejection } from '../../../../test/utils/bun-test-compat';
 
 import {
   TransformResponseInterceptor,
   type ApiResponse,
 } from './transform-response.interceptor';
 
-const context = {} as ExecutionContext;
+const context: ExecutionContext = new ExecutionContextHost([]);
 
 describe('TransformResponseInterceptor', () => {
   it('maps a standard payload into the api response format', async () => {
@@ -36,7 +38,7 @@ describe('TransformResponseInterceptor', () => {
       handle: () => of(mappedPayload),
     };
 
-    const result = await firstValueFrom(interceptor.intercept(context, next));
+    const result: unknown = await firstValueFrom(interceptor.intercept(context, next));
 
     expect(result).toEqual(mappedPayload);
   });
@@ -63,6 +65,7 @@ describe('TransformResponseInterceptor', () => {
       handle: () => throwError(() => error),
     };
 
-    await expect(firstValueFrom(interceptor.intercept(context, next))).rejects.toBe(error);
+    const caught = await expectRejection(firstValueFrom(interceptor.intercept(context, next)));
+    expect(caught).toBe(error);
   });
 });

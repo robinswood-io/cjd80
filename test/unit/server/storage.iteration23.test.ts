@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeLoanItemRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 type DatabaseStorageCtor = StorageModule['DatabaseStorage'];
@@ -12,7 +13,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -73,17 +74,15 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 function createStorage(): DatabaseStorageInstance {
@@ -94,7 +93,7 @@ function createStorage(): DatabaseStorageInstance {
 describe('server/storage.js - iteration 23 loan item update/delete branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -103,7 +102,7 @@ describe('server/storage.js - iteration 23 loan item update/delete branches', ()
 
     vi.spyOn(storage, 'getLoanItem').mockResolvedValue({
       success: true,
-      data: { id: 'loan-23' },
+      data: makeLoanItemRow({ id: 'loan-23' }),
     });
 
     runDbQueryMock.mockResolvedValueOnce([
@@ -163,7 +162,7 @@ describe('server/storage.js - iteration 23 loan item update/delete branches', ()
 
     vi.spyOn(storage, 'getLoanItem').mockResolvedValue({
       success: true,
-      data: { id: 'loan-empty-update' },
+      data: makeLoanItemRow({ id: 'loan-empty-update' }),
     });
 
     runDbQueryMock.mockResolvedValueOnce([]);
@@ -184,7 +183,7 @@ describe('server/storage.js - iteration 23 loan item update/delete branches', ()
 
     vi.spyOn(storage, 'getLoanItem').mockResolvedValue({
       success: true,
-      data: { id: 'loan-update-err' },
+      data: makeLoanItemRow({ id: 'loan-update-err' }),
     });
 
     runDbQueryMock.mockRejectedValueOnce(new Error('update query failed'));
@@ -206,7 +205,7 @@ describe('server/storage.js - iteration 23 loan item update/delete branches', ()
 
     vi.spyOn(storage, 'getLoanItem').mockResolvedValue({
       success: true,
-      data: { id: 'loan-delete-ok' },
+      data: makeLoanItemRow({ id: 'loan-delete-ok' }),
     });
 
     runDbQueryMock.mockResolvedValueOnce(undefined);
@@ -237,7 +236,7 @@ describe('server/storage.js - iteration 23 loan item update/delete branches', ()
 
     vi.spyOn(storage, 'getLoanItem').mockResolvedValue({
       success: true,
-      data: { id: 'loan-delete-err' },
+      data: makeLoanItemRow({ id: 'loan-delete-err' }),
     });
 
     runDbQueryMock.mockRejectedValueOnce(new Error('delete query failed'));

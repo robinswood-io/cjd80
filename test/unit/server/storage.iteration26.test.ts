@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
@@ -11,14 +12,14 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
+const schema = loadIsolatedModule<SchemaModule>(cjsRequire, schemaPath, ['admins', 'ideas', 'events']);
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -76,11 +77,9 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
@@ -106,14 +105,14 @@ function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration 26 financial methods', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -135,7 +134,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
   it('updateExpense returns NotFoundError when update returns no row', async () => {
     const storage = createStorage();
     const expenses = [{ id: 'exp-2', amountInCents: 1200 }];
-    mockDb.select.mockImplementation(() => selectBuilder(new Map([[schema.financialExpenses, expenses]])));
+    mockDb.select.mockImplementation(() => selectBuilder(new Map<unknown, unknown[]>([[schema.financialExpenses, expenses]])));
 
     mockDb.update.mockReturnValue({
       set: (_data: unknown) => ({
@@ -145,7 +144,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
       }),
     });
 
-    const result = await storage.updateExpense('exp-2', { notes: 'updated' });
+    const result = await storage.updateExpense('exp-2', { description: 'updated' });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -162,7 +161,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
       { id: 'c2', type: 'expense', name: 'Beta' },
     ];
     mockDb.select.mockImplementation(() =>
-      selectBuilder(new Map([[schema.financialCategories, categories]])),
+      selectBuilder(new Map<unknown, unknown[]>([[schema.financialCategories, categories]])),
     );
 
     const result = await storage.getFinancialCategories('income');
@@ -178,7 +177,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
     const categories = [{ id: 'cat-1', type: 'expense', name: 'Ops' }];
 
     mockDb.select.mockImplementation(() =>
-      selectBuilder(new Map([[schema.financialCategories, categories]])),
+      selectBuilder(new Map<unknown, unknown[]>([[schema.financialCategories, categories]])),
     );
 
     mockDb.update.mockReturnValue({
@@ -244,9 +243,9 @@ describe('server/storage.js - iteration 26 financial methods', () => {
     }
 
     expect(insertedRows).toHaveLength(3);
-    expect(insertedRows.find((row) => row.category === 'inc-sub')?.confidence).toBe('high');
-    expect(insertedRows.find((row) => row.category === 'inc-sp')?.confidence).toBe('low');
-    expect(insertedRows.find((row) => row.category === 'inc-none')?.forecastedAmountInCents).toBe(0);
+    expect(insertedRows.find((row) => row['category'] === 'inc-sub')?.['confidence']).toBe('high');
+    expect(insertedRows.find((row) => row['category'] === 'inc-sp')?.['confidence']).toBe('low');
+    expect(insertedRows.find((row) => row['category'] === 'inc-none')?.['forecastedAmountInCents']).toBe(0);
   });
 
   it('getFinancialComparison computes percentage deltas and handles zero baseline', async () => {
@@ -266,7 +265,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, subscriptions],
           [schema.eventSponsorships, sponsorships],
           [schema.financialExpenses, expenses],
@@ -331,7 +330,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, subscriptions],
           [schema.eventSponsorships, sponsorships],
           [schema.financialExpenses, expenses],
@@ -378,7 +377,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, subscriptions],
           [schema.eventSponsorships, sponsorships],
           [schema.financialExpenses, expenses],
@@ -413,7 +412,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, subscriptions],
           [schema.eventSponsorships, sponsorships],
           [schema.financialExpenses, expenses],
@@ -441,7 +440,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, [{ amountInCents: 100, createdAt: '2025-12-05T00:00:00Z' }]],
           [schema.eventSponsorships, []],
           [schema.financialExpenses, []],
@@ -465,7 +464,7 @@ describe('server/storage.js - iteration 26 financial methods', () => {
 
     mockDb.select.mockImplementation(() =>
       selectBuilder(
-        new Map([
+        new Map<unknown, unknown[]>([
           [schema.memberSubscriptions, []],
           [schema.eventSponsorships, []],
           [schema.financialExpenses, []],
@@ -488,9 +487,9 @@ describe('server/storage.js - iteration 26 financial methods', () => {
   it('getFinancialReport returns DatabaseError when expenses query path throws', async () => {
     const storage = createStorage();
 
-    mockDb.select.mockImplementationOnce(() => selectBuilder(new Map([[schema.memberSubscriptions, []]])));
+    mockDb.select.mockImplementationOnce(() => selectBuilder(new Map<unknown, unknown[]>([[schema.memberSubscriptions, []]])));
     mockDb.select.mockImplementationOnce(() =>
-      selectBuilder(new Map([[schema.eventSponsorships, []]])),
+      selectBuilder(new Map<unknown, unknown[]>([[schema.eventSponsorships, []]])),
     );
     mockDb.select.mockImplementationOnce(() => {
       throw new Error('expense query crashed');

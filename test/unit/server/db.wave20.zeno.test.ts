@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -17,16 +17,12 @@ describe('server/db.js wave20 zeno branch coverage', () => {
     expect(setup.drizzlePgMock).toHaveBeenCalledTimes(1);
     expect(setup.drizzleNeonMock).not.toHaveBeenCalled();
 
-    const drizzleConfig = setup.drizzlePgMock.mock.calls[0]?.[0] as
-      | {
-          logger: {
-            logQuery: (query: string, params: unknown[]) => void;
-          };
-        }
-      | undefined;
+    const drizzleConfig = setup.drizzlePgMock.mock.calls[0]?.[0];
 
     const query = `select ${'a'.repeat(140)}`;
-    drizzleConfig?.logger.logQuery(query, []);
+    if (typeof drizzleConfig?.logger === 'object') {
+      drizzleConfig.logger.logQuery(query, []);
+    }
 
     expect(console.log).toHaveBeenCalledWith(`[DB Query] ${query.slice(0, 100)}...`);
   });

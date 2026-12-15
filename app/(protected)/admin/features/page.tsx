@@ -14,9 +14,7 @@ import {
   Users,
   DollarSign,
   Bell,
-  Shield,
   Palette,
-  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertUserInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -21,12 +22,13 @@ describe('server/storage.js wave30 locke', () => {
       error: new Error('wave30-get-user-error'),
     });
 
-    const input = { email: 'wave30@example.com' } as unknown as import('../../../shared/schema').InsertUser;
+    const input = makeInsertUserInput({ email: 'wave30@example.com'  });
     const result = await storage.createUser(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(createdUser);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdUser);
     }
     expect(mockDb.insert).toHaveBeenCalledTimes(1);
   });

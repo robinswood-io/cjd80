@@ -51,26 +51,27 @@ export default function EventRegistrationModal({
   const isUnsubscribeMode = mode === 'unsubscribe';
 
   useEffect(() => {
-    if (!open) {
-      setFormData({ name: "", email: "", company: "", phone: "", comments: "" });
-    } else {
-      // When opening modal, try to prefill from stored identity
-      const storedIdentity = getIdentity();
-      if (storedIdentity) {
-        setFormData(prev => ({
-          ...prev,
-          name: storedIdentity.name,
-          email: storedIdentity.email
-        }));
+    queueMicrotask(() => {
+      if (!open) {
+        setFormData({ name: "", email: "", company: "", phone: "", comments: "" });
+      } else {
+        const storedIdentity = getIdentity();
+        if (storedIdentity) {
+          setFormData(prev => ({
+            ...prev,
+            name: storedIdentity.name,
+            email: storedIdentity.email
+          }));
+        }
       }
-    }
+    });
   }, [open]);
 
   const registerMutation = useMutation({
     mutationFn: (data: InsertInscription) => api.post<ApiResponse<{ id: string }>>('/api/inscriptions', data),
     onSuccess: () => {
       // Invalider les queries pour rafraîchir les données
-      queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
 
       // Handle identity saving/clearing based on rememberMe preference
       try {
@@ -121,7 +122,7 @@ export default function EventRegistrationModal({
     mutationFn: (data: InsertUnsubscription) => api.post<ApiResponse<{ id: string }>>('/api/unsubscriptions', data),
     onSuccess: () => {
       // Invalider les queries pour rafraîchir les données
-      queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
 
       // Handle identity saving/clearing based on rememberMe preference
       try {

@@ -1,7 +1,8 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
+import type { LookupAddress, LookupOptions } from 'node:dns';
 import type { IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { isIP } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from 'crypto';
 
 export const AUTO_SHARE_EVENTS_TO_PARENT_PERMISSION = 'autoShareEventsToParent';
@@ -49,16 +50,16 @@ const FEDERATION_TOKEN_ENCRYPTION_VERSION = 'v1';
 
 export function getFederationTokenEncryptionMaterial(env: NodeJS.ProcessEnv = process.env): { key: Buffer; keyId: string; source: string } | null {
   const candidates: Array<[string, string | undefined]> = [
-    ['FEDERATION_TOKEN_ENCRYPTION_KEY', env.FEDERATION_TOKEN_ENCRYPTION_KEY],
-    ['SESSION_SECRET', env.SESSION_SECRET],
-    ['JWT_SECRET', env.JWT_SECRET],
-    ['AUTH_SECRET', env.AUTH_SECRET],
-    ['NEXTAUTH_SECRET', env.NEXTAUTH_SECRET],
+    ['FEDERATION_TOKEN_ENCRYPTION_KEY', env['FEDERATION_TOKEN_ENCRYPTION_KEY']],
+    ['SESSION_SECRET', env['SESSION_SECRET']],
+    ['JWT_SECRET', env['JWT_SECRET']],
+    ['AUTH_SECRET', env['AUTH_SECRET']],
+    ['NEXTAUTH_SECRET', env['NEXTAUTH_SECRET']],
   ];
 
-  const candidate = candidates.find(([, value]) => value && value.length >= 32);
-  if (!candidate) return null;
-  const [source, value] = candidate as [string, string];
+  const candidate = candidates.find(([, value]) => value !== undefined && value.length >= 32);
+  if (!candidate || !candidate[1]) return null;
+  const [source, value] = candidate;
   const key = createHash('sha256').update(`komuno-federation-token:${value}`, 'utf8').digest();
   const keyId = createHash('sha256').update(`komuno-federation-key-id:${value}`, 'utf8').digest('hex').slice(0, 12).toUpperCase();
   return { key, keyId, source };
@@ -119,13 +120,13 @@ export type FederationDnsLookup = (
 ) => Promise<Array<{ address: string; family?: number }>>;
 
 function normalizeFederationAddress(value: string): string {
-  return value.toLowerCase().replace(/^\[(.*)\]$/, '$1').split('%')[0];
+  return value.toLowerCase().replace(/^\[(.*)\]$/, '$1').split('%')[0] ?? '';
 }
 
 function isBlockedFederationIpv4Address(address: string): boolean {
   const octets = address.split('.').map((part) => Number(part));
   if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return true;
-  const [a, b, c] = octets;
+  const [a = 0, b = 0, c = 0] = octets;
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
@@ -142,7 +143,7 @@ function isBlockedFederationIpv4Address(address: string): boolean {
 
 function parseIpv6Segments(address: string): number[] | null {
   const host = normalizeFederationAddress(address);
-  const [leftPart, rightPart = ''] = host.split('::');
+  const [leftPart = '', rightPart = ''] = host.split('::');
   if (host.split('::').length > 2) return null;
 
   const parsePart = (part: string): number[] | null => {
@@ -154,7 +155,8 @@ function parseIpv6Segments(address: string): number[] | null {
       if (piece.includes('.')) {
         const octets = piece.split('.').map((value) => Number(value));
         if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return null;
-        segments.push((octets[0] << 8) + octets[1], (octets[2] << 8) + octets[3]);
+        const [o0 = 0, o1 = 0, o2 = 0, o3 = 0] = octets;
+        segments.push((o0 << 8) + o1, (o2 << 8) + o3);
         continue;
       }
       if (!/^[0-9a-f]{1,4}$/i.test(piece)) return null;
@@ -169,14 +171,15 @@ function parseIpv6Segments(address: string): number[] | null {
   const missing = 8 - left.length - right.length;
   if (missing < 0) return null;
   if (!host.includes('::') && missing !== 0) return null;
-  return [...left, ...Array(missing).fill(0), ...right];
+  const zeros: number[] = Array<number>(missing).fill(0);
+  return [...left, ...zeros, ...right];
 }
 
 function isBlockedFederationIpv6Address(address: string): boolean {
   const host = normalizeFederationAddress(address);
   const segments = parseIpv6Segments(host);
   if (!segments || segments.length !== 8) return true;
-  const [a, b] = segments;
+  const [a = 0, b = 0] = segments;
 
   if (segments.every((segment) => segment === 0)) return true;
   if (segments.slice(0, 7).every((segment) => segment === 0) && segments[7] === 1) return true;
@@ -228,7 +231,7 @@ export function validateFederationTargetInstanceUrl(value?: string | null): stri
 
 export async function validateFederationTargetConnectionUrl(
   value?: string | null,
-  lookup: FederationDnsLookup = dnsLookup as FederationDnsLookup,
+  lookup: FederationDnsLookup = dnsLookup,
 ): Promise<string | null> {
   const normalized = validateFederationTargetInstanceUrl(value);
   if (!normalized) return null;
@@ -245,15 +248,15 @@ export async function validateFederationTargetConnectionUrl(
 
 export async function resolveFederationPinnedAddress(
   hostname: string,
-  lookup: FederationDnsLookup = dnsLookup as FederationDnsLookup,
+  lookup: FederationDnsLookup = dnsLookup,
   requestedFamily = 0,
 ): Promise<{ address: string; family: 4 | 6 }> {
   const host = normalizeFederationAddress(hostname);
   const literalFamily = isIP(host);
-  if (literalFamily) {
+  if (literalFamily === 4 || literalFamily === 6) {
     if (isBlockedFederationAddress(host)) throw new Error('Federation target resolved to a non-global address');
     if (requestedFamily && requestedFamily !== literalFamily) throw new Error('Federation target did not resolve to the requested address family');
-    return { address: host, family: literalFamily as 4 | 6 };
+    return { address: host, family: literalFamily };
   }
 
   if (isBlockedFederationHostname(host)) throw new Error('Federation target hostname is not allowed');
@@ -262,26 +265,42 @@ export async function resolveFederationPinnedAddress(
   if (addresses.some((entry) => isBlockedFederationAddress(entry.address))) {
     throw new Error('Federation target resolved to a non-global address');
   }
-  const candidates = addresses
-    .map((entry) => ({ address: normalizeFederationAddress(entry.address), family: (entry.family || isIP(normalizeFederationAddress(entry.address))) as 4 | 6 }))
-    .filter((entry) => entry.family === 4 || entry.family === 6);
+  const candidates: Array<{ address: string; family: 4 | 6 }> = [];
+  for (const entry of addresses) {
+    const normalizedAddress = normalizeFederationAddress(entry.address);
+    const rawFamily = entry.family || isIP(normalizedAddress);
+    if (rawFamily === 4 || rawFamily === 6) {
+      candidates.push({ address: normalizedAddress, family: rawFamily });
+    }
+  }
   const selected = candidates.find((entry) => !requestedFamily || entry.family === requestedFamily);
   if (!selected) throw new Error('Federation target did not resolve to the requested address family');
   return selected;
 }
 
-type NodeLookupCallback = (error: NodeJS.ErrnoException | null, address?: string | Array<{ address: string; family: 4 | 6 }>, family?: number) => void;
-type NodeLookupOptions = { family?: number; all?: boolean };
+type NodeLookupCallback = (
+  error: NodeJS.ErrnoException | null,
+  address: string | LookupAddress[],
+  family?: number,
+) => void;
 
-export function createFederationPinnedLookup(lookup: FederationDnsLookup = dnsLookup as FederationDnsLookup) {
-  return (hostname: string, options: NodeLookupOptions, callback: NodeLookupCallback) => {
-    const requestedFamily = options?.family || 0;
-    resolveFederationPinnedAddress(hostname, lookup, requestedFamily)
-      .then((resolved) => {
+function toErrnoException(error: unknown): NodeJS.ErrnoException {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+export function createFederationPinnedLookup(lookup: FederationDnsLookup = dnsLookup): LookupFunction {
+  return (hostname: string, options: LookupOptions, callback: NodeLookupCallback) => {
+    const requestedFamily = typeof options.family === 'number' ? options.family : 0;
+    void (async () => {
+      try {
+        const resolved = await resolveFederationPinnedAddress(hostname, lookup, requestedFamily);
         // Node autoSelectFamily requests all:true, but only the validated IP is pinned.
-        if (options?.all) callback(null, [resolved]);
+        if (options.all) callback(null, [resolved]);
         else callback(null, resolved.address, resolved.family);
-      }, (error) => callback(error as NodeJS.ErrnoException));
+      } catch (error: unknown) {
+        callback(toErrnoException(error), '');
+      }
+    })();
   };
 }
 
@@ -309,7 +328,7 @@ export function requestFederationTarget(endpoint: string, options: FederationHtt
     return Promise.reject(new Error('Federation target URL is not allowed'));
   }
 
-  const pinnedLookup: any = createFederationPinnedLookup(options.lookup);
+  const pinnedLookup = createFederationPinnedLookup(options.lookup);
   const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_FEDERATION_MAX_RESPONSE_BYTES;
 
   return new Promise((resolve, reject) => {
@@ -381,10 +400,10 @@ export function requestFederationTarget(endpoint: string, options: FederationHtt
 
 export function getCurrentFederationInstanceUrl(env: NodeJS.ProcessEnv = process.env): string | null {
   return normalizeFederationInstanceUrl(
-    env.PUBLIC_APP_URL
-    || env.NEXT_PUBLIC_APP_URL
-    || env.APP_URL
-    || (env.DOMAIN ? `https://${env.DOMAIN}` : null),
+    env['PUBLIC_APP_URL']
+    || env['NEXT_PUBLIC_APP_URL']
+    || env['APP_URL']
+    || (env['DOMAIN'] ? `https://${env['DOMAIN']}` : null),
   );
 }
 
@@ -428,14 +447,18 @@ export function isFederationOrganizationOnInstance(
   return false;
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function federationRelationPermissions(relation: { permissions?: unknown }): Record<string, unknown> {
-  return (relation.permissions ?? {}) as Record<string, unknown>;
+  return isPlainRecord(relation.permissions) ? relation.permissions : {};
 }
 
 export function isAutoShareEventsToParentEnabledForRelation(relation: { permissions?: unknown }): boolean {
   const permissions = federationRelationPermissions(relation);
-  return permissions.events !== false
-    && permissions.syndication !== false
+  return permissions['events'] !== false
+    && permissions['syndication'] !== false
     && permissions[AUTO_SHARE_EVENTS_TO_PARENT_PERMISSION] !== false;
 }
 
@@ -448,7 +471,13 @@ export function withoutFederationRelationSecret<T extends {
   federationTokenEncryptionKeyId?: string | null;
   federationTokenEncryptedAt?: Date | string | null;
 }>(relation: T) {
-  const { federationToken, federationTokenHash, federationTokenEncrypted, federationTokenEncryptionKeyId, ...safeRelation } = relation;
+  const {
+    federationToken,
+    federationTokenHash,
+    federationTokenEncrypted,
+    federationTokenEncryptionKeyId: _federationTokenEncryptionKeyId,
+    ...safeRelation
+  } = relation;
   return {
     ...safeRelation,
     hasFederationToken: Boolean(federationToken || federationTokenHash),

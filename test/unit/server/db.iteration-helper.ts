@@ -1,29 +1,54 @@
-import { createRequire } from 'node:module';
-import { vi } from 'vitest';
+import { vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys, stubEnv, type IsolatedCjsModule, unstubAllEnvs } from '../../utils/bun-test-compat';
 
-export type DbJsModule = typeof import('../../../server/db.js');
+export type DbJsModule = typeof import('../../../server/db');
 type EventHandler = (...args: unknown[]) => void;
 type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
+
+export type PoolOptionsShape = {
+  connectionString?: string;
+  ssl?: unknown;
+  min?: number;
+  max?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
+  allowExitOnIdle?: boolean;
+  application_name?: string;
+  maxUses?: number;
 };
+
+export type NeonConfigShape = {
+  webSocketConstructor?: unknown;
+  fetchEndpoint?: (host: string) => string;
+  poolQueryViaFetch?: boolean;
+};
+
+export type ExecuteQueryOptions = {
+  timeout: number;
+  retry: boolean;
+};
+
+export type ExecuteQueryMock = ReturnType<
+  typeof vi.fn<(queryFn: () => Promise<unknown>, options?: ExecuteQueryOptions) => Promise<unknown>>
+>;
+
+export type DrizzleLoggerShape = { logQuery: (query: string, params: unknown[]) => void } | boolean;
+
+export type DrizzleMock = ReturnType<
+  typeof vi.fn<(config: { client: unknown; schema: unknown; logger: DrizzleLoggerShape }) => { mode: string }>
+>;
 
 export class MockPool {
   public totalCount: number;
   public idleCount: number;
   public waitingCount: number;
-  public options: Record<string, unknown>;
+  public options: PoolOptionsShape;
   public registeredEvents: string[] = [];
   public end: ReturnType<typeof vi.fn<() => Promise<void>>>;
 
   private readonly handlers = new Map<string, EventHandler>();
 
-  public constructor(options: Record<string, unknown>, stats: PoolStats) {
+  public constructor(options: PoolOptionsShape, stats: PoolStats) {
     this.options = options;
     this.totalCount = stats.totalCount;
     this.idleCount = stats.idleCount;
@@ -36,26 +61,34 @@ export class MockPool {
     this.handlers.set(event, handler);
     return this;
   }
+
+  public emit(event: string, ...args: unknown[]): void {
+    const handler = this.handlers.get(event);
+    if (handler) {
+      handler(...args);
+    }
+  }
 }
 
 type LoadParams = {
-  databaseUrl?: string;
+  databaseUrl?: string | undefined;
   nodeEnv: string;
   stats?: PoolStats;
   schemaExports?: unknown;
   wsExports?: unknown;
 };
 
-const cjsRequire = createRequire(import.meta.url);
-const dbModulePath = cjsRequire.resolve('../../../server/db.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+export const dbTestRequire = cjsRequire;
+const dbModulePath = cjsRequire.resolve('../../../server/db.ts');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
 const drizzleNeonModulePath = cjsRequire.resolve('drizzle-orm/neon-serverless');
 const drizzlePgModulePath = cjsRequire.resolve('drizzle-orm/node-postgres');
 const wsModulePath = cjsRequire.resolve('ws');
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
-const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
-const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.js');
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
+const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.ts');
+const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.ts');
 
 const injectedPaths = [
   dbModulePath,
@@ -70,8 +103,8 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
-  cjsRequire.cache[modulePath] = {
+  const previous = cjsRequire.cache[modulePath];
+  const entry: IsolatedCjsModule = {
     ...(previous ?? {
       id: modulePath,
       filename: modulePath,
@@ -80,61 +113,75 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
+  cjsRequire.cache[modulePath] = entry;
 }
 
 export function cleanupDbHarness(): void {
   injectedPaths.forEach((modulePath) => {
     delete cjsRequire.cache[modulePath];
   });
-  delete process.env.DATABASE_URL;
-  delete process.env.NODE_ENV;
+  unstubAllEnvs();
 }
 
 export function loadDbJsModule(params: LoadParams): {
   module: DbJsModule;
   neonPools: MockPool[];
   pgPools: MockPool[];
-  executeQueryMock: ReturnType<typeof vi.fn>;
-  drizzleNeonMock: ReturnType<typeof vi.fn>;
-  drizzlePgMock: ReturnType<typeof vi.fn>;
-  neonConfigRef: Record<string, unknown>;
+  executeQueryMock: ExecuteQueryMock;
+  drizzleNeonMock: DrizzleMock;
+  drizzlePgMock: DrizzleMock;
+  neonConfigRef: NeonConfigShape;
+  processOnSpy: ReturnType<typeof vi.spyOn<typeof process, 'on'>>;
+  getSignalHandler: (signal: string) => (() => Promise<void>) | undefined;
 } {
   cleanupDbHarness();
 
-  if (params.databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = params.databaseUrl;
-  }
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const stats = params.stats ?? { totalCount: 0, idleCount: 0, waitingCount: 0 };
   const neonPools: MockPool[] = [];
   const pgPools: MockPool[] = [];
+  const signalHandlers = new Map<string, () => Promise<void>>();
 
   class NeonPoolMock extends MockPool {
-    public constructor(options: Record<string, unknown>) {
+    public constructor(options: PoolOptionsShape) {
       super(options, stats);
       neonPools.push(this);
     }
   }
 
   class PgPoolMock extends MockPool {
-    public constructor(options: Record<string, unknown>) {
+    public constructor(options: PoolOptionsShape) {
       super(options, stats);
       pgPools.push(this);
     }
   }
 
-  const executeQueryMock = vi.fn(async <T>(queryFn: () => Promise<T>): Promise<T> => queryFn());
+  const executeQueryMock: ExecuteQueryMock = vi.fn(
+    async (queryFn: () => Promise<unknown>, _options?: ExecuteQueryOptions): Promise<unknown> => queryFn(),
+  );
 
-  vi.spyOn(process, 'on').mockImplementation(() => process);
+  const processOnSpy = vi.spyOn(process, 'on').mockImplementation((...args: unknown[]) => {
+    const event = args[0];
+    const listener = args[1];
+    if (typeof event === 'string' && typeof listener === 'function') {
+      signalHandlers.set(event, async () => {
+        await Reflect.apply(listener, process, []);
+      });
+    }
+    return process;
+  });
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-  const neonConfigRef: Record<string, unknown> = {};
-  const drizzleNeonMock = vi.fn(() => ({ mode: 'neon' }));
-  const drizzlePgMock = vi.fn(() => ({ mode: 'pg' }));
+  const neonConfigRef: NeonConfigShape = {};
+  const drizzleNeonMock: DrizzleMock = vi.fn(
+    (_config: { client: unknown; schema: unknown; logger: DrizzleLoggerShape }) => ({ mode: 'neon' }),
+  );
+  const drizzlePgMock: DrizzleMock = vi.fn(
+    (_config: { client: unknown; schema: unknown; logger: DrizzleLoggerShape }) => ({ mode: 'pg' }),
+  );
 
   setCjsMock(neonModulePath, { neonConfig: neonConfigRef, Pool: NeonPoolMock });
   setCjsMock(pgModulePath, { Pool: PgPoolMock });
@@ -152,6 +199,19 @@ export function loadDbJsModule(params: LoadParams): {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = cjsRequire(dbModulePath) as DbJsModule;
-  return { module, neonPools, pgPools, executeQueryMock, drizzleNeonMock, drizzlePgMock, neonConfigRef };
+  const loaded = cjsRequire(dbModulePath);
+  if (!hasObjectKeys<DbJsModule>(loaded, ['db', 'pool'])) {
+    throw new Error('Failed to load isolated server/db module');
+  }
+  return {
+    module: loaded,
+    neonPools,
+    pgPools,
+    executeQueryMock,
+    drizzleNeonMock,
+    drizzlePgMock,
+    neonConfigRef,
+    processOnSpy,
+    getSignalHandler: (signal: string) => signalHandlers.get(signal),
+  };
 }

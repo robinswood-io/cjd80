@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeIdeaRow, makeInsertIdeaInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -82,7 +83,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -139,23 +140,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 11a ideas create/update/listing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -256,15 +255,13 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     vi.spyOn(storage, 'isDuplicateIdea').mockResolvedValue(true);
 
-    const result = await storage.createIdea({
+    const result = await storage.createIdea(makeInsertIdeaInput({
       title: 'Duplicated idea',
       description: 'description',
       proposedBy: 'Nina',
       proposedByEmail: 'nina@example.com',
-      status: 'pending',
-      featured: false,
-      deadline: null,
-    });
+      deadline: undefined,
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -314,25 +311,24 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     vi.spyOn(storage, 'isDuplicateIdea').mockResolvedValue(false);
 
-    const result = await storage.createIdea({
+    const result = await storage.createIdea(makeInsertIdeaInput({
       title: 'Fresh idea',
       description: 'description',
       proposedBy: 'Nina',
       proposedByEmail: 'nina@example.com',
-      status: 'pending',
-      featured: false,
       deadline: '2036-02-12T09:00:00.000Z',
-    });
+    }));
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(createdIdea);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdIdea);
     }
 
     expect(Array.isArray(capturedInsertValues)).toBe(true);
     if (Array.isArray(capturedInsertValues) && capturedInsertValues.length > 0) {
-      const payload = capturedInsertValues[0] as { deadline?: unknown };
-      expect(payload.deadline).toBeInstanceOf(Date);
+      const payload = asRecord(capturedInsertValues[0]);
+      expect(payload['deadline']).toBeInstanceOf(Date);
     }
 
     expect(loggerMock.info).toHaveBeenCalledWith('Idea created', {
@@ -368,10 +364,10 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-1',
         title: 'Old title',
-      } as IdeaRow,
+      }),
     });
 
     vi.spyOn(storage, 'isDuplicateIdea').mockResolvedValue(true);
@@ -424,10 +420,10 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-5',
         title: 'Previous title',
-      } as IdeaRow,
+      }),
     });
 
     vi.spyOn(storage, 'isDuplicateIdea').mockResolvedValue(false);
@@ -439,18 +435,15 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedIdea);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedIdea);
     }
 
     expect(capturedUpdateData).toBeTruthy();
-    const updatePayload = capturedUpdateData as {
-      createdAt?: unknown;
-      updatedBy?: unknown;
-      updatedAt?: unknown;
-    };
-    expect(updatePayload.createdAt).toBeInstanceOf(Date);
-    expect(updatePayload.updatedBy).toBe('admin');
-    expect(updatePayload.updatedAt).toBeDefined();
+    const updatePayload = asRecord(capturedUpdateData);
+    expect(updatePayload['createdAt']).toBeInstanceOf(Date);
+    expect(updatePayload['updatedBy']).toBe('admin');
+    expect(updatePayload['updatedAt']).toBeDefined();
 
     expect(loggerMock.info).toHaveBeenCalledWith('Idea updated', {
       ideaId: 'idea-5',
@@ -467,10 +460,10 @@ describe('server/storage.js - iteration 11a ideas create/update/listing', () => 
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-6',
         title: 'Stable title',
-      } as IdeaRow,
+      }),
     });
 
     const result = await storage.updateIdea('idea-6', {

@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=/dev/null
+  . ./.env
+  set +a
 fi
 
 # Fonction d'aide
@@ -59,8 +62,6 @@ detect_os() {
       ;;
   esac
 }
-
-OS=$(detect_os)
 
 # Vérifier les prérequis
 check_prerequisites() {
@@ -239,8 +240,8 @@ cd ~/app || cd /var/www/app || cd /app
 npm run docker:backup list
 EOF
     echo ""
-    read -p "Date de la sauvegarde à restaurer (YYYY-MM-DD): " date
-    read -p "Nom du volume: " volume
+    read -r -p "Date de la sauvegarde à restaurer (YYYY-MM-DD): " date
+    read -r -p "Nom du volume: " volume
     
     npm run ssh:connect -s "$server" << EOF
 cd ~/app || cd /var/www/app || cd /app
@@ -251,8 +252,8 @@ EOF
     echo "🏠 Rollback local..."
     npm run docker:backup list
     echo ""
-    read -p "Date de la sauvegarde à restaurer (YYYY-MM-DD): " date
-    read -p "Nom du volume: " volume
+    read -r -p "Date de la sauvegarde à restaurer (YYYY-MM-DD): " date
+    read -r -p "Nom du volume: " volume
     
     npm run docker:backup restore -v "$volume" -d "$date"
     npm run docker restart
@@ -278,7 +279,7 @@ show_status() {
   echo ""
   
   # GitHub Actions
-  if command -v gh &> /dev/null && gh auth status &> /dev/null 2>/dev/null; then
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     echo "☁️  GitHub Actions:"
     npm run gh:actions status 2>/dev/null || echo "  ⚠️  Aucun workflow en cours"
   fi

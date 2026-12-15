@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import ProspectsPage from '@/app/(protected)/admin/prospects/page';
+import type ProspectsPageType from '@/app/(protected)/admin/prospects/page';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 type ProspectionStage =
   | 'Qualification'
@@ -44,56 +45,63 @@ type QueryOptions = {
   queryKey: unknown[];
 };
 
-const mocks = vi.hoisted(() => ({
+const mocks: {
+  push: ReturnType<typeof vi.fn<(path: string) => void>>;
+  toast: ReturnType<typeof vi.fn<(opts: Record<string, unknown>) => void>>;
+  invalidateQueries: ReturnType<typeof vi.fn<(opts: { queryKey: string[] }) => void>>;
+  patch: ReturnType<typeof vi.fn<(url: string, body: Record<string, unknown>) => Promise<{ success: boolean }>>>;
+  prospectsLoading: boolean;
+  mutationMode: 'success' | 'error';
+  members: Member[];
+} = {
   push: vi.fn<(path: string) => void>(),
   toast: vi.fn<(opts: Record<string, unknown>) => void>(),
   invalidateQueries: vi.fn<(opts: { queryKey: string[] }) => void>(),
   patch: vi.fn<(url: string, body: Record<string, unknown>) => Promise<{ success: boolean }>>(),
   prospectsLoading: false,
-  mutationMode: 'success' as 'success' | 'error',
-  members: [] as Member[],
-}));
+  mutationMode: 'success',
+  members: [],
+};
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-}));
+const SelectContext = React.createContext<{
+  value?: string | undefined;
+  onValueChange?: ((value: string) => void) | undefined;
+}>({});
 
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: mocks.toast }),
-}));
-
-vi.mock('@/contexts/FeatureConfigContext', () => ({
-  useFeatureConfig: () => ({
-    isFeatureEnabled: (_feature: string) => true,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/navigation': () => ({
+    useRouter: () => ({ push: mocks.push }),
   }),
-}));
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: mocks.toast }),
+  }),
+  '@/contexts/FeatureConfigContext': () => ({
+    useFeatureConfig: () => ({
+      isFeatureEnabled: () => true,
+    }),
+  }),
+  '@/lib/api/client': () => ({
+    api: {
+      get: (url: string): Promise<unknown> => {
+        if (url === '/api/admin/administrators') {
+          return Promise.resolve({ success: true, data: [] });
+        }
 
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    get: (url: string): Promise<unknown> => {
-      if (url === '/api/admin/administrators') {
-        return Promise.resolve({ success: true, data: [] });
-      }
+        if (url === '/api/admin/members') {
+          return Promise.resolve({
+            success: true,
+            data: mocks.members,
+            pagination: { total: mocks.members.length, page: 1, limit: 500, totalPages: 1 },
+          });
+        }
 
-      if (url === '/api/admin/members') {
-        return Promise.resolve({
-          success: true,
-          data: mocks.members,
-          pagination: { total: mocks.members.length, page: 1, limit: 500, totalPages: 1 },
-        });
-      }
-
-      return Promise.reject(new Error(`Unexpected GET URL: ${url}`));
+        return Promise.reject(new Error(`Unexpected GET URL: ${url}`));
+      },
+      patch: (url: string, body: Record<string, unknown>) => mocks.patch(url, body),
     },
-    patch: (url: string, body: Record<string, unknown>) => mocks.patch(url, body),
-  },
-}));
-
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
-
-  return {
-    ...actual,
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: mocks.invalidateQueries,
     }),
@@ -119,75 +127,62 @@ vi.mock('@tanstack/react-query', async () => {
           .mutationFn(variables)
           .then((result) => {
             options.onSuccess?.(result, variables);
+            return result;
           })
           .catch(() => {
             options.onError?.();
           });
       },
     }),
-  };
-});
-
-vi.mock('@/components/ui/card', () => ({
-  Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    title,
-    type,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    title?: string;
-    type?: 'button' | 'submit' | 'reset';
-  }) => (
-    <button type={type ?? 'button'} title={title} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    value,
-    onChange,
-    placeholder,
-    className,
-  }: {
-    value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
-    placeholder?: string;
-    className?: string;
-  }) => <input value={value} onChange={onChange} placeholder={placeholder} className={className} />,
-}));
-
-vi.mock('@/components/ui/badge', () => ({
-  Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-}));
-
-vi.mock('@/components/ui/table', () => ({
-  Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
-  TableHeader: ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
-  TableBody: ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
-  TableRow: ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
-  TableHead: ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
-  TableCell: ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
-}));
-
-vi.mock('@/components/ui/select', async () => {
-  const reactModule = await vi.importActual<typeof import('react')>('react');
-  const SelectContext = reactModule.createContext<{
-    value?: string;
-    onValueChange?: (value: string) => void;
-  }>({});
-
-  return {
+  }),
+  '@/components/ui/card': () => ({
+    Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      onClick,
+      title,
+      type,
+    }: {
+      children: React.ReactNode;
+      onClick?: () => void;
+      title?: string;
+      type?: 'button' | 'submit' | 'reset';
+    }) => (
+      <button type={type ?? 'button'} title={title} onClick={onClick}>
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/input': () => ({
+    Input: ({
+      value,
+      onChange,
+      placeholder,
+      className,
+    }: {
+      value?: string;
+      onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+      placeholder?: string;
+      className?: string;
+    }) => <input value={value} onChange={onChange} placeholder={placeholder} className={className} />,
+  }),
+  '@/components/ui/badge': () => ({
+    Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  }),
+  '@/components/ui/table': () => ({
+    Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
+    TableHeader: ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
+    TableBody: ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
+    TableRow: ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
+    TableHead: ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
+    TableCell: ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
+  }),
+  '@/components/ui/select': () => ({
     Select: ({
       value,
       onValueChange,
@@ -215,7 +210,7 @@ vi.mock('@/components/ui/select', async () => {
       </button>
     ),
     SelectValue: () => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return <span>{ctx.value}</span>;
     },
     SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -228,32 +223,75 @@ vi.mock('@/components/ui/select', async () => {
       children: React.ReactNode;
       className?: string;
     }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return (
         <button type="button" className={className} onClick={() => ctx.onValueChange?.(value)}>
           {children}
         </button>
       );
     },
-  };
+  }),
+  '@/app/(protected)/admin/members/add-member-dialog': () => ({
+    AddMemberDialog: ({
+      open,
+      onOpenChange,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+    }) => (
+      <div>
+        <span data-testid="add-member-dialog-state">{open ? 'open' : 'closed'}</span>
+        <button type="button" onClick={() => onOpenChange(false)}>
+          close-add-member-dialog
+        </button>
+      </div>
+    ),
+  }),
 });
 
-vi.mock('@/app/(protected)/admin/members/add-member-dialog', () => ({
-  AddMemberDialog: ({
-    open,
-    onOpenChange,
-  }: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-  }) => (
-    <div>
-      <span data-testid="add-member-dialog-state">{open ? 'open' : 'closed'}</span>
-      <button type="button" onClick={() => onOpenChange(false)}>
-        close-add-member-dialog
-      </button>
-    </div>
-  ),
-}));
+const { default: ProspectsPage } = loadIsolatedModule<{ default: typeof ProspectsPageType }>(
+  cjsRequire,
+  '@/app/(protected)/admin/prospects/page',
+  ['default'],
+);
+
+function requireElement(element: HTMLElement | undefined, label: string): HTMLElement {
+  if (!element) {
+    throw new Error(`Expected element: ${label}`);
+  }
+  return element;
+}
+
+function requireColumn(column: HTMLDivElement | undefined, index: number): HTMLDivElement {
+  if (!column) {
+    throw new Error(`Expected column at index ${index}`);
+  }
+  return column;
+}
+
+function createDragData(): {
+  dropEffect: string;
+  effectAllowed: string;
+  files: File[];
+  items: DataTransferItem[];
+  types: string[];
+  clearData: ReturnType<typeof vi.fn>;
+  getData: ReturnType<typeof vi.fn>;
+  setData: ReturnType<typeof vi.fn>;
+  setDragImage: ReturnType<typeof vi.fn>;
+} {
+  return {
+    dropEffect: 'move',
+    effectAllowed: 'move',
+    files: [],
+    items: [],
+    types: [],
+    clearData: vi.fn(),
+    getData: vi.fn(),
+    setData: vi.fn(),
+    setDragImage: vi.fn(),
+  };
+}
 
 function baseMembers(): Member[] {
   return [
@@ -342,24 +380,16 @@ describe('ProspectsPage iteration 5', () => {
       throw new Error('Draggable card not found');
     }
 
-    const dragData = {
-      dropEffect: 'move',
-      effectAllowed: 'move',
-      files: [] as File[],
-      items: [] as DataTransferItem[],
-      types: [] as string[],
-      clearData: vi.fn(),
-      getData: vi.fn(),
-      setData: vi.fn(),
-      setDragImage: vi.fn(),
-    };
+    const dragData = createDragData();
 
     fireEvent.dragStart(card, { dataTransfer: dragData });
-    fireEvent.click(card);
+    if (card instanceof HTMLElement) {
+      fireEvent.click(within(card).getByRole('button', { name: /Alice Martin/i }));
+    }
 
     const columns = getKanbanColumns(container);
     expect(columns.length).toBeGreaterThan(0);
-    fireEvent.drop(columns[0], { dataTransfer: dragData });
+    fireEvent.drop(requireColumn(columns[0], 0), { dataTransfer: dragData });
 
     expect(mocks.push).not.toHaveBeenCalled();
     expect(mocks.patch).not.toHaveBeenCalled();
@@ -374,23 +404,13 @@ describe('ProspectsPage iteration 5', () => {
       throw new Error('Draggable card not found');
     }
 
-    const dragData = {
-      dropEffect: 'move',
-      effectAllowed: 'move',
-      files: [] as File[],
-      items: [] as DataTransferItem[],
-      types: [] as string[],
-      clearData: vi.fn(),
-      getData: vi.fn(),
-      setData: vi.fn(),
-      setDragImage: vi.fn(),
-    };
+    const dragData = createDragData();
 
     fireEvent.dragStart(card, { dataTransfer: dragData });
 
     const columns = getKanbanColumns(container);
     expect(columns.length).toBeGreaterThan(1);
-    fireEvent.drop(columns[1], { dataTransfer: dragData });
+    fireEvent.drop(requireColumn(columns[1], 1), { dataTransfer: dragData });
 
     await waitFor(() => {
       expect(mocks.patch).toHaveBeenCalledWith(
@@ -406,7 +426,7 @@ describe('ProspectsPage iteration 5', () => {
 
     fireEvent.click(screen.getByTitle('Vue tableau'));
 
-    const qualificationLabel = screen.getAllByText('Qualification')[0];
+    const qualificationLabel = requireElement(screen.getAllByText('Qualification')[0], 'Qualification label');
     const firstQualificationTile = qualificationLabel.closest('button');
     expect(firstQualificationTile).toBeTruthy();
     if (!firstQualificationTile) {
@@ -416,7 +436,10 @@ describe('ProspectsPage iteration 5', () => {
     fireEvent.click(firstQualificationTile);
     expect(screen.getByText('Filtré: Qualification')).toBeTruthy();
 
-    const qualificationLabelActive = screen.getAllByText('Qualification')[0];
+    const qualificationLabelActive = requireElement(
+      screen.getAllByText('Qualification')[0],
+      'Active qualification label',
+    );
     const activeQualificationTile = qualificationLabelActive.closest('button');
     expect(activeQualificationTile).toBeTruthy();
     if (!activeQualificationTile) {
@@ -432,7 +455,7 @@ describe('ProspectsPage iteration 5', () => {
     const columns = getKanbanColumns(container);
     expect(columns.length).toBeGreaterThan(0);
 
-    const firstColumn = columns[0];
+    const firstColumn = requireColumn(columns[0], 0);
     const innerTarget = document.createElement('div');
     firstColumn.appendChild(innerTarget);
 
@@ -463,26 +486,38 @@ describe('ProspectsPage iteration 5', () => {
     if (!activeCard) {
       throw new Error('Active prospect card not found');
     }
+    if (!(activeCard instanceof HTMLElement)) {
+      throw new Error('Expected HTMLElement for active card');
+    }
 
-    fireEvent.click(activeCard);
+    fireEvent.click(within(activeCard).getByRole('button', { name: /Alice Martin/i }));
     expect(mocks.push).toHaveBeenCalledWith('/admin/members/alice%40example.com');
 
-    fireEvent.click(within(activeCard).getAllByRole('button', { name: 'Qualification' })[0]);
+    fireEvent.click(
+      requireElement(within(activeCard).getAllByRole('button', { name: 'Qualification' })[0], 'Qualification btn'),
+    );
     expect(mocks.push).toHaveBeenCalledTimes(1);
 
-    const archivedCard = screen.getByText('Bob Durand').closest('div.cursor-pointer');
+    const archivedCard = screen.getByText('Bob Durand').closest('div.bg-white.rounded-lg');
     expect(archivedCard).toBeTruthy();
     if (!archivedCard) {
       throw new Error('Archived prospect card not found');
     }
+    if (!(archivedCard instanceof HTMLElement)) {
+      throw new Error('Expected HTMLElement for archived card');
+    }
 
-    fireEvent.click(archivedCard);
+    fireEvent.click(within(archivedCard).getByRole('button', { name: /Bob Durand/i }));
     expect(mocks.push).toHaveBeenCalledWith('/admin/members/bob%40example.com');
     const pushCallsAfterArchivedClick = mocks.push.mock.calls.length;
 
-    fireEvent.click(within(archivedCard).getAllByRole('button', { name: 'Refusé' })[0]);
+    fireEvent.click(
+      requireElement(within(archivedCard).getAllByRole('button', { name: 'Refusé' })[0], 'Refusé btn'),
+    );
     expect(mocks.push).toHaveBeenCalledTimes(pushCallsAfterArchivedClick);
-    fireEvent.click(within(archivedCard).getAllByRole('button', { name: 'R1' })[0]);
+    fireEvent.click(
+      requireElement(within(archivedCard).getAllByRole('button', { name: 'R1' })[0], 'R1 btn'),
+    );
 
     fireEvent.click(screen.getByTitle('Vue tableau'));
     fireEvent.click(screen.getByRole('button', { name: 'Alice Martin' }));

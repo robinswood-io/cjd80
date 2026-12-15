@@ -27,7 +27,11 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 # Charger les variables d'environnement
+# shellcheck source=/dev/null
 source "$ENV_FILE"
+
+POSTGRES_USER="${POSTGRES_USER:-postgres}"
+POSTGRES_DB="${POSTGRES_DB:-postgres}"
 
 # Vérifier que PostgreSQL est accessible
 if ! docker compose -f "${SUPABASE_DIR}/docker-compose.yml" exec -T supabase-db pg_isready -U "$POSTGRES_USER" > /dev/null 2>&1; then
@@ -56,7 +60,7 @@ if docker compose -f "${SUPABASE_DIR}/docker-compose.yml" exec -T supabase-db pg
     # Nettoyer les anciens backups (garder les 7 derniers jours)
     BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}
     echo "🧹 Nettoyage des backups de plus de ${BACKUP_RETENTION_DAYS} jours..."
-    find "$BACKUP_DIR" -name "supabase-postgres-*.sql" -type f -mtime +${BACKUP_RETENTION_DAYS} -delete
+    find "$BACKUP_DIR" -name "supabase-postgres-*.sql" -type f -mtime +"${BACKUP_RETENTION_DAYS}" -delete
     echo "✅ Nettoyage terminé"
 else
     echo "❌ Erreur lors de la création du backup"

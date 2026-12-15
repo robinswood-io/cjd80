@@ -8,7 +8,7 @@ import { fromZodError } from 'zod-validation-error';
  */
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
-  constructor(private schema: z.ZodType<unknown>) {}
+  constructor(private schema: z.ZodType) {}
 
   transform(value: unknown, metadata: ArgumentMetadata) {
     // Only validate explicit request data (body/query/param). Skip custom decorators like @Req/@User.

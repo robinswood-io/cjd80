@@ -55,13 +55,12 @@ backup_volume() {
   
   # Créer un conteneur temporaire pour accéder au volume
   local temp_container="backup_${volume}_${TIMESTAMP}"
+  echo "   Conteneur: $temp_container"
   
-  docker run --rm \
+  if docker run --rm \
     -v "$volume":/data:ro \
     -v "$(pwd)/$BACKUP_DIR":/backup \
-    alpine tar czf "/backup/${volume}_${TIMESTAMP}.tar.gz" -C /data .
-  
-  if [ $? -eq 0 ]; then
+    alpine tar czf "/backup/${volume}_${TIMESTAMP}.tar.gz" -C /data .; then
     echo "✅ Sauvegarde créée: $output_file"
     ls -lh "$output_file"
   else
@@ -87,12 +86,14 @@ backup_all() {
   
   if [ -n "$compose_cmd" ] && [ -f "$compose_file" ]; then
     # Récupérer les volumes depuis docker-compose
-    local volumes=$($compose_cmd -f $compose_file config --volumes 2>/dev/null || echo "")
-    
+    local volumes
+    volumes=$($compose_cmd -f "$compose_file" config --volumes 2>/dev/null || echo "")
+
     if [ -n "$volumes" ]; then
       for volume in $volumes; do
         # Chercher le volume réel (peut être préfixé avec le nom du projet)
-        local real_volume=$(docker volume ls --format "{{.Name}}" | grep -E "(^${volume}$|_${volume}$)" | head -1)
+        local real_volume
+        real_volume=$(docker volume ls --format "{{.Name}}" | grep -E "(^${volume}$|_${volume}$)" | head -1)
         
         if [ -n "$real_volume" ]; then
           backup_volume "$real_volume"
@@ -102,7 +103,8 @@ backup_all() {
     fi
   else
     # Sauvegarder tous les volumes Docker
-    local volumes=$(docker volume ls --format "{{.Name}}")
+    local volumes
+    volumes=$(docker volume ls --format "{{.Name}}")
     
     for volume in $volumes; do
       backup_volume "$volume"
@@ -126,7 +128,7 @@ restore_volume() {
   echo "📥 Restauration du volume: $volume"
   echo "   Source: $backup_file"
   echo ""
-  read -p "⚠️  Cela va écraser les données actuelles. Continuer? (y/N): " confirm
+  read -r -p "⚠️  Cela va écraser les données actuelles. Continuer? (y/N): " confirm
   
   if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
     echo "❌ Restauration annulée"
@@ -144,12 +146,10 @@ restore_volume() {
   docker volume create "$volume"
   
   # Restaurer les données
-  docker run --rm \
+  if docker run --rm \
     -v "$volume":/data \
     -v "$(pwd)/$backup_file":/backup/backup.tar.gz:ro \
-    alpine sh -c "cd /data && tar xzf /backup/backup.tar.gz"
-  
-  if [ $? -eq 0 ]; then
+    alpine sh -c "cd /data && tar xzf /backup/backup.tar.gz"; then
     echo "✅ Volume restauré"
   else
     echo "❌ Échec de la restauration"
@@ -164,13 +164,15 @@ list_backups() {
   echo "📋 Sauvegardes disponibles:"
   echo ""
   
-  if [ -d "$BACKUP_DIR" ] && [ "$(ls -A $BACKUP_DIR 2>/dev/null)" ]; then
-    ls -lh "$BACKUP_DIR"/*.tar.gz 2>/dev/null | awk '{print "  "$9" ("$5") - "$6" "$7" "$8}'
+  if [ -d "$BACKUP_DIR" ] && [ -n "$(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 2>/dev/null)" ]; then
+    find "$BACKUP_DIR" -maxdepth 1 -name '*.tar.gz' -type f -exec ls -lh {} + 2>/dev/null | awk '{print "  "$9" ("$5") - "$6" "$7" "$8}'
     
     echo ""
     echo "📊 Statistiques:"
-    local count=$(ls -1 "$BACKUP_DIR"/*.tar.gz 2>/dev/null | wc -l)
-    local total_size=$(du -sh "$BACKUP_DIR" 2>/dev/null | awk '{print $1}')
+    local count
+    count=$(find "$BACKUP_DIR" -maxdepth 1 -name '*.tar.gz' 2>/dev/null | wc -l)
+    local total_size
+    total_size=$(du -sh "$BACKUP_DIR" 2>/dev/null | awk '{print $1}')
     echo "   Nombre: $count"
     echo "   Taille totale: $total_size"
   else
@@ -189,12 +191,10 @@ export_volume() {
   echo "📤 Export du volume: $volume"
   echo "   Destination: $output_file"
   
-  docker run --rm \
+  if docker run --rm \
     -v "$volume":/data:ro \
     -v "$(pwd)/$BACKUP_DIR":/backup \
-    alpine tar cf "/backup/$(basename $output_file)" -C /data .
-  
-  if [ $? -eq 0 ]; then
+    alpine tar cf "/backup/$(basename "$output_file")" -C /data .; then
     echo "✅ Export terminé: $output_file"
   fi
 }
@@ -216,12 +216,10 @@ import_volume() {
   docker volume create "$volume" 2>/dev/null || true
   
   # Importer les données
-  docker run --rm \
+  if docker run --rm \
     -v "$volume":/data \
     -v "$(pwd)/$input_file":/backup/import.tar:ro \
-    alpine sh -c "cd /data && tar xf /backup/import.tar"
-  
-  if [ $? -eq 0 ]; then
+    alpine sh -c "cd /data && tar xf /backup/import.tar"; then
     echo "✅ Import terminé"
   fi
 }
@@ -291,7 +289,7 @@ case "$COMMAND" in
     fi
     
     # Trouver le fichier de sauvegarde
-    local backup_file=$(ls -t "$BACKUP_DIR/${VOLUME}_${DATE}"*.tar.gz 2>/dev/null | head -1)
+    backup_file=$(find "$BACKUP_DIR" -maxdepth 1 -name "${VOLUME}_${DATE}*.tar.gz" -type f -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
     
     if [ -z "$backup_file" ]; then
       echo "❌ Sauvegarde non trouvée pour $VOLUME à la date $DATE"

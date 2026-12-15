@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
 
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
 type PoolStats = {
   totalCount: number;
@@ -46,14 +46,14 @@ class MockPool {
   public emit(event: string, ...args: unknown[]): void {
     const handler = this.handlers.get(event);
     if (handler) {
-      handler(...args);
+      void handler(...args);
     }
   }
 }
 
 type LoadParams = {
-  databaseUrl?: string;
-  nodeEnv?: string;
+  databaseUrl?: string | undefined;
+  nodeEnv?: string | undefined;
   neonStats?: PoolStats;
   pgStats?: PoolStats;
   endRejects?: boolean;
@@ -74,7 +74,7 @@ type LoadResult = {
   };
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -93,7 +93,7 @@ const setModuleCache = (modulePath: string, exportsValue: unknown): void => {
     exports: exportsValue,
     children: [],
     paths: [],
-  } as NodeModule;
+  };
 };
 
 const clearCache = (): void => {
@@ -111,17 +111,9 @@ const clearCache = (): void => {
 const loadDbJsModule = (params: LoadParams): LoadResult => {
   clearCache();
 
-  if (params.databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = params.databaseUrl;
-  }
+  stubEnv('DATABASE_URL', params.databaseUrl);
 
-  if (params.nodeEnv === undefined) {
-    delete process.env.NODE_ENV;
-  } else {
-    process.env.NODE_ENV = params.nodeEnv;
-  }
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const neonConfigMock: {
     webSocketConstructor?: unknown;
@@ -189,7 +181,7 @@ const loadDbJsModule = (params: LoadParams): LoadResult => {
     },
   });
 
-  const module = cjsRequire(dbModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
 
   return {
     module,
@@ -205,8 +197,7 @@ describe('server/db.js iteration 10', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     clearCache();
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('runDbQuery forwards complex profile timeout and retry to DatabaseResilience', async () => {

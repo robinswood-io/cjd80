@@ -1,17 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectAny, expectAnything, expectObjectContaining, expectRejection, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertMemberSubscriptionInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
 type MemberSubscriptionRow = {
   id: string;
-  memberEmail: string;
-  plan: string;
-  startDate: Date;
-  active: boolean;
-};
-
-type MemberSubscriptionInput = {
   memberEmail: string;
   plan: string;
   startDate: Date;
@@ -35,7 +29,7 @@ type DbMock = {
   query: QueryMock;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -98,23 +92,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 17b member subscriptions methods', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -141,14 +133,14 @@ describe('server/storage.js - iteration 17b member subscriptions methods', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.getSubscriptionsByMember('member@example.com');
+    const result: unknown = await storage.getSubscriptionsByMember('member@example.com');
 
     expect(result).toEqual(subscriptions);
     expect(queryMock.memberSubscriptions.findMany).toHaveBeenCalledTimes(1);
     expect(queryMock.memberSubscriptions.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.anything(),
-        orderBy: expect.any(Array),
+      expectObjectContaining({
+        where: expectAnything(),
+        orderBy: expectAny(Array),
       }),
     );
   });
@@ -159,9 +151,8 @@ describe('server/storage.js - iteration 17b member subscriptions methods', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    await expect(storage.getSubscriptionsByMember('member@example.com')).rejects.toThrow(
-      'subscriptions query failed',
-    );
+    const rejectedErr = await expectRejection(storage.getSubscriptionsByMember('member@example.com'));
+    expect(rejectedErr.message).toContain('subscriptions query failed');
   });
 
   it('createSubscription inserts and returns first created row', async () => {
@@ -182,14 +173,12 @@ describe('server/storage.js - iteration 17b member subscriptions methods', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: MemberSubscriptionInput = {
+    const input = makeInsertMemberSubscriptionInput({
       memberEmail: 'new@example.com',
-      plan: 'premium',
-      startDate: new Date('2036-06-01T00:00:00.000Z'),
-      active: true,
-    };
+      startDate: '2036-06-01',
+    });
 
-    const result = await storage.createSubscription(input);
+    const result: unknown = await storage.createSubscription(input);
 
     expect(result).toEqual(created);
   });
@@ -206,13 +195,12 @@ describe('server/storage.js - iteration 17b member subscriptions methods', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: MemberSubscriptionInput = {
+    const input = makeInsertMemberSubscriptionInput({
       memberEmail: 'err@example.com',
-      plan: 'basic',
-      startDate: new Date('2036-07-01T00:00:00.000Z'),
-      active: false,
-    };
+      startDate: '2036-07-01',
+    });
 
-    await expect(storage.createSubscription(input)).rejects.toThrow('subscription insert failed');
+    const rejectedErr = await expectRejection(storage.createSubscription(input));
+    expect(rejectedErr.message).toContain('subscription insert failed');
   });
 });

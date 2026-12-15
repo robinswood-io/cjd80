@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
-import { eq, or, and, desc } from 'drizzle-orm';
+import { eq, or, desc } from 'drizzle-orm';
 import { db } from '../../db';
 import { networkConnections, insertNetworkConnectionSchema, members, patrons } from '../../../shared/schema';
 
@@ -95,7 +95,7 @@ export class NetworkService {
         throw new BadRequestException(fromZodError(error).toString());
       }
       // Unique constraint violation
-      if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === '23505') {
+      if (error instanceof Error && 'code' in error && error.code === '23505') {
         throw new ConflictException('Cette connexion existe déjà');
       }
       throw error;

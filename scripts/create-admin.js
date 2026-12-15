@@ -2,9 +2,8 @@
 // NOTE: Avec Authentik, les mots de passe ne sont plus stockés localement
 // Ce script crée uniquement les entrées dans la base de données locale
 // Les utilisateurs doivent être créés dans Authentik séparément
-import { db } from './server/db.js';
-import { admins } from './shared/schema.js';
-import { eq } from 'drizzle-orm';
+import { db } from '../server/db';
+import { admins } from '../shared/schema';
 
 async function createAdmins() {
   try {
@@ -49,4 +48,4 @@ async function createAdmins() {
   }
 }
 
-createAdmins();
+void createAdmins();

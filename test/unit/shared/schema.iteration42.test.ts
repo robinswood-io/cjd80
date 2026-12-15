@@ -1,8 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys, toUnknownArray } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type NamedColumn = { name: string };
 
@@ -20,12 +20,16 @@ type RelationStub = {
   withFieldName: (name: string) => RelationStub;
 };
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 function makeRelation(kind: 'one' | 'many', table: unknown, config?: RelationConfigShape): RelationStub {
@@ -41,6 +45,64 @@ function makeRelation(kind: 'one' | 'many', table: unknown, config?: RelationCon
   };
 
   return relation;
+}
+
+function toNamedColumns(value: unknown): NamedColumn[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return toUnknownArray(value).flatMap((item) => {
+    if (typeof item !== 'object' || item === null) return [];
+    const name: unknown = Reflect.get(item, 'name');
+    return typeof name === 'string' ? [{ name }] : [];
+  });
+}
+
+function toRelationStub(v: unknown): RelationStub | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const kind: unknown = Reflect.get(v, 'kind');
+  const table: unknown = Reflect.get(v, 'table');
+  const config: unknown = Reflect.get(v, 'config');
+  const fieldName: unknown = Reflect.get(v, 'fieldName');
+  const withFieldName: unknown = Reflect.get(v, 'withFieldName');
+  if ((kind !== 'one' && kind !== 'many') || typeof withFieldName !== 'function') return null;
+  let parsedConfig: RelationConfigShape | undefined;
+  if (typeof config === 'object' && config !== null) {
+    const fields = toNamedColumns(Reflect.get(config, 'fields'));
+    const references = toNamedColumns(Reflect.get(config, 'references'));
+    const relationName: unknown = Reflect.get(config, 'relationName');
+    parsedConfig = {
+      ...(fields ? { fields } : {}),
+      ...(references ? { references } : {}),
+      ...(typeof relationName === 'string' ? { relationName } : {}),
+    };
+  }
+  return {
+    kind,
+    table,
+    config: parsedConfig,
+    fieldName: typeof fieldName === 'string' ? fieldName : null,
+    withFieldName: (name: string) => {
+      Reflect.apply(withFieldName, v, [name]);
+      return makeRelation(kind, table, parsedConfig);
+    },
+  };
+}
+
+function evalRelationsMap(
+  relation: object,
+  one: (table: unknown, config?: RelationConfigShape) => RelationStub,
+  many: (table: unknown, config?: RelationConfigShape) => RelationStub,
+): Record<string, RelationStub> {
+  const cfgFn: unknown = Reflect.get(relation, 'config');
+  if (typeof cfgFn !== 'function') return {};
+  const raw: unknown = Reflect.apply(cfgFn, relation, [{ one, many }]);
+  if (typeof raw !== 'object' || raw === null) return {};
+  const out: Record<string, RelationStub> = {};
+  for (const k of Object.keys(raw)) {
+    const v: unknown = Reflect.get(raw, k);
+    const stub = toRelationStub(v);
+    if (stub) out[k] = stub;
+  }
+  return out;
 }
 
 describe('shared/schema.js iteration 42 - practical gains + explicit stubborn line proofs', () => {
@@ -64,18 +126,18 @@ describe('shared/schema.js iteration 42 - practical gains + explicit stubborn li
     const originalId = schema.financialCategories.id;
     const enumerable = Object.prototype.propertyIsEnumerable.call(schema.financialCategories, 'id');
 
-    const sentinelA = { name: 'iteration42-id-A' } as unknown as typeof originalId;
-    const sentinelB = { name: 'iteration42-id-B' } as unknown as typeof originalId;
+    const sentinelA = { name: 'iteration42-id-A' };
+    const sentinelB = { name: 'iteration42-id-B' };
 
-    schema.financialCategories.id = sentinelA;
+    Reflect.set(schema.financialCategories, 'id', sentinelA);
     const refA = foreignKey?.reference();
 
-    schema.financialCategories.id = sentinelB;
+    Reflect.set(schema.financialCategories, 'id', sentinelB);
     const refB = foreignKey?.reference();
 
     expect(refA?.columns[0]?.name).toBe('category');
-    expect(refA?.foreignColumns[0]).toBe(sentinelA);
-    expect(refB?.foreignColumns[0]).toBe(sentinelB);
+    expect(Object.is(refA?.foreignColumns[0], sentinelA)).toBe(true);
+    expect(Object.is(refB?.foreignColumns[0], sentinelB)).toBe(true);
 
     Object.defineProperty(schema.financialCategories, 'id', {
       configurable: true,
@@ -90,8 +152,8 @@ describe('shared/schema.js iteration 42 - practical gains + explicit stubborn li
   });
 
   it('proves lines 1600-1605: branding refine executes JSON.parse success and catch branches', () => {
-    const nativeParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const nativeParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration42-force-catch') {
         throw new SyntaxError('forced catch branch in iteration42');
       }
@@ -137,25 +199,25 @@ describe('shared/schema.js iteration 42 - practical gains + explicit stubborn li
     const one = (table: unknown, config?: RelationConfigShape) => makeRelation('one', table, config);
     const many = (table: unknown, config?: RelationConfigShape) => makeRelation('many', table, config);
 
-    const categoriesRelations = schema.financialCategoriesRelations.config({ one, many });
-    const forecastsRelations = schema.financialForecastsRelations.config({ one, many });
+    const categoriesRelations = evalRelationsMap(schema.financialCategoriesRelations, one, many);
+    const forecastsRelations = evalRelationsMap(schema.financialForecastsRelations, one, many);
 
-    expect(categoriesRelations.parent.fieldName).toBe('parent');
-    expect(categoriesRelations.children.fieldName).toBe('children');
-    expect(categoriesRelations.forecasts.fieldName).toBe('forecasts');
+    expect(categoriesRelations['parent']?.fieldName).toBe('parent');
+    expect(categoriesRelations['children']?.fieldName).toBe('children');
+    expect(categoriesRelations['forecasts']?.fieldName).toBe('forecasts');
 
-    const parentConfig = categoriesRelations.parent.config as Required<Pick<RelationConfigShape, 'fields' | 'references' | 'relationName'>>;
-    const childrenConfig = categoriesRelations.children.config as Required<Pick<RelationConfigShape, 'relationName'>>;
+    const parentConfig = categoriesRelations['parent']?.config;
+    const childrenConfig = categoriesRelations['children']?.config;
 
-    expect(parentConfig.relationName).toBe('categoryParent');
-    expect(childrenConfig.relationName).toBe('categoryParent');
-    expect(parentConfig.fields.map((column) => column.name)).toEqual(['parent_id']);
-    expect(parentConfig.references.map((column) => column.name)).toEqual(['id']);
+    expect(parentConfig?.relationName).toBe('categoryParent');
+    expect(childrenConfig?.relationName).toBe('categoryParent');
+    expect((parentConfig?.fields ?? []).map((column) => column.name)).toEqual(['parent_id']);
+    expect((parentConfig?.references ?? []).map((column) => column.name)).toEqual(['id']);
 
-    const forecastsCategoryConfig = forecastsRelations.category.config as Required<Pick<RelationConfigShape, 'fields' | 'references'>>;
-    expect(forecastsRelations.category.fieldName).toBe('category');
-    expect(forecastsCategoryConfig.fields.map((column) => column.name)).toEqual(['category']);
-    expect(forecastsCategoryConfig.references.map((column) => column.name)).toEqual(['id']);
+    const forecastsCategoryConfig = forecastsRelations['category']?.config;
+    expect(forecastsRelations['category']?.fieldName).toBe('category');
+    expect((forecastsCategoryConfig?.fields ?? []).map((column) => column.name)).toEqual(['category']);
+    expect((forecastsCategoryConfig?.references ?? []).map((column) => column.name)).toEqual(['id']);
   });
 
   it('validates new behavior: statusResponse schema accepts partial checks and rejects invalid overallStatus', () => {

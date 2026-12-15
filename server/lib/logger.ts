@@ -13,63 +13,117 @@ if (!existsSync(logsDir)) {
 
 // List of sensitive fields to redact from logs
 const sensitiveFields = ['password', 'token', 'auth', 'p256dh', 'secret', 'apiKey', 'sessionId'];
+const sensitiveFieldSet = new Set(sensitiveFields);
+const protectedMetadataKeys = new Set(['level', 'message', 'timestamp', 'stack']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object';
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  return Object.getPrototypeOf(value) === Object.prototype;
 }
 
-function redactSensitiveFields(value: Record<string, unknown>) {
-  const sanitized = { ...value };
-  sensitiveFields.forEach(field => {
-    if (sanitized[field]) {
-      sanitized[field] = '[REDACTED]';
+function sanitizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeValue);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  const sanitizedObject: Record<string, unknown> = {};
+  Object.entries(value).forEach(([field, fieldValue]) => {
+    if (sensitiveFieldSet.has(field)) {
+      sanitizedObject[field] = '[REDACTED]';
+      return;
     }
+    sanitizedObject[field] = sanitizeValue(fieldValue);
   });
-  return sanitized;
+  return sanitizedObject;
 }
 
 // Custom format to sanitize sensitive data
 const sanitizeMetadata = winston.format((info) => {
-  if (isRecord(info.subscription)) {
-    info.subscription = redactSensitiveFields(info.subscription);
-  }
-  
-  // Recursively sanitize objects in metadata
-  Object.keys(info).forEach(key => {
-    const value = info[key];
-    if (isRecord(value) && key !== 'level' && key !== 'message') {
-      info[key] = redactSensitiveFields(value);
+  Object.entries(info).forEach(([key, value]) => {
+    if (protectedMetadataKeys.has(key)) {
+      return;
     }
+    if (sensitiveFieldSet.has(key)) {
+      info[key] = '[REDACTED]';
+      return;
+    }
+    info[key] = sanitizeValue(value);
   });
-  
+
   return info;
 });
 
 // Custom format to extract error details
 const errorFormat = winston.format((info) => {
-  if (info.error instanceof Error) {
-    info.error = {
-      name: info.error.name,
-      message: info.error.message,
-      stack: info.error.stack,
+  const errVal = info['error'];
+  if (errVal instanceof Error) {
+    const ownProps = Object.fromEntries(Object.entries(errVal));
+    info['error'] = {
+      ...ownProps,
+      name: errVal.name,
+      message: errVal.message,
+      stack: errVal.stack,
     };
   }
   return info;
 });
 
-const logFormat = printf(({ level, message, timestamp, stack, ...metadata }) => {
-  let msg = `${timestamp} [${level}]: ${message}`;
+function unknownToLogText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return JSON.stringify(value) ?? '';
+}
+
+const logFormat = printf(({ level, message, timestamp: logTimestamp, stack, ...metadata }) => {
+  let msg = `${unknownToLogText(logTimestamp)} [${level}]: ${unknownToLogText(message)}`;
   if (Object.keys(metadata).length > 0) {
     msg += ` ${JSON.stringify(metadata)}`;
   }
   if (stack) {
-    msg += `\n${stack}`;
+    msg += `\n${unknownToLogText(stack)}`;
   }
   return msg;
 });
 
-export const logger = winston.createLogger({
-  level: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
+const consoleTransport = new winston.transports.Console({
+  format: combine(
+    colorize({ all: true }),
+    logFormat
+  )
+});
+
+const combinedTransport = new winston.transports.File({
+  filename: join(logsDir, 'combined.log'),
+  format: combine(
+    timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+    json()
+  )
+});
+
+const errorTransport = new winston.transports.File({
+  filename: join(logsDir, 'error.log'),
+  level: 'error',
+  format: combine(
+    timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+    json()
+  )
+});
+
+interface TransportSink {
+  add(
+    transport:
+      | winston.transports.ConsoleTransportInstance
+      | winston.transports.FileTransportInstance,
+  ): unknown;
+}
+
+const rawLogger = winston.createLogger({
+  level: process.env['LOG_LEVEL'] || (process.env['NODE_ENV'] === 'production' ? 'info' : 'debug'),
   format: combine(
     sanitizeMetadata(),
     errorFormat(),
@@ -77,27 +131,12 @@ export const logger = winston.createLogger({
     timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
     json()
   ),
-  transports: [
-    new winston.transports.Console({
-      format: combine(
-        colorize({ all: true }),
-        logFormat
-      )
-    }),
-    new winston.transports.File({ 
-      filename: join(logsDir, 'combined.log'),
-      format: combine(
-        timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
-        json()
-      )
-    }),
-    new winston.transports.File({ 
-      filename: join(logsDir, 'error.log'), 
-      level: 'error',
-      format: combine(
-        timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
-        json()
-      )
-    })
-  ]
+  transports: [],
 });
+
+const sink: TransportSink = rawLogger;
+sink.add(consoleTransport);
+sink.add(combinedTransport);
+sink.add(errorTransport);
+
+export const logger = rawLogger;

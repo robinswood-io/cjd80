@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertLoanItemInput, makeMemberRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 type DatabaseStorageCtor = StorageModule['DatabaseStorage'];
@@ -11,7 +12,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -70,17 +71,15 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 function createStorage(): DatabaseStorageInstance {
@@ -107,7 +106,7 @@ function mockUpdateReturning(rows: unknown[]): void {
 describe('server/storage.js - iteration 11e members/loans/financial branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -134,7 +133,7 @@ describe('server/storage.js - iteration 11e members/loans/financial branches', (
 
     vi.spyOn(storage, 'getMemberByEmail').mockResolvedValue({
       success: true,
-      data: { email: 'member@komuno.test' },
+      data: makeMemberRow({ email: 'member@komuno.test' }),
     });
     vi.spyOn(storage, 'getMemberActivities').mockResolvedValue({
       success: false,
@@ -153,11 +152,11 @@ describe('server/storage.js - iteration 11e members/loans/financial branches', (
     const storage = createStorage();
     runDbQueryMock.mockResolvedValueOnce([]);
 
-    const result = await storage.createLoanItem({
+    const result = await storage.createLoanItem(makeInsertLoanItemInput({
       title: 'Perceuse sans fil',
       description: 'Prêt matériel atelier',
-      ownerEmail: 'owner@komuno.test',
-    });
+      proposedByEmail: 'owner@komuno.test',
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

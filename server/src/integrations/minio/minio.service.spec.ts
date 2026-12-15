@@ -1,11 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfigService } from '@nestjs/config';
-import { Readable } from 'stream';
-import { promises as fs } from 'fs';
-import { mkdtempSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { MinIOService } from './minio.service';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import { Readable } from 'node:stream';
+import { promises as fs, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  getPrivateProperty,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../../../test/utils/bun-test-compat';
+import type { MinIOService as MinIOServiceType } from './minio.service';
 
 interface BucketInfo {
   name: string;
@@ -17,13 +23,15 @@ interface MinioClientMock {
   makeBucket: ReturnType<typeof vi.fn<(bucket: string, region: string) => Promise<void>>>;
   setBucketPolicy: ReturnType<typeof vi.fn<(bucket: string, policy: string) => Promise<void>>>;
   putObject: ReturnType<
-    typeof vi.fn<(
-      bucket: string,
-      filename: string,
-      buffer: Buffer,
-      length: number,
-      metadata: Record<string, string>
-    ) => Promise<void>>
+    typeof vi.fn<
+      (
+        bucket: string,
+        filename: string,
+        buffer: Buffer,
+        length: number,
+        metadata: Record<string, string>,
+      ) => Promise<void>
+    >
   >;
   removeObject: ReturnType<typeof vi.fn<(bucket: string, filename: string) => Promise<void>>>;
   getObject: ReturnType<typeof vi.fn<(bucket: string, filename: string) => Promise<NodeJS.ReadableStream>>>;
@@ -36,94 +44,103 @@ interface LoggerMock {
   debug: ReturnType<typeof vi.fn>;
 }
 
-const minioCtorState: { instance: MinioClientMock | null } = { instance: null };
-const minioBehavior: {
-  rejectListBuckets: boolean;
-  rejectBucketExists: boolean;
-} = {
-  rejectListBuckets: false,
-  rejectBucketExists: false,
-};
-
-vi.mock('minio', () => {
-  class ClientMockClass {
-    listBuckets = vi.fn(async () => {
-      if (minioBehavior.rejectListBuckets) {
-        throw new Error('list fail');
-      }
-      return [];
-    });
-    bucketExists = vi.fn(async () => {
-      if (minioBehavior.rejectBucketExists) {
-        throw new Error('bucket fail');
-      }
-      return true;
-    });
-    makeBucket = vi.fn(async () => undefined);
-    setBucketPolicy = vi.fn(async () => undefined);
-    putObject = vi.fn(
-      async (
-        _bucket: string,
-        _filename: string,
-        _buffer: Buffer,
-        _length: number,
-        _metadata: Record<string, string>
-      ) => undefined
-    );
-    removeObject = vi.fn(async (_bucket: string, _filename: string) => undefined);
-    getObject = vi.fn(async (_bucket: string, _filename: string) => Readable.from(['ok']));
-
-    constructor() {
-      minioCtorState.instance = {
-        listBuckets: this.listBuckets,
-        bucketExists: this.bucketExists,
-        makeBucket: this.makeBucket,
-        setBucketPolicy: this.setBucketPolicy,
-        putObject: this.putObject,
-        removeObject: this.removeObject,
-        getObject: this.getObject,
-      };
-    }
-  }
-
-  return {
-    Client: ClientMockClass,
-  };
-});
-
-vi.mock('../../../lib/logger', () => {
-  const logger: LoggerMock = {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  };
-  return { logger };
-});
-
-const { logger } = await import('../../../lib/logger');
-
-type ServiceInternals = MinIOService & {
-  client: MinioClientMock | null;
-  initialized: boolean;
-};
-
-function makeService(): MinIOService {
-  return new MinIOService({} as ConfigService);
-}
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 describe('MinIOService', () => {
+  let MinIOServiceCtor: typeof MinIOServiceType;
+  let logger: LoggerMock;
+  let minioCtorState: { instance: MinioClientMock | null };
+  let minioBehavior: {
+    rejectListBuckets: boolean;
+    rejectBucketExists: boolean;
+  };
+
+  function makeService(): MinIOServiceType {
+    return new MinIOServiceCtor();
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
-    minioCtorState.instance = null;
-    minioBehavior.rejectListBuckets = false;
-    minioBehavior.rejectBucketExists = false;
-    process.env.MINIO_ENDPOINT = 'localhost';
-    process.env.MINIO_PORT = '9000';
-    process.env.MINIO_EXTERNAL_PORT = '9002';
-    process.env.MINIO_USE_SSL = 'false';
-    process.env.MINIO_BUCKET_LOAN_ITEMS = 'loan-items';
-    process.env.MINIO_BUCKET_ASSETS = 'assets';
+    cjsRequire.resetModules();
+
+    minioCtorState = { instance: null };
+    minioBehavior = {
+      rejectListBuckets: false,
+      rejectBucketExists: false,
+    };
+
+    stubEnv('MINIO_ENDPOINT', 'localhost');
+    stubEnv('MINIO_PORT', '9000');
+    stubEnv('MINIO_EXTERNAL_PORT', '9002');
+    stubEnv('MINIO_USE_SSL', 'false');
+    stubEnv('MINIO_BUCKET_LOAN_ITEMS', 'loan-items');
+    stubEnv('MINIO_BUCKET_ASSETS', 'assets');
+
+    cjsRequire.mockModule('minio', () => {
+      class ClientMockClass {
+        listBuckets = vi.fn(async () => {
+          if (minioBehavior.rejectListBuckets) {
+            throw new Error('list fail');
+          }
+          return [];
+        });
+        bucketExists = vi.fn(async () => {
+          if (minioBehavior.rejectBucketExists) {
+            throw new Error('bucket fail');
+          }
+          return true;
+        });
+        makeBucket = vi.fn(async () => undefined);
+        setBucketPolicy = vi.fn(async () => undefined);
+        putObject = vi.fn(
+          async (
+            _bucket: string,
+            _filename: string,
+            _buffer: Buffer,
+            _length: number,
+            _metadata: Record<string, string>,
+          ) => undefined,
+        );
+        removeObject = vi.fn(async (_bucket: string, _filename: string) => undefined);
+        getObject = vi.fn(async (_bucket: string, _filename: string) => Readable.from(['ok']));
+
+        constructor() {
+          minioCtorState.instance = {
+            listBuckets: this.listBuckets,
+            bucketExists: this.bucketExists,
+            makeBucket: this.makeBucket,
+            setBucketPolicy: this.setBucketPolicy,
+            putObject: this.putObject,
+            removeObject: this.removeObject,
+            getObject: this.getObject,
+          };
+        }
+      }
+
+      return {
+        Client: ClientMockClass,
+      };
+    });
+
+    logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    };
+    cjsRequire.mockModule('../../../lib/logger', () => ({ logger }));
+
+    MinIOServiceCtor = loadIsolatedModule<{ MinIOService: typeof MinIOServiceType }>(
+      cjsRequire,
+      './minio.service',
+      ['MinIOService'],
+    ).MinIOService;
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    vi.restoreAllMocks();
+    cjsRequire.resetModules();
   });
 
   describe('initialize', () => {
@@ -141,7 +158,7 @@ describe('MinIOService', () => {
       expect(client.listBuckets).toHaveBeenCalled();
       expect(client.bucketExists).toHaveBeenCalledTimes(2);
       expect(client.makeBucket).not.toHaveBeenCalled();
-      expect((service as ServiceInternals).initialized).toBe(true);
+      expect(getPrivateProperty(service, 'initialized')).toBe(true);
     });
 
     it('continue même si le test de connexion listBuckets échoue', async () => {
@@ -156,7 +173,7 @@ describe('MinIOService', () => {
       }
 
       expect(logger.warn).toHaveBeenCalled();
-      expect((service as ServiceInternals).initialized).toBe(true);
+      expect(getPrivateProperty(service, 'initialized')).toBe(true);
       expect(client.listBuckets).toHaveBeenCalledTimes(1);
     });
 
@@ -164,16 +181,14 @@ describe('MinIOService', () => {
       const service = makeService();
       minioBehavior.rejectBucketExists = true;
 
-      await expect(service.initialize()).rejects.toThrow('bucket fail');
-      expect((service as ServiceInternals).initialized).toBe(false);
+      await expectRejection(service.initialize(), 'bucket fail');
+      expect(getPrivateProperty(service, 'initialized')).toBe(false);
       expect(logger.error).toHaveBeenCalled();
     });
 
     it('onModuleInit ne casse pas l’app quand initialize échoue', async () => {
       const service = makeService();
-      const initializeSpy = vi
-        .spyOn(service, 'initialize')
-        .mockRejectedValueOnce(new Error('init failed'));
+      const initializeSpy = spyOn(service, 'initialize').mockRejectedValueOnce(new Error('init failed'));
 
       await service.onModuleInit();
       await Promise.resolve();
@@ -229,7 +244,7 @@ describe('MinIOService', () => {
     it('lance une erreur si le client MinIO est absent', async () => {
       const service = makeService();
 
-      await expect(service.ensureBuckets()).rejects.toThrow('MinIO client not initialized');
+      await expectRejection(service.ensureBuckets(), 'MinIO client not initialized');
     });
   });
 
@@ -258,7 +273,7 @@ describe('MinIOService', () => {
       const service = makeService();
       await service.initialize();
 
-      const ensureBucketsSpy = vi.spyOn(service, 'ensureBuckets');
+      const ensureBucketsSpy = spyOn(service, 'ensureBuckets');
       const client = minioCtorState.instance;
       if (!client) {
         throw new Error('Client not created');
@@ -293,7 +308,7 @@ describe('MinIOService', () => {
 
     it('retourne unhealthy si initialize ne produit pas de client', async () => {
       const service = makeService();
-      vi.spyOn(service, 'initialize').mockResolvedValueOnce();
+      spyOn(service, 'initialize').mockResolvedValueOnce();
 
       const result = await service.healthCheck();
 
@@ -308,9 +323,9 @@ describe('MinIOService', () => {
 
   describe('URL generation', () => {
     it('génère une URL locale avec endpoint minio -> localhost/externalPort', () => {
-      process.env.MINIO_ENDPOINT = 'minio';
-      process.env.MINIO_EXTERNAL_PORT = '9009';
-      process.env.MINIO_USE_SSL = 'true';
+      stubEnv('MINIO_ENDPOINT', 'minio');
+      stubEnv('MINIO_EXTERNAL_PORT', '9009');
+      stubEnv('MINIO_USE_SSL', 'true');
       const service = makeService();
 
       const url = service.getFileUrl('assets', 'logo.png');
@@ -326,12 +341,12 @@ describe('MinIOService', () => {
     });
 
     it('utilise les valeurs par défaut quand les variables env MinIO sont absentes', () => {
-      delete process.env.MINIO_ENDPOINT;
-      delete process.env.MINIO_PORT;
-      delete process.env.MINIO_EXTERNAL_PORT;
-      delete process.env.MINIO_USE_SSL;
-      delete process.env.MINIO_BUCKET_LOAN_ITEMS;
-      delete process.env.MINIO_BUCKET_ASSETS;
+      stubEnv('MINIO_ENDPOINT', undefined);
+      stubEnv('MINIO_PORT', undefined);
+      stubEnv('MINIO_EXTERNAL_PORT', undefined);
+      stubEnv('MINIO_USE_SSL', undefined);
+      stubEnv('MINIO_BUCKET_LOAN_ITEMS', undefined);
+      stubEnv('MINIO_BUCKET_ASSETS', undefined);
 
       const service = makeService();
 
@@ -344,7 +359,7 @@ describe('MinIOService', () => {
   describe('upload/delete guards et erreurs client', () => {
     it('uploadFile initialise le client à la demande et upload', async () => {
       const service = makeService();
-      const initializeSpy = vi.spyOn(service, 'initialize');
+      const initializeSpy = spyOn(service, 'initialize');
 
       await service.uploadFile('loan-items', 'f.png', Buffer.from('x'), 'image/png');
 
@@ -361,7 +376,7 @@ describe('MinIOService', () => {
     it('uploadFile force ensureBuckets si bucket manquant', async () => {
       const service = makeService();
       await service.initialize();
-      const ensureBucketsSpy = vi.spyOn(service, 'ensureBuckets');
+      const ensureBucketsSpy = spyOn(service, 'ensureBuckets');
 
       const client = minioCtorState.instance;
       if (!client) {
@@ -387,9 +402,10 @@ describe('MinIOService', () => {
 
       client.putObject.mockRejectedValueOnce(new Error('put failed'));
 
-      await expect(
-        service.uploadFile('loan-items', 'f.png', Buffer.from('x'), 'image/png')
-      ).rejects.toThrow('put failed');
+      await expectRejection(
+        service.uploadFile('loan-items', 'f.png', Buffer.from('x'), 'image/png'),
+        'put failed',
+      );
       expect(logger.error).toHaveBeenCalled();
     });
 
@@ -402,14 +418,13 @@ describe('MinIOService', () => {
         throw new Error('Client not created');
       }
 
-      const noSuchKeyError = new Error('missing') as Error & { code: string };
-      noSuchKeyError.code = 'NoSuchKey';
+      const noSuchKeyError = Object.assign(new Error('missing'), { code: 'NoSuchKey' });
       client.removeObject.mockRejectedValueOnce(noSuchKeyError);
 
-      await expect(service.deleteFile('loan-items', 'missing.png')).resolves.toBeUndefined();
+      expect(await service.deleteFile('loan-items', 'missing.png')).toBeUndefined();
       expect(logger.error).not.toHaveBeenCalledWith(
         'Failed to delete file from MinIO',
-        expect.any(Object)
+        expect.any(Object),
       );
     });
 
@@ -422,11 +437,10 @@ describe('MinIOService', () => {
         throw new Error('Client not created');
       }
 
-      const forbiddenError = new Error('forbidden') as Error & { code: string };
-      forbiddenError.code = 'AccessDenied';
+      const forbiddenError = Object.assign(new Error('forbidden'), { code: 'AccessDenied' });
       client.removeObject.mockRejectedValueOnce(forbiddenError);
 
-      await expect(service.deleteFile('loan-items', 'x.png')).rejects.toThrow('forbidden');
+      await expectRejection(service.deleteFile('loan-items', 'x.png'), 'forbidden');
       expect(logger.error).toHaveBeenCalled();
     });
   });
@@ -457,17 +471,15 @@ describe('MinIOService', () => {
 
       client.getObject.mockRejectedValueOnce(new Error('read failed'));
 
-      await expect(service.getObjectStream('assets', 'missing.bin')).rejects.toThrow('read failed');
+      await expectRejection(service.getObjectStream('assets', 'missing.bin'), 'read failed');
       expect(logger.error).toHaveBeenCalled();
     });
 
     it('lance une erreur si initialize n’instancie pas de client', async () => {
       const service = makeService();
-      vi.spyOn(service, 'initialize').mockResolvedValueOnce();
+      spyOn(service, 'initialize').mockResolvedValueOnce();
 
-      await expect(service.getObjectStream('assets', 'x.bin')).rejects.toThrow(
-        'MinIO client not initialized'
-      );
+      await expectRejection(service.getObjectStream('assets', 'x.bin'), 'MinIO client not initialized');
     });
   });
 
@@ -477,30 +489,32 @@ describe('MinIOService', () => {
       const sandbox = mkdtempSync(join(tmpdir(), 'minio-migrate-'));
       process.chdir(sandbox);
 
-      const loanDir = join(sandbox, 'public', 'uploads', 'loan-items');
-      const assetsDir = join(sandbox, 'attached_assets');
-      await fs.mkdir(loanDir, { recursive: true });
-      await fs.mkdir(assetsDir, { recursive: true });
-      await fs.writeFile(join(loanDir, 'loan-file.jpg'), Buffer.from('loan-file'));
-      await fs.writeFile(join(assetsDir, 'asset-file.png'), Buffer.from('asset-file'));
+      try {
+        const loanDir = join(sandbox, 'public', 'uploads', 'loan-items');
+        const assetsDir = join(sandbox, 'attached_assets');
+        await fs.mkdir(loanDir, { recursive: true });
+        await fs.mkdir(assetsDir, { recursive: true });
+        await fs.writeFile(join(loanDir, 'loan-file.jpg'), Buffer.from('loan-file'));
+        await fs.writeFile(join(assetsDir, 'asset-file.png'), Buffer.from('asset-file'));
 
-      const service = makeService();
-      await service.initialize();
-      const uploadSpy = vi.spyOn(service, 'uploadFile').mockResolvedValue();
+        const service = makeService();
+        await service.initialize();
+        const uploadSpy = spyOn(service, 'uploadFile').mockResolvedValue();
 
-      const result = await service.migrateLocalFiles(true);
+        const result = await service.migrateLocalFiles(true);
 
-      expect(uploadSpy).toHaveBeenCalledTimes(2);
-      expect(result).toEqual({
-        loanItems: { success: 1, errors: 0 },
-        assets: { success: 1, errors: 0 },
-      });
+        expect(uploadSpy).toHaveBeenCalledTimes(2);
+        expect(result).toEqual({
+          loanItems: { success: 1, errors: 0 },
+          assets: { success: 1, errors: 0 },
+        });
 
-      await expect(fs.access(join(loanDir, 'loan-file.jpg'))).rejects.toThrow();
-      await expect(fs.access(join(assetsDir, 'asset-file.png'))).rejects.toThrow();
-
-      process.chdir(previousCwd);
-      await fs.rm(sandbox, { recursive: true, force: true });
+        await expectRejection(fs.access(join(loanDir, 'loan-file.jpg')));
+        await expectRejection(fs.access(join(assetsDir, 'asset-file.png')));
+      } finally {
+        process.chdir(previousCwd);
+        await fs.rm(sandbox, { recursive: true, force: true });
+      }
     });
 
     it('retourne succès vide quand les dossiers n’existent pas (ENOENT)', async () => {
@@ -508,20 +522,22 @@ describe('MinIOService', () => {
       const sandbox = mkdtempSync(join(tmpdir(), 'minio-migrate-empty-'));
       process.chdir(sandbox);
 
-      const service = makeService();
-      await service.initialize();
-      const uploadSpy = vi.spyOn(service, 'uploadFile').mockResolvedValue();
+      try {
+        const service = makeService();
+        await service.initialize();
+        const uploadSpy = spyOn(service, 'uploadFile').mockResolvedValue();
 
-      const result = await service.migrateLocalFiles(false);
+        const result = await service.migrateLocalFiles(false);
 
-      expect(uploadSpy).not.toHaveBeenCalled();
-      expect(result).toEqual({
-        loanItems: { success: 0, errors: 0 },
-        assets: { success: 0, errors: 0 },
-      });
-
-      process.chdir(previousCwd);
-      await fs.rm(sandbox, { recursive: true, force: true });
+        expect(uploadSpy).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          loanItems: { success: 0, errors: 0 },
+          assets: { success: 0, errors: 0 },
+        });
+      } finally {
+        process.chdir(previousCwd);
+        await fs.rm(sandbox, { recursive: true, force: true });
+      }
     });
   });
 });

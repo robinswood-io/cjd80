@@ -8,12 +8,16 @@ import { promisify } from 'util';
 
 const execAsync = promisify(exec);
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 @Injectable()
 export class SetupService {
   constructor(private readonly storageService: StorageService) {}
 
   verifySetupToken(providedToken?: string) {
-    const configuredToken = process.env.SETUP_TOKEN || '';
+    const configuredToken = process.env['SETUP_TOKEN'] || '';
     const requiresToken = process.env.NODE_ENV === 'production' || Boolean(configuredToken);
     if (!requiresToken) return;
     if (!configuredToken) {
@@ -30,11 +34,15 @@ export class SetupService {
     let hasBranding = false;
     if (brandingResult.success && brandingResult.data) {
       try {
-        const config = JSON.parse(brandingResult.data.config);
-        const { brandingCore } = await import('../../../lib/config/branding-core');
-        hasBranding = config.organization?.name !== brandingCore.organization.name ||
-                     config.organization?.email !== brandingCore.organization.email ||
-                     config.colors?.primary !== brandingCore.colors.primary;
+        const parsed: unknown = JSON.parse(brandingResult.data.config);
+        if (isPlainRecord(parsed)) {
+          const organization = isPlainRecord(parsed['organization']) ? parsed['organization'] : undefined;
+          const colors = isPlainRecord(parsed['colors']) ? parsed['colors'] : undefined;
+          const { brandingCore } = await import('../../../lib/config/branding-core');
+          hasBranding = organization?.['name'] !== brandingCore.organization.name ||
+                       organization?.['email'] !== brandingCore.organization.email ||
+                       colors?.['primary'] !== brandingCore.colors.primary;
+        }
       } catch {
         hasBranding = false;
       }
@@ -44,8 +52,8 @@ export class SetupService {
     const emailResult = await this.storageService.instance.getEmailConfig();
     let hasEmailConfig = false;
     if (emailResult.success && emailResult.data) {
-      const defaultHost = process.env.SMTP_HOST || 'ssl0.ovh.net';
-      const defaultFromEmail = process.env.SMTP_FROM_EMAIL || '';
+      const defaultHost = process.env['SMTP_HOST'] || 'ssl0.ovh.net';
+      const defaultFromEmail = process.env['SMTP_FROM_EMAIL'] || '';
       hasEmailConfig = emailResult.data.host !== defaultHost ||
                       emailResult.data.fromEmail !== defaultFromEmail;
     }
@@ -143,20 +151,7 @@ export class SetupService {
   async generateConfig() {
     await this.assertFirstInstall('La génération de configuration publique n’est disponible que lors de la première installation');
 
-    const brandingResult = await this.storageService.instance.getBrandingConfig();
-    let brandingConfig: Record<string, unknown> = {};
-    
-    if (brandingResult.success && brandingResult.data) {
-      try {
-        brandingConfig = JSON.parse(brandingResult.data.config);
-      } catch {
-        const { brandingCore } = await import('../../../lib/config/branding-core');
-        brandingConfig = brandingCore;
-      }
-    } else {
-      const { brandingCore } = await import('../../../lib/config/branding-core');
-      brandingConfig = brandingCore;
-    }
+    await this.storageService.instance.getBrandingConfig();
 
     try {
       const projectRoot = join(__dirname, '../../..');

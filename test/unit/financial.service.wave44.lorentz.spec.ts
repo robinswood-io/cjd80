@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error: Error };
 
 type StorageMock = {
-  getRevenueById: ReturnType<typeof vi.fn<[string], Promise<FailureResult>>>;
+  getRevenueById: ReturnType<typeof vi.fn<(arg0: string) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave44 lorentz - getRevenueById explicit-error branch', () => {
@@ -15,14 +15,14 @@ describe('FinancialService wave44 lorentz - getRevenueById explicit-error branch
 
   beforeEach(() => {
     storageMock = { getRevenueById: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws NotFoundException with storage error message', async () => {
     storageMock.getRevenueById.mockResolvedValue({ success: false, error: new Error('Revenu introuvable') });
 
-    await expect(service.getRevenueById('rev-000')).rejects.toThrow(NotFoundException);
-    await expect(service.getRevenueById('rev-000')).rejects.toThrow('Revenu introuvable');
+    await expectRejection(service.getRevenueById('rev-000'), NotFoundException);
+    await expectRejection(service.getRevenueById('rev-000'), 'Revenu introuvable');
   });
 });

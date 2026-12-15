@@ -278,11 +278,13 @@ export function useGraphFilters(allNodes: GraphNode[], allEdges: GraphEdge[]) {
   };
 
   const resetToNetworkMode = () => {
-    setFilters(prev => ({
-      ...prev,
-      viewMode: 'network',
-      egoNetworkCenter: undefined,
-    }));
+    setFilters(prev => {
+      const { egoNetworkCenter: _removed, ...rest } = prev;
+      return {
+        ...rest,
+        viewMode: 'network',
+      };
+    });
   };
 
   const togglePatrons = (show: boolean) => {

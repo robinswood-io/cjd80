@@ -1,14 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertEventInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type EventInput = {
-  title: string;
-  date: string;
-  description?: string;
-  location?: string;
-};
 
 type EventRow = {
   id: string;
@@ -31,7 +25,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -88,23 +82,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 8b createEvent coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -114,11 +106,11 @@ describe('server/storage.js - iteration 8b createEvent coverage', () => {
 
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(true);
 
-    const result = await storage.createEvent({
+    const result = await storage.createEvent(makeInsertEventInput({
       title: 'Atelier IA',
       date: '2031-06-01T10:00:00.000Z',
       description: 'Session pratique',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -134,11 +126,11 @@ describe('server/storage.js - iteration 8b createEvent coverage', () => {
 
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
-    const result = await storage.createEvent({
+    const result = await storage.createEvent(makeInsertEventInput({
       title: 'Événement passé',
       date: '2000-01-01T09:00:00.000Z',
       location: 'Paris',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -172,16 +164,17 @@ describe('server/storage.js - iteration 8b createEvent coverage', () => {
 
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
-    const result = await storage.createEvent({
+    const result = await storage.createEvent(makeInsertEventInput({
       title: 'Atelier produit',
       date: '2032-05-01T14:00:00.000Z',
       description: 'Roadmap trimestrielle',
       location: 'Lyon',
-    });
+    }));
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedEvent);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedEvent);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Event created', {
       eventId: 'evt-100',
@@ -198,10 +191,10 @@ describe('server/storage.js - iteration 8b createEvent coverage', () => {
 
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
-    const result = await storage.createEvent({
+    const result = await storage.createEvent(makeInsertEventInput({
       title: 'Atelier instable',
       date: '2033-09-12T08:30:00.000Z',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

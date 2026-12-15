@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertMemberRelationInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -9,12 +10,6 @@ type RelationRow = {
   relatedMemberEmail: string;
   relationType: string;
   createdAt?: Date;
-};
-
-type RelationInput = {
-  memberEmail: string;
-  relatedMemberEmail: string;
-  relationType: string;
 };
 
 type SelectOrderByChain<T> = {
@@ -49,7 +44,7 @@ type DbMock = {
   delete: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -108,23 +103,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 13a member relations coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -153,7 +146,8 @@ describe('server/storage.js - iteration 13a member relations coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(relations);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(relations);
     }
   });
 
@@ -199,17 +193,18 @@ describe('server/storage.js - iteration 13a member relations coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const payload: RelationInput = {
+    const payload = makeInsertMemberRelationInput({
       memberEmail: 'alice@example.com',
       relatedMemberEmail: 'bob@example.com',
-      relationType: 'partner',
-    };
+      relationType: 'team',
+    });
 
     const result = await storage.createRelation(payload);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(existingRelation);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(existingRelation);
     }
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
@@ -239,17 +234,18 @@ describe('server/storage.js - iteration 13a member relations coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const payload: RelationInput = {
+    const payload = makeInsertMemberRelationInput({
       memberEmail: 'alice@example.com',
       relatedMemberEmail: 'carol@example.com',
-      relationType: 'mentor',
-    };
+      relationType: 'custom',
+    });
 
     const result = await storage.createRelation(payload);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(createdRelation);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdRelation);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Relation créée', {
       relationId: 'rel-2',
@@ -271,11 +267,11 @@ describe('server/storage.js - iteration 13a member relations coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createRelation({
+    const result = await storage.createRelation(makeInsertMemberRelationInput({
       memberEmail: 'alice@example.com',
       relatedMemberEmail: 'bob@example.com',
-      relationType: 'partner',
-    });
+      relationType: 'team',
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

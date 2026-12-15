@@ -1,6 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
+import {
+  createIsolatedRequire,
+  expectAny,
+  expectObjectContaining,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -24,7 +32,7 @@ type NotificationServiceLike = {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternals;
 };
 
 type NotificationServiceInternals = NotificationServiceLike & {
@@ -44,46 +52,29 @@ type PreparedDeps = {
   };
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const notificationModulePath = cjsRequire.resolve('../../../server/notification-service.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const webPushModulePath = cjsRequire.resolve('web-push');
 
-const asInternals = (service: NotificationServiceLike): NotificationServiceInternals => {
-  return service as unknown as NotificationServiceInternals;
+const asInternals = (service: NotificationServiceInternals): NotificationServiceInternals => {
+  return service;
 };
-
-function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path];
-  cjsRequire.cache[path] = {
-    ...(previous ?? {
-      id: path,
-      filename: path,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: exportsValue,
-  };
-}
 
 function setupNotificationDependencies(options?: {
   batchSize?: string;
   throwOnSetVapidDetails?: boolean;
 }): PreparedDeps {
-  process.env.VAPID_PUBLIC_KEY = 'iteration14-public';
-  process.env.VAPID_PRIVATE_KEY = 'iteration14-private';
-  process.env.VAPID_SUBJECT = 'mailto:iteration14@example.com';
+  cjsRequire.resetModules();
 
-  if (options?.batchSize === undefined) {
-    delete process.env.PUSH_BATCH_SIZE;
-  } else {
-    process.env.PUSH_BATCH_SIZE = options.batchSize;
-  }
+  stubEnv('VAPID_PUBLIC_KEY', 'iteration14-public');
+  stubEnv('VAPID_PRIVATE_KEY', 'iteration14-private');
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration14@example.com');
+  stubEnv('PUSH_BATCH_SIZE', options?.batchSize);
 
   const runDbQueryMock = vi.fn(
-    async (_queryFn: () => Promise<unknown> | unknown, profile: string): Promise<unknown> => {
+    async (_queryFn: () => unknown, profile: string): Promise<unknown> => {
       if (profile === 'background' || profile === 'normal') {
         return [];
       }
@@ -106,7 +97,7 @@ function setupNotificationDependencies(options?: {
 
   const sendNotificationMock = vi.fn();
 
-  setCjsModule(dbModulePath, {
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     dbResilience: {},
     QUERY_TIMEOUT_PROFILES: {},
@@ -128,14 +119,13 @@ function setupNotificationDependencies(options?: {
         where: vi.fn(() => undefined),
       })),
     },
-  });
+  }));
 
-  setCjsModule(loggerModulePath, {
+  cjsRequire.mockModule(loggerModulePath, () => ({
     logger: loggerMock,
-  });
+  }));
 
-  setCjsModule(webPushModulePath, {
-    __esModule: true,
+  cjsRequire.mockModule(webPushModulePath, () => ({
     default: {
       setVapidDetails: setVapidDetailsMock,
       sendNotification: sendNotificationMock,
@@ -144,27 +134,36 @@ function setupNotificationDependencies(options?: {
         privateKey: 'generated-private-key',
       })),
     },
-  });
+  }));
 
   return { runDbQueryMock, setVapidDetailsMock, sendNotificationMock, loggerMock };
 }
 
 function loadNotificationModule(): NotificationServiceModule {
-  delete cjsRequire.cache[notificationModulePath];
-  return cjsRequire(notificationModulePath) as NotificationServiceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    notificationModulePath,
+    ['NotificationService'],
+  );
 }
 
 describe('push notification templates iteration 14 (fallback notification-service.js)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
-    delete process.env.PUSH_BATCH_SIZE;
+    unstubAllEnvs();
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('documents fallback when push-notification-templates.js is absent', () => {
-    expect(existsSync('/srv/workspace/komuno/server/push-notification-templates.js')).toBe(false);
+    expect(existsSync(path.resolve(import.meta.dirname, '../../../server/push-notification-templates.js'))).toBe(false);
   });
 
   it('disables push delivery when setVapidDetails throws during module initialization', async () => {
@@ -192,8 +191,8 @@ describe('push notification templates iteration 14 (fallback notification-servic
     expect(deps.setVapidDetailsMock).toHaveBeenCalledTimes(1);
     expect(deps.loggerMock.error).toHaveBeenCalledWith(
       '[Notifications] Échec configuration VAPID, push désactivé',
-      expect.objectContaining({
-        error: expect.any(Error),
+      expectObjectContaining({
+        error: expectAny(Error),
       }),
     );
     expect(result).toEqual({ sent: 0, failed: 2 });

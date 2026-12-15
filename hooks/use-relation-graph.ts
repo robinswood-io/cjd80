@@ -145,9 +145,9 @@ export function useRelationGraph() {
     },
   });
 
-  const members = membersData || [];
-  const relations = relationsData || [];
-  const patrons = patronsData || [];
+  const members = useMemo(() => membersData ?? [], [membersData]);
+  const relations = useMemo(() => relationsData ?? [], [relationsData]);
+  const patrons = useMemo(() => patronsData ?? [], [patronsData]);
 
   // Transformer les données en nœuds et arêtes de graphe
   const { nodes, edges } = useMemo(() => {
@@ -280,35 +280,33 @@ export function useRelationGraph() {
       });
 
     // Construire les arêtes patrons → membres (prescripteur)
-    const patronEdges: GraphEdge[] = patrons
-      .filter(patron => {
-        const patronId = `patron-${patron.id}`;
-        const referrer = members.find(m => m.id === patron.referrerId);
-        return patron.referrerId && referrer && visibleIds.has(patronId) && visibleIds.has(referrer.email);
-      })
-      .map(patron => {
-        const patronId = `patron-${patron.id}`;
-        const referrer = members.find(m => m.id === patron.referrerId)!;
+    const patronEdges: GraphEdge[] = patrons.flatMap(patron => {
+      if (!patron.referrerId) return [];
+      const patronId = `patron-${patron.id}`;
+      const referrer = members.find(m => m.id === patron.referrerId);
+      if (!referrer || !visibleIds.has(patronId) || !visibleIds.has(referrer.email)) {
+        return [];
+      }
 
-        return {
-          id: `${patronId}-${referrer.email}`,
-          source: referrer.email,
-          target: patronId,
-          label: 'Prescripteur',
-          color: '#f59e0b', // Orange pour relation mécène
-          size: 3,
-          data: {
-            relation: {
-              id: patronId,
-              memberEmail: referrer.email,
-              relatedMemberEmail: patronId,
-              relationType: 'patron_referral',
-              description: `Prescripteur de ${patron.firstName} ${patron.lastName}`,
-              createdAt: patron.createdAt,
-            },
+      return [{
+        id: `${patronId}-${referrer.email}`,
+        source: referrer.email,
+        target: patronId,
+        label: 'Prescripteur',
+        color: '#f59e0b', // Orange pour relation mécène
+        size: 3,
+        data: {
+          relation: {
+            id: patronId,
+            memberEmail: referrer.email,
+            relatedMemberEmail: patronId,
+            relationType: 'patron_referral',
+            description: `Prescripteur de ${patron.firstName} ${patron.lastName}`,
+            createdAt: patron.createdAt,
           },
-        };
-      });
+        },
+      }];
+    });
 
     const graphEdges = [...memberEdges, ...patronEdges];
 

@@ -1,17 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 class MockPool {
   public totalCount: number;
@@ -39,12 +31,12 @@ class MockPool {
 }
 
 type LoadParams = {
-  databaseUrl?: string;
+  databaseUrl?: string | undefined;
   nodeEnv: string;
   stats?: PoolStats;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -68,7 +60,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -78,7 +70,7 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function clearInjectedCaches(): void {
@@ -93,12 +85,8 @@ function loadDbJsModule(params: LoadParams): {
   pgPools: MockPool[];
 } {
   clearInjectedCaches();
-  if (params.databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = params.databaseUrl;
-  }
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const stats = params.stats ?? { totalCount: 0, idleCount: 0, waitingCount: 0 };
   const neonPools: MockPool[] = [];
@@ -136,7 +124,7 @@ function loadDbJsModule(params: LoadParams): {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = cjsRequire(dbModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
   return { module, neonPools, pgPools };
 }
 
@@ -144,8 +132,7 @@ describe('server/db.js iteration44 practical branch push', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     clearInjectedCaches();
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('throws when DATABASE_URL is unset', () => {

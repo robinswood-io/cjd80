@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('Wave20 Leibniz - MembersService.assignTagToMember without userEmail', () => {
   let service: MembersService;
@@ -9,11 +9,9 @@ describe('Wave20 Leibniz - MembersService.assignTagToMember without userEmail', 
   beforeEach(() => {
     assignTagToMemberMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         assignTagToMember: assignTagToMemberMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -34,7 +32,9 @@ describe('Wave20 Leibniz - MembersService.assignTagToMember without userEmail', 
       tagId: '550e8400-e29b-41d4-a716-446655440000',
     });
 
-    expect(result).toEqual({ success: true, data: assignment });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: assignment });
     expect(assignTagToMemberMock).toHaveBeenCalledWith(
       expect.objectContaining({
         memberEmail: 'member@example.com',

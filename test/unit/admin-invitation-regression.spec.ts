@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 
 describe('Administrateurs — invitation et définition du mot de passe', () => {
   it('ne crée plus de compte avec un mot de passe temporaire fixe ou en clair', () => {

@@ -1,5 +1,4 @@
 // Subscription handler functions and utilities
-import { MemberSubscription } from './page';
 
 export const calculateSubscriptionDates = (paymentDate: string, durationType: string) => {
   const startDate = new Date(paymentDate);

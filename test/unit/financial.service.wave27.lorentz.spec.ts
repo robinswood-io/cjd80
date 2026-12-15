@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error: Error };
 
@@ -12,7 +12,7 @@ type RevenueOptions = {
 };
 
 type StorageMock = {
-  getRevenues: ReturnType<typeof vi.fn<[RevenueOptions | undefined], Promise<FailureResult>>>;
+  getRevenues: ReturnType<typeof vi.fn<(arg0?: RevenueOptions) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave27 lorentz - getRevenues explicit-error branch', () => {
@@ -21,14 +21,14 @@ describe('FinancialService wave27 lorentz - getRevenues explicit-error branch', 
 
   beforeEach(() => {
     storageMock = { getRevenues: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws BadRequestException with storage error message', async () => {
     storageMock.getRevenues.mockResolvedValue({ success: false, error: new Error('Filtre revenu invalide') });
 
-    await expect(service.getRevenues({ year: 2026, type: 'unknown' })).rejects.toThrow(BadRequestException);
-    await expect(service.getRevenues({ year: 2026, type: 'unknown' })).rejects.toThrow('Filtre revenu invalide');
+    await expectRejection(service.getRevenues({ year: 2026, type: 'unknown' }), BadRequestException);
+    await expectRejection(service.getRevenues({ year: 2026, type: 'unknown' }), 'Filtre revenu invalide');
   });
 });

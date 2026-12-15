@@ -97,7 +97,7 @@ export class BrandingController {
       fieldNameSize: 32,
       fieldSize: 0,
     },
-    fileFilter: (_req, file, callback) => {
+    fileFilter: (_req: unknown, file, callback) => {
       if (!ALLOWED_LOGO_MIME_TYPES.includes(file.mimetype)) {
         callback(new BadRequestException('Type de fichier non autorisé. Formats acceptés: PNG, JPG, WebP'), false);
         return;

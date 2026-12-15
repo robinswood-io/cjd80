@@ -1,5 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectAny,
+  expectObjectContaining,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -22,6 +29,7 @@ type NotificationServiceLike = {
   loadSubscriptions: () => Promise<void>;
   addSubscription: (subscription: PushSubscriptionInput) => Promise<boolean>;
   sendToAll: (payload: NotificationPayload) => Promise<{ sent: number; failed: number }>;
+  sendToSubscription: (subscription: PushSubscriptionInput, payload: NotificationPayload) => Promise<boolean>;
   getVapidPublicKey: () => string;
 };
 
@@ -32,11 +40,11 @@ type NotificationServiceInternal = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternal;
 };
 
 type RunDbQueryImpl = (
-  queryFn: () => Promise<unknown> | unknown,
+  queryFn: () => unknown,
   profile: string,
 ) => Promise<unknown>;
 
@@ -51,49 +59,37 @@ type PreparedDeps = {
   };
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const notificationModulePath = cjsRequire.resolve('../../../server/notification-service.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const webPushModulePath = cjsRequire.resolve('web-push');
 
-const asInternal = (service: NotificationServiceLike): NotificationServiceInternal => {
-  return service as unknown as NotificationServiceInternal;
+const asInternal = (service: NotificationServiceInternal): NotificationServiceInternal => {
+  return service;
 };
-
-function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path];
-  cjsRequire.cache[path] = {
-    ...(previous ?? {
-      id: path,
-      filename: path,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: exportsValue,
-  };
-}
 
 function setupNotificationDependencies(options?: {
   pushEnabled?: boolean;
   throwOnSetVapidDetails?: boolean;
   runDbQueryImpl?: RunDbQueryImpl;
 }): PreparedDeps {
+  cjsRequire.resetModules();
+
   if (options?.pushEnabled === false) {
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
   } else {
-    process.env.VAPID_PUBLIC_KEY = 'iteration15-public';
-    process.env.VAPID_PRIVATE_KEY = 'iteration15-private';
-    process.env.VAPID_SUBJECT = 'mailto:iteration15@example.com';
+    stubEnv('VAPID_PUBLIC_KEY', 'iteration15-public');
+    stubEnv('VAPID_PRIVATE_KEY', 'iteration15-private');
+    stubEnv('VAPID_SUBJECT', 'mailto:iteration15@example.com');
   }
 
-  delete process.env.PUSH_BATCH_SIZE;
+  stubEnv('PUSH_BATCH_SIZE', undefined);
 
   const runDbQueryMock = vi.fn<RunDbQueryImpl>(
-    async (queryFn: () => Promise<unknown> | unknown, profile: string): Promise<unknown> => {
+    async (queryFn: () => unknown, profile: string): Promise<unknown> => {
       if (options?.runDbQueryImpl) {
         return options.runDbQueryImpl(queryFn, profile);
       }
@@ -119,7 +115,7 @@ function setupNotificationDependencies(options?: {
       })
     : vi.fn();
 
-  setCjsModule(dbModulePath, {
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     dbResilience: {},
     QUERY_TIMEOUT_PROFILES: {},
@@ -145,14 +141,13 @@ function setupNotificationDependencies(options?: {
         where: vi.fn(() => undefined),
       })),
     },
-  });
+  }));
 
-  setCjsModule(loggerModulePath, {
+  cjsRequire.mockModule(loggerModulePath, () => ({
     logger: loggerMock,
-  });
+  }));
 
-  setCjsModule(webPushModulePath, {
-    __esModule: true,
+  cjsRequire.mockModule(webPushModulePath, () => ({
     default: {
       setVapidDetails: setVapidDetailsMock,
       sendNotification: vi.fn(async () => undefined),
@@ -161,23 +156,32 @@ function setupNotificationDependencies(options?: {
         privateKey: 'generated-private-key',
       })),
     },
-  });
+  }));
 
   return { runDbQueryMock, setVapidDetailsMock, loggerMock };
 }
 
 function loadNotificationModule(): NotificationServiceModule {
-  delete cjsRequire.cache[notificationModulePath];
-  return cjsRequire(notificationModulePath) as NotificationServiceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    notificationModulePath,
+    ['NotificationService'],
+  );
 }
 
 describe('server/notification-service.js - iteration 15 uncovered branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
-    delete process.env.PUSH_BATCH_SIZE;
+    unstubAllEnvs();
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('logs warning and exposes empty VAPID public key when VAPID config is missing', () => {
@@ -199,8 +203,8 @@ describe('server/notification-service.js - iteration 15 uncovered branches', () 
     expect(deps.setVapidDetailsMock).toHaveBeenCalledTimes(1);
     expect(deps.loggerMock.error).toHaveBeenCalledWith(
       '[Notifications] Échec configuration VAPID, push désactivé',
-      expect.objectContaining({
-        error: expect.any(Error),
+      expectObjectContaining({
+        error: expectAny(Error),
       }),
     );
   });
@@ -285,7 +289,7 @@ describe('server/notification-service.js - iteration 15 uncovered branches', () 
     });
 
     const sendSpy = vi
-      .spyOn(service, 'sendToSubscription' as never)
+      .spyOn(service, 'sendToSubscription')
       .mockResolvedValueOnce(true)
       .mockRejectedValueOnce(new Error('hard failure'));
 

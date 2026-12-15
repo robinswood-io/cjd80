@@ -46,6 +46,7 @@ secrets/
 *secret*
 *token*
 *password*
+!server/src/auth/password*
 # Les routes applicatives de récupération de compte ne sont pas des secrets.
 !app/(auth)/forgot-password/
 !app/(auth)/forgot-password/**

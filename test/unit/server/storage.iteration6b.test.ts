@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectAny, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeIdeaRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -35,7 +36,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -92,23 +93,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 6b ideas deletion coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -166,7 +165,7 @@ describe('server/storage.js - iteration 6b ideas deletion coverage', () => {
     expect(isDuplicate).toBe(false);
     expect(loggerMock.error).toHaveBeenCalledWith('Duplicate idea check failed', {
       title: 'Titre potentiellement unique',
-      error: expect.any(Error),
+      error: expectAny(Error),
     });
   });
 
@@ -224,7 +223,7 @@ describe('server/storage.js - iteration 6b ideas deletion coverage', () => {
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: { id: 'idea-42', title: 'Moderniser le onboarding' },
+      data: makeIdeaRow({ id: 'idea-42', title: 'Moderniser le onboarding' }),
     });
 
     const result = await storage.deleteIdea('idea-42');
@@ -245,7 +244,7 @@ describe('server/storage.js - iteration 6b ideas deletion coverage', () => {
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: { id: 'idea-99', title: 'Proposition test' },
+      data: makeIdeaRow({ id: 'idea-99', title: 'Proposition test' }),
     });
 
     const result = await storage.deleteIdea('idea-99');

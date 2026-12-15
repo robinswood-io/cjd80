@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
-type AdminRecord = { isActive: boolean; status: string; email: string };
+type AdminRecord = { isActive: boolean; status: string; email: string | null };
 type ServiceResult = { success: boolean; data?: unknown; error?: Error };
 
 type ServiceLike = {
@@ -13,7 +13,7 @@ type ServiceLike = {
 
 type ModuleLike = { emailNotificationService: ServiceLike };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -67,17 +67,15 @@ function loadService(options?: {
   setCjsModule(templatesPath, templates);
   setCjsModule(loggerPath, { logger });
   setCjsModule(schemaPath, { CJD_ROLES: { RESPONSABLE_RECRUTEMENT: 'RESPONSABLE_RECRUTEMENT' } });
-
-  vi.resetModules();
   delete cjsRequire.cache[modulePath];
-  const serviceModule = cjsRequire(modulePath) as ModuleLike;
+  const serviceModule = loadIsolatedModule<ModuleLike>(cjsRequire, modulePath, ['emailNotificationService']);
 
   return { service: serviceModule.emailNotificationService, logger, storage, templates, sendEmail };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.BASE_URL = 'https://komuno.example';
+  process.env['BASE_URL'] = 'https://komuno.example';
 });
 
 describe('server/email-notification-service.js iteration146', () => {

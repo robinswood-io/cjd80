@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -14,9 +14,9 @@ describe('server/db.js wave37 zeno branch coverage', () => {
       nodeEnv: 'production',
     });
 
-    const options = setup.neonPools[0].options;
-    expect(options.application_name).toBeUndefined();
-    expect(options.allowExitOnIdle).toBe(false);
+    const options = setup.neonPools[0]?.options;
+    expect(options?.application_name).toBeUndefined();
+    expect(options?.allowExitOnIdle).toBe(false);
   });
 });
 

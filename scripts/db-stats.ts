@@ -35,6 +35,30 @@ interface ConnectionInfo {
   stateChange: Date;
 }
 
+interface SlowQueryInfo {
+  query: string;
+  calls: number;
+  total_exec_time: number;
+  mean_exec_time: number;
+  max_exec_time: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  if (value instanceof Date) return value.toISOString();
+  return fallback;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
 async function getDatabaseStats(): Promise<DatabaseStats> {
   const result = await db.execute(sql`
     SELECT 
@@ -55,7 +79,16 @@ async function getDatabaseStats(): Promise<DatabaseStats> {
       (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public') as total_indexes
   `);
 
-  return result.rows[0] as DatabaseStats;
+  const row = isRecord(result.rows[0]) ? result.rows[0] : {};
+  return {
+    databaseName: asString(row['database_name']),
+    databaseSize: asString(row['database_size']),
+    activeConnections: asNumber(row['active_connections']),
+    maxConnections: asNumber(row['max_connections']),
+    cacheHitRatio: asNumber(row['cache_hit_ratio']),
+    totalTables: asNumber(row['total_tables']),
+    totalIndexes: asNumber(row['total_indexes']),
+  };
 }
 
 async function getTableStats(): Promise<TableStats[]> {
@@ -70,7 +103,12 @@ async function getTableStats(): Promise<TableStats[]> {
     LIMIT 20
   `);
 
-  return result.rows as TableStats[];
+  return result.rows.filter(isRecord).map((row) => ({
+    tableName: asString(row['table_name']),
+    rowCount: asNumber(row['row_count']),
+    totalSize: asString(row['total_size']),
+    indexSize: asString(row['index_size']),
+  }));
 }
 
 async function getActiveConnections(): Promise<ConnectionInfo[]> {
@@ -90,10 +128,18 @@ async function getActiveConnections(): Promise<ConnectionInfo[]> {
     LIMIT 10
   `);
 
-  return result.rows as ConnectionInfo[];
+  return result.rows.filter(isRecord).map((row) => ({
+    pid: asNumber(row['pid']),
+    usename: asString(row['usename']),
+    applicationName: asString(row['application_name']),
+    state: asString(row['state']),
+    query: asString(row['query']),
+    queryStart: row['query_start'] instanceof Date ? row['query_start'] : new Date(asString(row['query_start'])),
+    stateChange: row['state_change'] instanceof Date ? row['state_change'] : new Date(asString(row['state_change'])),
+  }));
 }
 
-async function getSlowQueries(): Promise<unknown[]> {
+async function getSlowQueries(): Promise<SlowQueryInfo[]> {
   const result = await db.execute(sql`
     SELECT 
       LEFT(query, 200) as query,
@@ -105,9 +151,15 @@ async function getSlowQueries(): Promise<unknown[]> {
     WHERE mean_exec_time > 100
     ORDER BY mean_exec_time DESC
     LIMIT 10
-  `).catch(() => ({ rows: [] })); // pg_stat_statements peut ne pas être activé
+  `).catch(() => ({ rows: [] as Record<string, unknown>[] }));
 
-  return result.rows;
+  return result.rows.filter(isRecord).map((row) => ({
+    query: asString(row['query']),
+    calls: asNumber(row['calls']),
+    total_exec_time: asNumber(row['total_exec_time']),
+    mean_exec_time: asNumber(row['mean_exec_time']),
+    max_exec_time: asNumber(row['max_exec_time']),
+  }));
 }
 
 async function main() {
@@ -175,5 +227,5 @@ async function main() {
   }
 }
 
-main();
+void main();
 

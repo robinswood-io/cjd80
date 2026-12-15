@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeProposeMemberInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -9,17 +10,6 @@ type MemberRow = {
   lastName: string;
   status?: string;
   proposedBy?: string | null;
-};
-
-type ProposeMemberInput = {
-  email: string;
-  firstName: string;
-  lastName: string;
-  company?: string;
-  phone?: string;
-  role?: string;
-  notes?: string;
-  proposedBy?: string;
 };
 
 type SelectWhereChain = {
@@ -48,7 +38,7 @@ type DbMock = {
   delete: ReturnType<typeof vi.fn<(table: unknown) => DeleteWhereChain>>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -107,23 +97,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 18a uncovered member actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -156,23 +144,24 @@ describe('server/storage.js - iteration 18a uncovered member actions', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.proposeMember({
+    const result = await storage.proposeMember(makeProposeMemberInput({
       email: 'new-proposal@komuno.test',
       firstName: 'Nora',
       lastName: 'Martin',
       proposedBy: 'admin@komuno.test',
-    } as ProposeMemberInput);
+    }));
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedMember);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedMember);
     }
 
-    const payload = capturedPayload as Record<string, unknown>;
-    expect(payload.status).toBe('proposed');
-    expect(payload.proposedBy).toBe('admin@komuno.test');
-    expect(payload.firstSeenAt instanceof Date).toBe(true);
-    expect(payload.lastActivityAt instanceof Date).toBe(true);
+    const payload = asRecord(capturedPayload);
+    expect(payload['status']).toBe('proposed');
+    expect(payload['proposedBy']).toBe('admin@komuno.test');
+    expect(payload['firstSeenAt'] instanceof Date).toBe(true);
+    expect(payload['lastActivityAt'] instanceof Date).toBe(true);
 
     expect(loggerMock.info).toHaveBeenCalledWith('Member proposed', {
       email: 'new-proposal@komuno.test',
@@ -197,11 +186,11 @@ describe('server/storage.js - iteration 18a uncovered member actions', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.proposeMember({
+    const result = await storage.proposeMember(makeProposeMemberInput({
       email: 'duplicate@komuno.test',
       firstName: 'Lina',
       lastName: 'Dupont',
-    } as ProposeMemberInput);
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

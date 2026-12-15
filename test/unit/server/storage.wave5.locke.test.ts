@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertUserInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -17,12 +18,13 @@ describe('server/storage.js wave5 locke', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'getUser').mockResolvedValue({ success: true, data: null });
 
-    const input = { email: 'wave5@example.com' } as unknown as import('../../../shared/schema').InsertUser;
+    const input = makeInsertUserInput({ email: 'wave5@example.com'  });
     const result = await storage.createUser(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({ id: 'wave5-created-user', email: 'wave5@example.com' });
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({ id: 'wave5-created-user', email: 'wave5@example.com' });
     }
     expect(mockDb.insert).toHaveBeenCalledTimes(1);
   });

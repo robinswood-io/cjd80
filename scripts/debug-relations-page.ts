@@ -109,4 +109,4 @@ async function debugRelationsPage() {
   }
 }
 
-debugRelationsPage();
+void debugRelationsPage();

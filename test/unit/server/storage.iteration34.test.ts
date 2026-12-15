@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
@@ -18,16 +19,8 @@ type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -35,7 +28,7 @@ const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
+const schema = loadIsolatedModule<SchemaModule>(cjsRequire, schemaPath, ['admins', 'ideas', 'events']);
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -55,7 +48,7 @@ const loggerMock: LoggerMock = {
 const setStorageMock = vi.fn();
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -65,7 +58,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -93,11 +86,9 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
   setCjsModule(emailServiceModulePath, {
     emailService: {
@@ -126,7 +117,7 @@ function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
@@ -137,15 +128,15 @@ function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
 describe('server/storage.js iteration 34 - deep remaining financial branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
-  it('executes module footer injection by calling emailService.setStorage with exported storage', () => {
+  it('exports singleton storage instance without premature emailService.setStorage side effect', () => {
     const storageModule = loadStorageModule();
 
-    expect(setStorageMock).toHaveBeenCalledTimes(1);
-    expect(setStorageMock).toHaveBeenCalledWith(storageModule.storage);
+    expect(storageModule.storage).toBeInstanceOf(storageModule.DatabaseStorage);
+    expect(setStorageMock).not.toHaveBeenCalled();
   });
 
   it('covers getFinancialKPIsExtended branches for year filter false and true', async () => {

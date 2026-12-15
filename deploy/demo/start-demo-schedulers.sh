@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$SCRIPT_DIR"
 
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-komuno-demo}"
@@ -18,10 +18,6 @@ if [ -z "$DOCKER_CONFIG_DIR" ]; then
       break
     fi
   done
-fi
-DOCKER_CONFIG_ARGS=""
-if [ -n "$DOCKER_CONFIG_DIR" ] && [ -d "$DOCKER_CONFIG_DIR" ]; then
-  DOCKER_CONFIG_ARGS="-v $DOCKER_CONFIG_DIR:/root/.docker:ro"
 fi
 
 start_or_replace() {
@@ -46,10 +42,15 @@ start_or_replace "$RESETTER_NAME" \
 
 # External updater: checks periodically, but auto-update-demo.sh itself enforces
 # the 24h deployment/build rate limit.
+if [ -n "$DOCKER_CONFIG_DIR" ] && [ -d "$DOCKER_CONFIG_DIR" ]; then
+  set -- -v "$DOCKER_CONFIG_DIR:/root/.docker:ro"
+else
+  set --
+fi
 start_or_replace "$UPDATER_NAME" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$SCRIPT_DIR":/workspace \
-  $DOCKER_CONFIG_ARGS \
+  "$@" \
   -e COMPOSE_PROJECT_NAME="$PROJECT_NAME" \
   -e KOMUNO_DEMO_MIN_INTERVAL_SECONDS="$MIN_UPDATE_INTERVAL_SECONDS" \
   docker:27-cli \

@@ -1,26 +1,39 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi, type Mock } from 'bun:test';
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { expectRejection } from '../../../test/utils/bun-test-compat';
 import { FeaturesController } from './features.controller';
-import { FeaturesService, FeatureConfigDto } from './features.service';
+import { FeaturesService, type FeatureConfigDto } from './features.service';
+
+async function invokeUpdateFeature(
+  controller: FeaturesController,
+  featureKey: string,
+  body: unknown,
+  user: { email: string },
+): Promise<unknown> {
+  const method = Reflect.get(controller, 'updateFeature');
+  if (typeof method !== 'function') {
+    throw new Error('updateFeature method missing');
+  }
+  return Promise.resolve(Reflect.apply(method, controller, [featureKey, body, user]));
+}
 
 describe('FeaturesController', () => {
   let controller: FeaturesController;
   let service: FeaturesService;
+  let getAllFeaturesSpy: Mock<FeaturesService['getAllFeatures']>;
+  let getFeatureSpy: Mock<FeaturesService['getFeature']>;
+  let updateFeatureSpy: Mock<FeaturesService['updateFeature']>;
 
   beforeEach(() => {
-    // Mock FeaturesService
-    service = {
-      getAllFeatures: vi.fn(),
-      getFeature: vi.fn(),
-      updateFeature: vi.fn(),
-      initializeDefaultFeatures: vi.fn(),
-    } as unknown;
-
+    service = new FeaturesService();
+    getAllFeaturesSpy = spyOn(service, 'getAllFeatures');
+    getFeatureSpy = spyOn(service, 'getFeature');
+    updateFeatureSpy = spyOn(service, 'updateFeature');
     controller = new FeaturesController(service);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe('GET /api/features - getAllFeatures', () => {
@@ -31,7 +44,7 @@ describe('FeaturesController', () => {
         { featureKey: 'loan', enabled: false },
       ];
 
-      vi.mocked(service.getAllFeatures).mockResolvedValue(mockFeatures);
+      getAllFeaturesSpy.mockResolvedValue(mockFeatures);
 
       const result = await controller.getAllFeatures();
 
@@ -45,17 +58,16 @@ describe('FeaturesController', () => {
         { featureKey: 'ideas', enabled: true },
       ];
 
-      vi.mocked(service.getAllFeatures).mockResolvedValue(mockFeatures);
+      getAllFeaturesSpy.mockResolvedValue(mockFeatures);
 
       const result = await controller.getAllFeatures();
 
-      // Should not throw even without authentication
       expect(result.success).toBe(true);
       expect(result.data).toEqual(mockFeatures);
     });
 
     it('should handle empty feature list', async () => {
-      vi.mocked(service.getAllFeatures).mockResolvedValue([]);
+      getAllFeaturesSpy.mockResolvedValue([]);
 
       const result = await controller.getAllFeatures();
 
@@ -64,11 +76,11 @@ describe('FeaturesController', () => {
     });
 
     it('should throw 500 error on service failure', async () => {
-      vi.mocked(service.getAllFeatures).mockRejectedValue(
-        new Error('Database connection failed')
+      getAllFeaturesSpy.mockRejectedValue(
+        new Error('Database connection failed'),
       );
 
-      await expect(controller.getAllFeatures()).rejects.toThrow(HttpException);
+      await expectRejection(controller.getAllFeatures(), HttpException);
     });
 
     it('should return features for frontend to check availability', async () => {
@@ -82,13 +94,13 @@ describe('FeaturesController', () => {
         { featureKey: 'members', enabled: true },
       ];
 
-      vi.mocked(service.getAllFeatures).mockResolvedValue(mockFeatures);
+      getAllFeaturesSpy.mockResolvedValue(mockFeatures);
 
       const result = await controller.getAllFeatures();
 
       expect(result.success).toBe(true);
-      expect(result.data.every(f => typeof f.enabled === 'boolean')).toBe(true);
-      expect(result.data.every(f => typeof f.featureKey === 'string')).toBe(true);
+      expect(result.data.every((f) => typeof f.enabled === 'boolean')).toBe(true);
+      expect(result.data.every((f) => typeof f.featureKey === 'string')).toBe(true);
     });
   });
 
@@ -96,7 +108,7 @@ describe('FeaturesController', () => {
     it('should return single feature by key', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: true };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.getFeature('ideas');
 
@@ -108,7 +120,7 @@ describe('FeaturesController', () => {
     it('should be public endpoint', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'events', enabled: true };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.getFeature('events');
 
@@ -117,39 +129,32 @@ describe('FeaturesController', () => {
     });
 
     it('should throw 404 when feature not found', async () => {
-      vi.mocked(service.getFeature).mockResolvedValue(null);
+      getFeatureSpy.mockResolvedValue(null);
 
-      await expect(controller.getFeature('unknownFeature')).rejects.toThrow(HttpException);
-
-      try {
-        await controller.getFeature('unknownFeature');
-      } catch (error) {
-        expect(error).toBeInstanceOf(HttpException);
-        expect((error as HttpException).getStatus()).toBe(HttpStatus.NOT_FOUND);
+      const err = await expectRejection(controller.getFeature('unknownFeature'), HttpException);
+      if (!(err instanceof HttpException)) {
+        throw new Error('Expected HttpException');
       }
+      expect(err.getStatus()).toBe(HttpStatus.NOT_FOUND);
     });
 
     it('should pass feature key to service', async () => {
-      vi.mocked(service.getFeature).mockResolvedValue(null);
+      getFeatureSpy.mockResolvedValue(null);
 
-      try {
-        await controller.getFeature('loan');
-      } catch (error) {
-        // Expected to fail
-      }
+      await expectRejection(controller.getFeature('loan'), HttpException);
 
-      expect(service.getFeature).toHaveBeenCalledWith('loan');
+      expect(getFeatureSpy).toHaveBeenCalledWith('loan');
     });
 
     it('should return feature status (enabled/disabled)', async () => {
       const enabledFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: true };
       const disabledFeature: FeatureConfigDto = { featureKey: 'loan', enabled: false };
 
-      vi.mocked(service.getFeature).mockResolvedValueOnce(enabledFeature);
+      getFeatureSpy.mockResolvedValueOnce(enabledFeature);
       const resultEnabled = await controller.getFeature('ideas');
       expect(resultEnabled.data.enabled).toBe(true);
 
-      vi.mocked(service.getFeature).mockResolvedValueOnce(disabledFeature);
+      getFeatureSpy.mockResolvedValueOnce(disabledFeature);
       const resultDisabled = await controller.getFeature('loan');
       expect(resultDisabled.data.enabled).toBe(false);
     });
@@ -157,11 +162,11 @@ describe('FeaturesController', () => {
     it('should handle special characters in feature key', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'feature-name', enabled: true };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.getFeature('feature-name');
 
-      expect(service.getFeature).toHaveBeenCalledWith('feature-name');
+      expect(getFeatureSpy).toHaveBeenCalledWith('feature-name');
       expect(result.success).toBe(true);
     });
   });
@@ -171,59 +176,61 @@ describe('FeaturesController', () => {
       const mockUser = { email: 'admin@example.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: false };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.updateFeature('ideas', { enabled: false }, mockUser);
 
       expect(result.success).toBe(true);
       expect(result.data).toEqual(mockFeature);
-      expect(result.data.enabled).toBe(false);
+      expect(result.data?.enabled).toBe(false);
     });
 
     it('should reject invalid enabled value (not boolean)', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      await expect(
-        controller.updateFeature('ideas', { enabled: 'yes' } as unknown, mockUser)
-      ).rejects.toThrow(HttpException);
+      await expectRejection(
+        invokeUpdateFeature(controller, 'ideas', { enabled: 'yes' }, mockUser),
+        HttpException,
+      );
     });
 
     it('should reject null enabled value', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      await expect(
-        controller.updateFeature('ideas', { enabled: null } as unknown, mockUser)
-      ).rejects.toThrow(HttpException);
+      await expectRejection(
+        invokeUpdateFeature(controller, 'ideas', { enabled: null }, mockUser),
+        HttpException,
+      );
     });
 
     it('should persist feature enabled state toggle', async () => {
       const mockUser = { email: 'admin@example.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'events', enabled: true };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.updateFeature('events', { enabled: true }, mockUser);
 
-      expect(service.updateFeature).toHaveBeenCalledWith('events', true, 'admin@example.com');
-      expect(result.data.enabled).toBe(true);
+      expect(updateFeatureSpy).toHaveBeenCalledWith('events', true, 'admin@example.com');
+      expect(result.data?.enabled).toBe(true);
     });
 
     it('should track who updated the feature', async () => {
       const mockUser = { email: 'manager@company.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'loan', enabled: false };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       await controller.updateFeature('loan', { enabled: false }, mockUser);
 
-      expect(service.updateFeature).toHaveBeenCalledWith('loan', false, 'manager@company.com');
+      expect(updateFeatureSpy).toHaveBeenCalledWith('loan', false, 'manager@company.com');
     });
 
     it('should return success message on update', async () => {
       const mockUser = { email: 'admin@example.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'patrons', enabled: true };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.updateFeature('patrons', { enabled: true }, mockUser);
 
@@ -235,11 +242,11 @@ describe('FeaturesController', () => {
     it('should distinguish between enable and disable messages', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      vi.mocked(service.updateFeature).mockResolvedValueOnce({ featureKey: 'financial', enabled: true });
+      updateFeatureSpy.mockResolvedValueOnce({ featureKey: 'financial', enabled: true });
       const enableResult = await controller.updateFeature('financial', { enabled: true }, mockUser);
       expect(enableResult.message).toContain('enabled');
 
-      vi.mocked(service.updateFeature).mockResolvedValueOnce({ featureKey: 'financial', enabled: false });
+      updateFeatureSpy.mockResolvedValueOnce({ featureKey: 'financial', enabled: false });
       const disableResult = await controller.updateFeature('financial', { enabled: false }, mockUser);
       expect(disableResult.message).toContain('disabled');
     });
@@ -247,23 +254,25 @@ describe('FeaturesController', () => {
     it('should throw 400 when enabled is not boolean', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      try {
-        await controller.updateFeature('ideas', { enabled: 'true' } as unknown, mockUser);
-        expect.fail('Should have thrown');
-      } catch (error) {
-        expect(error).toBeInstanceOf(HttpException);
-        expect((error as HttpException).getStatus()).toBe(HttpStatus.BAD_REQUEST);
+      const err = await expectRejection(
+        invokeUpdateFeature(controller, 'ideas', { enabled: 'true' }, mockUser),
+        HttpException,
+      );
+      if (!(err instanceof HttpException)) {
+        throw new Error('Expected HttpException');
       }
+      expect(err.getStatus()).toBe(HttpStatus.BAD_REQUEST);
     });
 
     it('should throw 500 when service update fails', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      vi.mocked(service.updateFeature).mockRejectedValue(new Error('Database error'));
+      updateFeatureSpy.mockRejectedValue(new Error('Database error'));
 
-      await expect(
-        controller.updateFeature('ideas', { enabled: true }, mockUser)
-      ).rejects.toThrow(HttpException);
+      await expectRejection(
+        controller.updateFeature('ideas', { enabled: true }, mockUser),
+        HttpException,
+      );
     });
 
     it('should handle update with different user emails', async () => {
@@ -274,26 +283,26 @@ describe('FeaturesController', () => {
       ];
 
       const mockFeature: FeatureConfigDto = { featureKey: 'tracking', enabled: true };
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       for (const user of users) {
         await controller.updateFeature('tracking', { enabled: true }, user);
-        expect(service.updateFeature).toHaveBeenCalledWith('tracking', true, user.email);
+        expect(updateFeatureSpy).toHaveBeenCalledWith('tracking', true, user.email);
       }
 
-      expect(service.updateFeature).toHaveBeenCalledTimes(3);
+      expect(updateFeatureSpy).toHaveBeenCalledTimes(3);
     });
 
     it('should toggle feature on and off', async () => {
       const mockUser = { email: 'admin@example.com' };
 
-      vi.mocked(service.updateFeature).mockResolvedValueOnce({ featureKey: 'members', enabled: true });
+      updateFeatureSpy.mockResolvedValueOnce({ featureKey: 'members', enabled: true });
       const resultOn = await controller.updateFeature('members', { enabled: true }, mockUser);
-      expect(resultOn.data.enabled).toBe(true);
+      expect(resultOn.data?.enabled).toBe(true);
 
-      vi.mocked(service.updateFeature).mockResolvedValueOnce({ featureKey: 'members', enabled: false });
+      updateFeatureSpy.mockResolvedValueOnce({ featureKey: 'members', enabled: false });
       const resultOff = await controller.updateFeature('members', { enabled: false }, mockUser);
-      expect(resultOff.data.enabled).toBe(false);
+      expect(resultOff.data?.enabled).toBe(false);
     });
   });
 
@@ -303,7 +312,7 @@ describe('FeaturesController', () => {
         { featureKey: 'ideas', enabled: true },
       ];
 
-      vi.mocked(service.getAllFeatures).mockResolvedValue(mockFeatures);
+      getAllFeaturesSpy.mockResolvedValue(mockFeatures);
 
       const result = await controller.getAllFeatures();
 
@@ -315,7 +324,7 @@ describe('FeaturesController', () => {
     it('should return consistent response structure for getFeature', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: true };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.getFeature('ideas');
 
@@ -327,7 +336,7 @@ describe('FeaturesController', () => {
       const mockUser = { email: 'admin@example.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: false };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.updateFeature('ideas', { enabled: false }, mockUser);
 
@@ -339,26 +348,19 @@ describe('FeaturesController', () => {
 
   describe('Error handling', () => {
     it('should catch and wrap service errors', async () => {
-      vi.mocked(service.getAllFeatures).mockRejectedValue(
-        new Error('Database connection failed')
-      );
+      getAllFeaturesSpy.mockRejectedValue(new Error('Database connection failed'));
 
-      try {
-        await controller.getAllFeatures();
-        expect.fail('Should have thrown');
-      } catch (error) {
-        expect(error).toBeInstanceOf(HttpException);
-      }
+      await expectRejection(controller.getAllFeatures(), HttpException);
     });
 
     it('should return appropriate error status codes', async () => {
-      vi.mocked(service.getFeature).mockResolvedValue(null);
+      getFeatureSpy.mockResolvedValue(null);
 
-      try {
-        await controller.getFeature('unknown');
-      } catch (error) {
-        expect((error as HttpException).getStatus()).toBe(404);
+      const err = await expectRejection(controller.getFeature('unknown'), HttpException);
+      if (!(err instanceof HttpException)) {
+        throw new Error('Expected HttpException');
       }
+      expect(err.getStatus()).toBe(404);
     });
   });
 
@@ -369,39 +371,36 @@ describe('FeaturesController', () => {
         { featureKey: 'events', enabled: false },
       ];
 
-      vi.mocked(service.getAllFeatures).mockResolvedValue(mockFeatures);
+      getAllFeaturesSpy.mockResolvedValue(mockFeatures);
 
       const result = await controller.getAllFeatures();
 
-      // Frontend can map enabled status to UI
-      const enabledFeatures = result.data.filter(f => f.enabled);
+      const enabledFeatures = result.data.filter((f) => f.enabled);
       expect(enabledFeatures.length).toBe(1);
-      expect(enabledFeatures[0].featureKey).toBe('ideas');
+      expect(enabledFeatures[0]?.featureKey).toBe('ideas');
     });
 
     it('should allow conditional rendering based on feature status', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'loan', enabled: false };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
       const result = await controller.getFeature('loan');
 
-      // Component can use this to conditionally render
       expect(result.data.enabled).toBe(false);
     });
 
     it('should support rapid feature flag checks', async () => {
       const mockFeature: FeatureConfigDto = { featureKey: 'tracking', enabled: true };
 
-      vi.mocked(service.getFeature).mockResolvedValue(mockFeature);
+      getFeatureSpy.mockResolvedValue(mockFeature);
 
-      // Simulate rapid calls
       for (let i = 0; i < 5; i++) {
         const result = await controller.getFeature('tracking');
         expect(result.data.enabled).toBe(true);
       }
 
-      expect(service.getFeature).toHaveBeenCalledTimes(5);
+      expect(getFeatureSpy).toHaveBeenCalledTimes(5);
     });
   });
 
@@ -418,9 +417,10 @@ describe('FeaturesController', () => {
       ];
 
       for (const input of invalidInputs) {
-        await expect(
-          controller.updateFeature('ideas', input as unknown, mockUser)
-        ).rejects.toThrow(HttpException);
+        await expectRejection(
+          invokeUpdateFeature(controller, 'ideas', input, mockUser),
+          HttpException,
+        );
       }
     });
 
@@ -428,14 +428,12 @@ describe('FeaturesController', () => {
       const mockUser = { email: 'admin@example.com' };
       const mockFeature: FeatureConfigDto = { featureKey: 'ideas', enabled: true };
 
-      vi.mocked(service.updateFeature).mockResolvedValue(mockFeature);
+      updateFeatureSpy.mockResolvedValue(mockFeature);
 
-      // Should accept true
       const resultTrue = await controller.updateFeature('ideas', { enabled: true }, mockUser);
       expect(resultTrue.success).toBe(true);
 
-      // Should accept false
-      vi.mocked(service.updateFeature).mockResolvedValue({ ...mockFeature, enabled: false });
+      updateFeatureSpy.mockResolvedValue({ ...mockFeature, enabled: false });
       const resultFalse = await controller.updateFeature('ideas', { enabled: false }, mockUser);
       expect(resultFalse.success).toBe(true);
     });

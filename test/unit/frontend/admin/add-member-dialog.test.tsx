@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { AddMemberDialog } from '@/app/(protected)/admin/members/add-member-dialog';
+import type * as AddMemberDialogModule from '@/app/(protected)/admin/members/add-member-dialog';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 type MutationMode = 'success' | 'error';
 
@@ -22,8 +23,14 @@ type MutationOptions = {
   onError?: (error: Error) => void;
 };
 
-const mocks = vi.hoisted(() => ({
-  mutationMode: 'success' as MutationMode,
+const mocks: {
+  mutationMode: MutationMode;
+  toast: ReturnType<typeof vi.fn<(payload: ToastPayload) => void>>;
+  invalidateQueries: ReturnType<typeof vi.fn<(args: QueryInvalidateArgs) => void>>;
+  apiPost: ReturnType<typeof vi.fn<(url: string, payload: Record<string, unknown>) => Promise<unknown>>>;
+  administrators: Array<{ email: string; firstName?: string; lastName?: string; role: string }>;
+} = {
+  mutationMode: 'success',
   toast: vi.fn<(payload: ToastPayload) => void>(),
   invalidateQueries: vi.fn<(args: QueryInvalidateArgs) => void>(),
   apiPost: vi.fn<(url: string, payload: Record<string, unknown>) => Promise<unknown>>(),
@@ -34,49 +41,49 @@ const mocks = vi.hoisted(() => ({
       lastName: 'User',
       role: 'admin',
     },
-  ] as Array<{ email: string; firstName?: string; lastName?: string; role: string }>,
-}));
+  ],
+};
 
-vi.mock('@/hooks/use-auth', () => ({
-  useAuth: () => ({ user: { email: 'owner@example.com' } }),
-}));
+const SelectContext = React.createContext<{
+  value?: string | undefined;
+  onValueChange?: ((value: string) => void) | undefined;
+}>({});
 
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: mocks.toast }),
-}));
-
-vi.mock('@/lib/api/client', () => ({
-  queryKeys: {
-    admin: {
-      administrators: {
-        list: () => ['administrators'],
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@/hooks/use-auth': () => ({
+    useAuth: () => ({ user: { email: 'owner@example.com' } }),
+  }),
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: mocks.toast }),
+  }),
+  '@/lib/api/client': () => ({
+    queryKeys: {
+      admin: {
+        administrators: {
+          list: () => ['administrators'],
+        },
+      },
+      members: {
+        all: ['members'],
       },
     },
-    members: {
-      all: ['members'],
+    api: {
+      get: () =>
+        Promise.resolve({
+          success: true,
+          data: mocks.administrators,
+        }),
+      post: (url: string, payload: Record<string, unknown>) => {
+        void mocks.apiPost(url, payload);
+        if (url === '/api/admin/members' && mocks.mutationMode === 'error') {
+          return Promise.reject(new Error('API failure'));
+        }
+        return Promise.resolve({ success: true });
+      },
     },
-  },
-  api: {
-    get: () =>
-      Promise.resolve({
-        success: true,
-        data: mocks.administrators,
-      }),
-    post: (url: string, payload: Record<string, unknown>) => {
-      mocks.apiPost(url, payload);
-      if (url === '/api/admin/members' && mocks.mutationMode === 'error') {
-        return Promise.reject(new Error('API failure'));
-      }
-      return Promise.resolve({ success: true });
-    },
-  },
-}));
-
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
-
-  return {
-    ...actual,
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: mocks.invalidateQueries,
     }),
@@ -97,85 +104,71 @@ vi.mock('@tanstack/react-query', async () => {
           });
       },
     }),
-  };
-});
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-    open ? <div data-testid="dialog-root">{children}</div> : null,
-  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    type,
-    className,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    type?: 'button' | 'submit' | 'reset';
-    className?: string;
-  }) => (
-    <button type={type ?? 'button'} onClick={onClick} disabled={disabled} className={className}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    id,
-    value,
-    type,
-    disabled,
-    onChange,
-  }: {
-    id?: string;
-    value?: string;
-    type?: string;
-    disabled?: boolean;
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  }) => <input id={id} value={value} type={type} disabled={disabled} onChange={onChange} />,
-}));
-
-vi.mock('@/components/ui/textarea', () => ({
-  Textarea: ({
-    id,
-    value,
-    disabled,
-    rows,
-    onChange,
-  }: {
-    id?: string;
-    value?: string;
-    disabled?: boolean;
-    rows?: number;
-    onChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
-  }) => <textarea id={id} value={value} disabled={disabled} rows={rows} onChange={onChange} />,
-}));
-
-vi.mock('@/components/ui/label', () => ({
-  Label: ({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) => (
-    <label htmlFor={htmlFor}>{children}</label>
-  ),
-}));
-
-vi.mock('@/components/ui/select', async () => {
-  const reactModule = await vi.importActual<typeof import('react')>('react');
-  const SelectContext = reactModule.createContext<{
-    value?: string;
-    onValueChange?: (value: string) => void;
-  }>({});
-
-  return {
+  }),
+  '@/components/ui/dialog': () => ({
+    Dialog: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+      open ? <div data-testid="dialog-root">{children}</div> : null,
+    DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogDescription: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      onClick,
+      disabled,
+      type,
+      className,
+    }: {
+      children: React.ReactNode;
+      onClick?: () => void;
+      disabled?: boolean;
+      type?: 'button' | 'submit' | 'reset';
+      className?: string;
+    }) => (
+      <button type={type ?? 'button'} onClick={onClick} disabled={disabled} className={className}>
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/input': () => ({
+    Input: ({
+      id,
+      value,
+      type,
+      disabled,
+      onChange,
+    }: {
+      id?: string;
+      value?: string;
+      type?: string;
+      disabled?: boolean;
+      onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+    }) => <input id={id} value={value} type={type} disabled={disabled} onChange={onChange} />,
+  }),
+  '@/components/ui/textarea': () => ({
+    Textarea: ({
+      id,
+      value,
+      disabled,
+      rows,
+      onChange,
+    }: {
+      id?: string;
+      value?: string;
+      disabled?: boolean;
+      rows?: number;
+      onChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
+    }) => <textarea id={id} value={value} disabled={disabled} rows={rows} onChange={onChange} />,
+  }),
+  '@/components/ui/label': () => ({
+    Label: ({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+  }),
+  '@/components/ui/select': () => ({
     Select: ({
       value,
       onValueChange,
@@ -187,7 +180,7 @@ vi.mock('@/components/ui/select', async () => {
     }) => <SelectContext.Provider value={{ value, onValueChange }}>{children}</SelectContext.Provider>,
     SelectTrigger: ({ children, id }: { children: React.ReactNode; id?: string }) => <button id={id}>{children}</button>,
     SelectValue: ({ placeholder }: { placeholder?: string }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return <span>{ctx.value ?? placeholder ?? ''}</span>;
     },
     SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -200,33 +193,43 @@ vi.mock('@/components/ui/select', async () => {
       children: React.ReactNode;
       value: string;
     }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return (
         <button type="button" onClick={() => ctx.onValueChange?.(value)}>
           {children}
         </button>
       );
     },
-  };
+  }),
+  '@/components/ui/popover': () => ({
+    Popover: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    PopoverTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  }),
+  '@/components/ui/calendar': () => ({
+    Calendar: () => <div data-testid="calendar" />,
+  }),
+  '@/components/network/NetworkSection': () => ({
+    NetworkSection: () => <div data-testid="network-section" />,
+  }),
+  '@/components/ui/siret-search': () => ({
+    SiretSearch: () => <button type="button">siret-search</button>,
+  }),
 });
 
-vi.mock('@/components/ui/popover', () => ({
-  Popover: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  PopoverTrigger: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+const { AddMemberDialog } = loadIsolatedModule<typeof AddMemberDialogModule>(
+  cjsRequire,
+  '@/app/(protected)/admin/members/add-member-dialog',
+  ['AddMemberDialog'],
+);
 
-vi.mock('@/components/ui/calendar', () => ({
-  Calendar: () => <div data-testid="calendar" />,
-}));
-
-vi.mock('@/components/network/NetworkSection', () => ({
-  NetworkSection: () => <div data-testid="network-section" />,
-}));
-
-vi.mock('@/components/ui/siret-search', () => ({
-  SiretSearch: () => <button type="button">siret-search</button>,
-}));
+function getInputValueByLabel(label: string): string {
+  const element = screen.getByLabelText(label);
+  if (!(element instanceof HTMLInputElement)) {
+    throw new Error(`Expected HTMLInputElement for label "${label}"`);
+  }
+  return element.value;
+}
 
 describe('AddMemberDialog', () => {
   beforeEach(() => {
@@ -302,12 +305,9 @@ describe('AddMemberDialog', () => {
     });
 
     await waitFor(() => {
-      const firstNameInput = screen.getByLabelText('Prénom *') as HTMLInputElement;
-      const lastNameInput = screen.getByLabelText('Nom *') as HTMLInputElement;
-      const emailInput = screen.getByLabelText('Email *') as HTMLInputElement;
-      expect(firstNameInput.value).toBe('');
-      expect(lastNameInput.value).toBe('');
-      expect(emailInput.value).toBe('');
+      expect(getInputValueByLabel('Prénom *')).toBe('');
+      expect(getInputValueByLabel('Nom *')).toBe('');
+      expect(getInputValueByLabel('Email *')).toBe('');
     });
   });
 

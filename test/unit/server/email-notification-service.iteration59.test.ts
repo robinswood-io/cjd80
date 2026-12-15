@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = { success: boolean; data?: { config?: unknown } };
 type AdminsResult = {
@@ -15,7 +15,7 @@ type EmailNotificationServiceLike = {
 };
 type EmailNotificationServiceModule = { emailNotificationService: EmailNotificationServiceLike };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -57,13 +57,13 @@ function setupDependencies(adminsResult: AdminsResult): void {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js iteration47', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('notifyNewLoanItem keeps admin-failure short-circuit before template call', async () => {
@@ -74,6 +74,6 @@ describe('server/email-notification-service.js iteration47', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('admins-failed-47');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('admins-failed-47');
   });
 });

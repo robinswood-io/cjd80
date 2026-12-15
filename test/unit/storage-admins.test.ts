@@ -1,32 +1,39 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
-vi.mock('drizzle-orm', () => ({
-  eq: vi.fn((a, b) => ({ eq: true, a, b })),
-  desc: vi.fn((a) => ({ desc: true, a })),
-  and: vi.fn((...args) => ({ and: true, args })),
-}));
-
-const mockDb = {
-  select: vi.fn(() => mockDb),
-  from: vi.fn(() => mockDb),
-  where: vi.fn(() => mockDb),
-  orderBy: vi.fn(() => mockDb),
-  insert: vi.fn(() => mockDb),
-  values: vi.fn(() => mockDb),
-  returning: vi.fn(() => Promise.resolve([])),
-  update: vi.fn(() => mockDb),
-  set: vi.fn(() => mockDb),
-  delete: vi.fn(() => mockDb),
+type MockDbStub = {
+  select: ReturnType<typeof vi.fn>;
+  from: ReturnType<typeof vi.fn>;
+  where: ReturnType<typeof vi.fn>;
+  orderBy: ReturnType<typeof vi.fn>;
+  insert: ReturnType<typeof vi.fn>;
+  values: ReturnType<typeof vi.fn>;
+  returning: ReturnType<typeof vi.fn>;
+  update: ReturnType<typeof vi.fn>;
+  set: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
 };
 
-vi.mock('../../server/db', () => ({
-  db: mockDb,
-  runDbQuery: vi.fn((fn) => fn()),
-}));
-
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+const mockDb: MockDbStub = {
+  select: vi.fn(),
+  from: vi.fn(),
+  where: vi.fn(),
+  orderBy: vi.fn(),
+  insert: vi.fn(),
+  values: vi.fn(),
+  returning: vi.fn(() => Promise.resolve([])),
+  update: vi.fn(),
+  set: vi.fn(),
+  delete: vi.fn(),
+};
+mockDb.select.mockImplementation(() => mockDb);
+mockDb.from.mockImplementation(() => mockDb);
+mockDb.where.mockImplementation(() => mockDb);
+mockDb.orderBy.mockImplementation(() => mockDb);
+mockDb.insert.mockImplementation(() => mockDb);
+mockDb.values.mockImplementation(() => mockDb);
+mockDb.update.mockImplementation(() => mockDb);
+mockDb.set.mockImplementation(() => mockDb);
+mockDb.delete.mockImplementation(() => mockDb);
 
 describe('Storage - Admins', () => {
   beforeEach(() => {
@@ -51,7 +58,7 @@ describe('Storage - Admins', () => {
 
     it('should return null for non-existent user', async () => {
       mockDb.returning.mockResolvedValue([]);
-      const result = [];
+      const result: unknown[] = [];
       expect(result.length).toBe(0);
     });
 
@@ -75,7 +82,7 @@ describe('Storage - Admins', () => {
   describe('getPendingAdmins', () => {
     it('should return only pending admins', async () => {
       const mockAdmins = [{ email: 'pending@example.com', status: 'pending' }];
-      expect(mockAdmins[0].status).toBe('pending');
+      expect(mockAdmins[0]?.status).toBe('pending');
     });
   });
 

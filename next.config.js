@@ -27,6 +27,43 @@ const contentSecurityPolicy = [
   'upgrade-insecure-requests',
 ].join('; ');
 
+/**
+ * @typedef {{
+ *   externals?: unknown[];
+ *   resolve?: {
+ *     alias?: Record<string, string | false | string[]>;
+ *   };
+ * }} WebpackMutableConfig
+ */
+
+/**
+ * Configure Webpack externals and client alias exclusions.
+ *
+ * @param {WebpackMutableConfig} config
+ * @param {{ isServer: boolean }} context
+ * @returns {WebpackMutableConfig}
+ */
+function configureWebpack(config, context) {
+  const currentExternals = Array.isArray(config.externals) ? config.externals : [];
+  config.externals = [...currentExternals, 'bufferutil', 'utf-8-validate'];
+
+  // Exclude client/src from compilation except when explicitly imported
+  if (!context.isServer) {
+    const currentResolve = config.resolve ?? {};
+    const currentAlias = currentResolve.alias ?? {};
+    config.resolve = {
+      ...currentResolve,
+      alias: {
+        ...currentAlias,
+        // Prevent Webpack from trying to resolve client/src imports
+        '@/client/src': false,
+      },
+    };
+  }
+
+  return config;
+}
+
 const nextConfig = {
   // Monorepo - Backend NestJS séparé sur port 5001
   output: 'standalone',
@@ -112,20 +149,7 @@ const nextConfig = {
   // Note: Pour utiliser Turbopack en build, supprimer cette section
   // et utiliser `next build --turbopack`
   // Avec cette config webpack, utiliser `next build --webpack`
-  webpack: (config, { isServer }) => {
-    config.externals = [...(config.externals || []), 'bufferutil', 'utf-8-validate'];
-
-    // Exclude client/src from compilation except when explicitly imported
-    if (!isServer) {
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        // Prevent Webpack from trying to resolve client/src imports
-        '@/client/src': false,
-      };
-    }
-
-    return config;
-  },
+  webpack: configureWebpack,
 
   // Désactiver x-powered-by header
   poweredByHeader: false,

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertUserInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -15,7 +16,7 @@ describe('server/storage.js wave23 locke', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'getUser').mockResolvedValue({ success: true, data: null });
 
-    const input = { email: 'wave23@example.com' } as unknown as import('../../../shared/schema').InsertUser;
+    const input = makeInsertUserInput({ email: 'wave23@example.com'  });
     const result = await storage.createUser(input);
 
     expect(result.success).toBe(false);

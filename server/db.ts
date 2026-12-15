@@ -16,25 +16,20 @@ import { DatabaseResilience } from "./lib/db-resilience";
  * - Neon: contient "neon.tech" (utilise neon-serverless)
  * - Supabase/Standard PostgreSQL: format postgresql:// standard (utilise node-postgres)
  */
-function detectDatabaseProvider(): 'neon' | 'standard' {
-  const databaseUrl = process.env.DATABASE_URL;
-  
+function detectDatabaseConfig(): { provider: 'neon' | 'standard'; databaseUrl: string } {
+  const databaseUrl = process.env['DATABASE_URL'];
   if (!databaseUrl) {
     throw new Error(
       "DATABASE_URL must be set. Did you forget to provision a database?",
     );
   }
-
-  // Détection Neon (serverless avec WebSocket)
-  if (databaseUrl.includes('neon.tech')) {
-    return 'neon';
-  }
-
-  // Tout le reste est considéré comme PostgreSQL standard (Supabase ou autre)
-  return 'standard';
+  return {
+    provider: databaseUrl.includes('neon.tech') ? 'neon' : 'standard',
+    databaseUrl,
+  };
 }
 
-const dbProvider = detectDatabaseProvider();
+const { provider: dbProvider, databaseUrl: detectedDatabaseUrl } = detectDatabaseConfig();
 
 // Configuration Neon (seulement si provider est Neon)
 if (dbProvider === 'neon') {
@@ -55,7 +50,7 @@ if (dbProvider === 'neon') {
  * - Testing: Min 1, Max 2 connexions (isolation)
  */
 const getPoolConfig = () => {
-  const env = process.env.NODE_ENV || 'development';
+  const env: string = process.env.NODE_ENV || 'development';
   const isProduction = env === 'production';
 
   if (isProduction) {
@@ -93,121 +88,95 @@ const getPoolConfig = () => {
 
 const poolConfig = getPoolConfig();
 
-let pool: NeonPool | PgPool;
-let dbResilience: DatabaseResilience;
+const neonPool = dbProvider === 'neon'
+  ? new NeonPool({
+      connectionString: detectedDatabaseUrl,
+      max: poolConfig.max,
+      min: poolConfig.min,
+      idleTimeoutMillis: poolConfig.idleTimeoutMillis,
+      connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
+      maxUses: poolConfig.maxUses,
+      allowExitOnIdle: false, // Important pour serverless
+    })
+  : null;
 
-if (dbProvider === 'neon') {
-  // Pool Neon (serverless avec WebSocket)
-  // Documentation: https://neon.tech/docs/connect/connection-pooling
-  const neonPool = new NeonPool({
-    connectionString: process.env.DATABASE_URL!,
-    max: poolConfig.max,
-    min: poolConfig.min,
-    idleTimeoutMillis: poolConfig.idleTimeoutMillis,
-    connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
-    maxUses: poolConfig.maxUses,
-    allowExitOnIdle: false, // Important pour serverless
-  });
-  pool = neonPool;
-  dbResilience = new DatabaseResilience(neonPool, 'neon-database');
-} else {
-  // Pool PostgreSQL standard (Supabase ou autre)
-  const pgPool = new PgPool({
-    connectionString: process.env.DATABASE_URL!,
-    max: poolConfig.max,
-    min: poolConfig.min,
-    idleTimeoutMillis: poolConfig.idleTimeoutMillis,
-    connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
-    application_name: 'komuno-app',
-  });
-  pool = pgPool;
-  dbResilience = new DatabaseResilience(pgPool, 'postgresql-database');
-}
+const pgPool = neonPool
+  ? null
+  : new PgPool({
+      connectionString: detectedDatabaseUrl,
+      max: poolConfig.max,
+      min: poolConfig.min,
+      idleTimeoutMillis: poolConfig.idleTimeoutMillis,
+      connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
+      application_name: 'komuno-app',
+    });
 
-export { pool, dbResilience };
+const activePool: NeonPool | PgPool = neonPool ?? pgPool ?? (() => {
+  throw new Error('Failed to initialize PostgreSQL connection pool');
+})();
+
+export const pool: NeonPool | PgPool = activePool;
+export const dbResilience = new DatabaseResilience(
+  activePool,
+  neonPool ? 'neon-database' : 'postgresql-database',
+);
 
 // Gestionnaire d'événements pour le monitoring du pool (logs réduits)
 if (process.env.NODE_ENV === 'development') {
-  if (dbProvider === 'neon') {
-    (pool as NeonPool).on('connect', () => {
-      const stats = { totalCount: (pool as NeonPool).totalCount };
-      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${stats.totalCount})`);
+  if (neonPool) {
+    neonPool.on('connect', () => {
+      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${neonPool.totalCount})`);
     });
-    
-    (pool as NeonPool).on('remove', () => {
-      const stats = { totalCount: (pool as NeonPool).totalCount };
-      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${stats.totalCount})`);
+    neonPool.on('remove', () => {
+      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${neonPool.totalCount})`);
     });
-  } else {
-    (pool as PgPool).on('connect', () => {
-      const stats = { totalCount: (pool as PgPool).totalCount };
-      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${stats.totalCount})`);
+  } else if (pgPool) {
+    pgPool.on('connect', () => {
+      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
     });
-    
-    (pool as PgPool).on('remove', () => {
-      const stats = { totalCount: (pool as PgPool).totalCount };
-      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${stats.totalCount})`);
+    pgPool.on('remove', () => {
+      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
     });
   }
 }
 
-// Gestion des erreurs du pool (compatible Neon et pg)
-if (dbProvider === 'neon') {
-  (pool as NeonPool).on('error', (err: Error, _client: unknown) => {
-    const stats = {
-      totalCount: (pool as NeonPool).totalCount,
-      idleCount: (pool as NeonPool).idleCount,
-      waitingCount: (pool as NeonPool).waitingCount
-    };
-    
-    logger.error('CRITICAL: Database pool error', {
-      type: 'dbPoolError',
-      provider: dbProvider,
-      message: err.message,
-      stack: err.stack,
-      timestamp: new Date().toISOString(),
-      poolStats: stats
-    });
-  });
-} else {
-  (pool as PgPool).on('error', (err: Error, _client: unknown) => {
-    const stats = {
-      totalCount: (pool as PgPool).totalCount,
-      idleCount: (pool as PgPool).idleCount,
-      waitingCount: (pool as PgPool).waitingCount
-    };
-    
-    logger.error('CRITICAL: Database pool error', {
-      type: 'dbPoolError',
-      provider: dbProvider,
-      message: err.message,
-      stack: err.stack,
-      timestamp: new Date().toISOString(),
-      poolStats: stats
-    });
+function logPoolError(err: Error, targetPool: NeonPool | PgPool) {
+  logger.error('CRITICAL: Database pool error', {
+    type: 'dbPoolError',
+    provider: dbProvider,
+    message: err.message,
+    stack: err.stack,
+    timestamp: new Date().toISOString(),
+    poolStats: {
+      totalCount: targetPool.totalCount,
+      idleCount: targetPool.idleCount,
+      waitingCount: targetPool.waitingCount,
+    },
   });
 }
 
-// Configuration Drizzle avec optimisations
-export const db = dbProvider === 'neon'
-  ? drizzleNeon({ 
-      client: pool as NeonPool, 
-      schema,
-      logger: process.env.NODE_ENV === 'development' ? {
-        logQuery: (query, _params) => {
-          console.log(`[DB Query] ${query.slice(0, 100)}...`);
-        }
-      } : false
-    })
-  : drizzlePg({ 
-      client: pool as PgPool, 
-      schema,
-      logger: process.env.NODE_ENV === 'development' ? {
-        logQuery: (query, _params) => {
-          console.log(`[DB Query] ${query.slice(0, 100)}...`);
-        }
-      } : false
-    });
+if (neonPool) {
+  neonPool.on('error', (err: Error, _client: unknown) => logPoolError(err, neonPool));
+} else if (pgPool) {
+  pgPool.on('error', (err: Error, _client: unknown) => logPoolError(err, pgPool));
+}
+
+const queryLogger = process.env.NODE_ENV === 'development'
+  ? {
+      logQuery: (query: string) => {
+        console.log(`[DB Query] ${query.slice(0, 100)}...`);
+      },
+    }
+  : false;
+
+export const db = neonPool
+  ? drizzleNeon({ client: neonPool, schema, logger: queryLogger })
+  : pgPool
+    ? drizzlePg({ client: pgPool, schema, logger: queryLogger })
+    : (() => {
+        throw new Error('Failed to initialize Drizzle database instance');
+      })();
+
 
 // Profils de timeout pour différents types de requêtes
 export const QUERY_TIMEOUT_PROFILES = {
@@ -271,16 +240,16 @@ export async function runDbQuery<T>(
 export const getPoolStats = () => {
   const poolCfg = getPoolConfig();
 
-  const stats = dbProvider === 'neon'
+  const stats = neonPool
     ? {
-        totalCount: (pool as NeonPool).totalCount,
-        idleCount: (pool as NeonPool).idleCount,
-        waitingCount: (pool as NeonPool).waitingCount,
+        totalCount: neonPool.totalCount,
+        idleCount: neonPool.idleCount,
+        waitingCount: neonPool.waitingCount,
       }
     : {
-        totalCount: (pool as PgPool).totalCount,
-        idleCount: (pool as PgPool).idleCount,
-        waitingCount: (pool as PgPool).waitingCount,
+        totalCount: pool.totalCount,
+        idleCount: pool.idleCount,
+        waitingCount: pool.waitingCount,
       };
 
   // Calcul du taux d'utilisation

@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 41 - stubborn line proof + forecast schema defaults', () => {
@@ -65,8 +69,8 @@ describe('shared/schema.js iteration 41 - stubborn line proof + forecast schema 
   });
 
   it('proves branding refine executes JSON.parse success and catch branches (lines 1600-1605)', () => {
-    const realParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const realParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration41-force-catch') {
         throw new SyntaxError('iteration41 catch branch');
       }

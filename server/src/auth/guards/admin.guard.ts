@@ -9,7 +9,10 @@ import { attachDemoUser, isDemoModeEnabled } from '../demo-user';
 @Injectable()
 export class AdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<{
+      user?: { role?: unknown };
+      isAuthenticated?: () => boolean;
+    }>();
 
     if (isDemoModeEnabled()) {
       attachDemoUser(request);
@@ -28,8 +31,8 @@ export class AdminGuard implements CanActivate {
     }
 
     // Vérifier le rôle admin
-    const userRole = user.role as string;
-    const isAdmin = Object.values(ADMIN_ROLES).includes(userRole as typeof ADMIN_ROLES[keyof typeof ADMIN_ROLES]);
+    const validRoles: readonly string[] = Object.values(ADMIN_ROLES);
+    const isAdmin = typeof user.role === 'string' && validRoles.includes(user.role);
 
     if (!isAdmin) {
       throw new ForbiddenException('Admin access required');

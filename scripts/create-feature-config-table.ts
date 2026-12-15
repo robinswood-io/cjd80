@@ -5,12 +5,13 @@ import * as dotenv from "dotenv";
 
 dotenv.config();
 
-if (!process.env.DATABASE_URL) {
+const databaseUrl = process.env['DATABASE_URL'];
+if (!databaseUrl) {
   throw new Error("DATABASE_URL is not set");
 }
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl,
 });
 
 const db = drizzle(pool);
@@ -58,7 +59,7 @@ createFeatureConfigTable()
     console.log("✅ Migration completed successfully!");
     process.exit(0);
   })
-  .catch((error) => {
+  .catch((error: unknown) => {
     console.error("❌ Migration failed:", error);
     process.exit(1);
   });

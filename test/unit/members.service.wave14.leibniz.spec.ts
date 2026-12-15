@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave14 Leibniz - MembersService.assignTagToMember storage failure branch', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave14 Leibniz - MembersService.assignTagToMember storage failure bran
   beforeEach(() => {
     assignTagToMemberMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         assignTagToMember: assignTagToMemberMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,13 +23,12 @@ describe('Wave14 Leibniz - MembersService.assignTagToMember storage failure bran
       error: new Error('assignment failed'),
     });
 
-    await expect(
+    await expectRejection(
       service.assignTagToMember(
         'member@example.com',
         { tagId: '550e8400-e29b-41d4-a716-446655440000' },
         'admin@example.com',
-      ),
-    ).rejects.toThrow(BadRequestException);
+      ), BadRequestException);
 
     expect(assignTagToMemberMock).toHaveBeenCalledWith({
       memberEmail: 'member@example.com',

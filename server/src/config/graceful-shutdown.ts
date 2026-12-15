@@ -1,7 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '../../lib/logger';
-import { db, pool } from '../../db';
 
 /**
  * Configuration du graceful shutdown pour l'application
@@ -20,7 +19,7 @@ export function setupGracefulShutdown(app: INestApplication) {
     logger.info(`[Graceful Shutdown] Signal ${signal} reçu, début de l'arrêt gracieux...`);
     
     // Marquer l'application comme "not ready" pour les health checks
-    process.env.APP_SHUTTING_DOWN = 'true';
+    process.env['APP_SHUTTING_DOWN'] = 'true';
     
     try {
       // 1. Arrêter d'accepter de nouvelles connexions
@@ -48,13 +47,13 @@ export function setupGracefulShutdown(app: INestApplication) {
   };
   
   // Écouter les signaux système
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => { void shutdown('SIGTERM'); });
+  process.on('SIGINT', () => { void shutdown('SIGINT'); });
   
   // Gérer les erreurs non catchées
   process.on('uncaughtException', (error) => {
     logger.error('[Uncaught Exception] Erreur non gérée détectée', { error });
-    shutdown('UNCAUGHT_EXCEPTION');
+    void shutdown('UNCAUGHT_EXCEPTION');
   });
   
   process.on('unhandledRejection', (reason, promise) => {
@@ -64,7 +63,7 @@ export function setupGracefulShutdown(app: INestApplication) {
     });
     // Ne pas arrêter l'application pour une rejection non gérée en production
     if (process.env.NODE_ENV !== 'production') {
-      shutdown('UNHANDLED_REJECTION');
+      void shutdown('UNHANDLED_REJECTION');
     }
   });
   
@@ -75,8 +74,8 @@ export function setupGracefulShutdown(app: INestApplication) {
  * Middleware pour rejeter les requêtes pendant le shutdown
  */
 export function rejectDuringShutdown() {
-  return (req: Request, res: Response, next: NextFunction) => {
-    if (process.env.APP_SHUTTING_DOWN === 'true') {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    if (process.env['APP_SHUTTING_DOWN'] === 'true') {
       res.status(503).json({
         error: 'Service Unavailable',
         message: 'Server is shutting down',

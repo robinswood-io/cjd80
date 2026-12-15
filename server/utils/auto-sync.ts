@@ -29,8 +29,9 @@ export async function autoSyncAllDevelopmentRequests(): Promise<void> {
 
     // Synchroniser chaque demande
     for (const request of requestsWithGitHub) {
+      if (!request.githubIssueNumber) continue;
       try {
-        const githubStatus = await syncGitHubIssueStatus(request.githubIssueNumber!);
+        const githubStatus = await syncGitHubIssueStatus(request.githubIssueNumber);
         
         if (githubStatus) {
           const nextStatus = statusFromGitHub(githubStatus.status, githubStatus.labels);
@@ -89,12 +90,12 @@ export function startAutoSync(): void {
   
   // Première synchronisation après 5 minutes de démarrage
   setTimeout(() => {
-    autoSyncAllDevelopmentRequests();
+    void autoSyncAllDevelopmentRequests();
   }, 5 * 60 * 1000);
   
   // Ensuite toutes les heures
   setInterval(() => {
-    autoSyncAllDevelopmentRequests();
+    void autoSyncAllDevelopmentRequests();
   }, SYNC_INTERVAL);
   
   console.log("[Auto-Sync] Système de synchronisation automatique configuré");

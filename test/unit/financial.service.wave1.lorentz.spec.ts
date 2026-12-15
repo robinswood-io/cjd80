@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type SuccessResult<T> = { success: true; data: T };
 type FailureResult = { success: false; error?: Error };
@@ -15,8 +15,8 @@ type SubscriptionType = {
 };
 
 type StorageMock = {
-  getSubscriptionTypes: ReturnType<typeof vi.fn<[boolean], Promise<SuccessResult<SubscriptionType[]> | FailureResult>>>;
-  getSubscriptionTypeById: ReturnType<typeof vi.fn<[string], Promise<SuccessResult<SubscriptionType> | FailureResult>>>;
+  getSubscriptionTypes: ReturnType<typeof vi.fn<(arg0: boolean) => Promise<SuccessResult<SubscriptionType[]> | FailureResult>>>;
+  getSubscriptionTypeById: ReturnType<typeof vi.fn<(arg0: string) => Promise<SuccessResult<SubscriptionType> | FailureResult>>>;
 };
 
 describe('FinancialService wave1 lorentz - targeted branches', () => {
@@ -29,9 +29,7 @@ describe('FinancialService wave1 lorentz - targeted branches', () => {
       getSubscriptionTypeById: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -53,7 +51,8 @@ describe('FinancialService wave1 lorentz - targeted branches', () => {
     const result = await service.getSubscriptionTypes();
 
     expect(storageMock.getSubscriptionTypes).toHaveBeenCalledWith(false);
-    expect(result).toEqual({
+    const actualResult: unknown = result;
+    expect(actualResult).toEqual({
       success: true,
       data: [
         {
@@ -70,14 +69,14 @@ describe('FinancialService wave1 lorentz - targeted branches', () => {
   it('throws BadRequestException with fallback message when getSubscriptionTypes fails without error property', async () => {
     storageMock.getSubscriptionTypes.mockResolvedValue({ success: false });
 
-    await expect(service.getSubscriptionTypes(true)).rejects.toThrow(BadRequestException);
-    await expect(service.getSubscriptionTypes(true)).rejects.toThrow('Unknown error');
+    await expectRejection(service.getSubscriptionTypes(true), BadRequestException);
+    await expectRejection(service.getSubscriptionTypes(true), 'Unknown error');
   });
 
   it('throws NotFoundException with fallback message when getSubscriptionTypeById fails without error property', async () => {
     storageMock.getSubscriptionTypeById.mockResolvedValue({ success: false });
 
-    await expect(service.getSubscriptionTypeById('missing-id')).rejects.toThrow(NotFoundException);
-    await expect(service.getSubscriptionTypeById('missing-id')).rejects.toThrow('Unknown error');
+    await expectRejection(service.getSubscriptionTypeById('missing-id'), NotFoundException);
+    await expectRejection(service.getSubscriptionTypeById('missing-id'), 'Unknown error');
   });
 });

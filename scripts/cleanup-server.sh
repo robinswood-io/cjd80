@@ -43,7 +43,7 @@ if [ -d "/docker/cjd80" ]; then
   cd /docker/cjd80
   
   # Garder les 3 dernières images (latest + 2 dernières versions)
-  docker images ghcr.io/aoleon/cjd80 --format "{{.Tag}}" | grep -v "latest" | sort -V | head -n -2 | while read tag; do
+  docker images ghcr.io/aoleon/cjd80 --format "{{.Tag}}" | grep -v "latest" | sort -V | head -n -2 | while read -r tag; do
     echo "  Suppression de l'image: ghcr.io/aoleon/cjd80:$tag"
     docker rmi "ghcr.io/aoleon/cjd80:$tag" || true
   done

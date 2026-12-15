@@ -31,7 +31,7 @@ function addOrigin(origins: Set<string>, value: string | null | undefined) {
 export function getAllowedCorsOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
   const origins = new Set<string>();
 
-  for (const raw of (env.CORS_ORIGIN ?? '').split(',')) {
+  for (const raw of (env['CORS_ORIGIN'] ?? '').split(',')) {
     addOrigin(origins, raw);
   }
 
@@ -39,9 +39,9 @@ export function getAllowedCorsOrigins(env: NodeJS.ProcessEnv = process.env): str
     addOrigin(origins, env[key]);
   }
 
-  if (env.DOMAIN) {
-    addOrigin(origins, `https://${env.DOMAIN}`);
-    addOrigin(origins, `https://www.${env.DOMAIN}`);
+  if (env['DOMAIN']) {
+    addOrigin(origins, `https://${env['DOMAIN']}`);
+    addOrigin(origins, `https://www.${env['DOMAIN']}`);
   }
 
   if (env.NODE_ENV !== 'production') {

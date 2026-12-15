@@ -1,41 +1,35 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys, patchMethod, restorePatchedMethods } from '../../utils/bun-test-compat';
 
-type ErrorsModule = typeof import('../../../shared/errors.js');
+type ErrorsModule = typeof import('../../../shared/errors');
 
 type CaptureStackTraceFn = (targetObject: object, constructorOpt?: Function) => void;
 
-const cjsRequire = createRequire(import.meta.url);
-const errorsModulePath = cjsRequire.resolve('../../../shared/errors.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const errorsModulePath = cjsRequire.resolve('../../../shared/errors.ts');
 
 function loadErrorsModule(): ErrorsModule {
   delete cjsRequire.cache[errorsModulePath];
-  return cjsRequire(errorsModulePath) as ErrorsModule;
+  const loaded = cjsRequire(errorsModulePath);
+  if (!hasObjectKeys<ErrorsModule>(loaded, ['ApiError', 'NotFoundError'])) {
+    throw new Error('Failed to load shared/errors module');
+  }
+  return loaded;
 }
 
 describe('shared/errors.js - iteration 12', () => {
-  let originalCaptureStackTrace: typeof Error.captureStackTrace;
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    originalCaptureStackTrace = Error.captureStackTrace;
   });
 
   afterEach(() => {
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: originalCaptureStackTrace,
-      configurable: true,
-      writable: true,
-    });
+    restorePatchedMethods();
   });
 
   it('ApiError sets status/message/code/name and calls captureStackTrace when available', () => {
     const captureSpy = vi.fn<CaptureStackTraceFn>();
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: captureSpy,
-      configurable: true,
-      writable: true,
-    });
+    patchMethod(Error, 'captureStackTrace', captureSpy);
 
     const { ApiError } = loadErrorsModule();
     const error = new ApiError(418, 'I am a teapot', 'TEAPOT');
@@ -51,11 +45,7 @@ describe('shared/errors.js - iteration 12', () => {
   });
 
   it('ApiError still initializes correctly when captureStackTrace is unavailable', () => {
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
+    patchMethod(Error, 'captureStackTrace', undefined);
 
     const { ApiError } = loadErrorsModule();
     const error = new ApiError(500, 'Boom', 'E500');

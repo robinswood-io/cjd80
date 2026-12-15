@@ -4,9 +4,9 @@ import { eq } from 'drizzle-orm';
 import { pushSubscriptions } from '../shared/schema';
 import { logger } from './lib/logger';
 
-const VAPID_PUBLIC_KEY = (process.env.VAPID_PUBLIC_KEY ?? '').trim();
-const VAPID_PRIVATE_KEY = (process.env.VAPID_PRIVATE_KEY ?? '').trim();
-const VAPID_SUBJECT = (process.env.VAPID_SUBJECT ?? '').trim();
+const VAPID_PUBLIC_KEY = (process.env['VAPID_PUBLIC_KEY'] ?? '').trim();
+const VAPID_PRIVATE_KEY = (process.env['VAPID_PRIVATE_KEY'] ?? '').trim();
+const VAPID_SUBJECT = (process.env['VAPID_SUBJECT'] ?? '').trim();
 const hasVapidConfig = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY && VAPID_SUBJECT);
 const PERMANENT_SUBSCRIPTION_ERROR_CODES = new Set([400, 404, 410]);
 
@@ -30,12 +30,12 @@ if (hasVapidConfig) {
 }
 
 interface PushSubscription {
-  id?: string;
+  id?: string | undefined;
   endpoint: string;
   p256dh: string;
   auth: string;
-  userId?: string;
-  createdAt?: Date;
+  userId?: string | undefined;
+  createdAt?: Date | undefined;
 }
 
 interface NotificationPayload {
@@ -56,12 +56,9 @@ export class NotificationService {
   private subscriptions: Map<string, PushSubscription> = new Map();
   private isLoaded: boolean = false;
   private loadingPromise: Promise<void> | null = null;
-  private readonly batchSize = this.resolveBatchSize(process.env.PUSH_BATCH_SIZE);
+  private readonly batchSize = this.resolveBatchSize(process.env['PUSH_BATCH_SIZE']);
 
-  constructor() {
-    // Ne rien charger dans le constructor pour éviter de bloquer le démarrage
-    // Les abonnements seront chargés en background au premier accès
-  }
+  // Les abonnements seront chargés en background au premier accès
 
   /**
    * Charge les abonnements en background avec timeout court et fallback gracieux
@@ -125,7 +122,7 @@ export class NotificationService {
    * Démarre le chargement des abonnements en arrière-plan (non-bloquant)
    */
   startBackgroundLoad(): void {
-    this.loadSubscriptions().catch(error => {
+    this.loadSubscriptions().catch((error: unknown) => {
       logger.error('[Notifications] Erreur fatale lors du chargement background', { error });
     });
   }
@@ -277,14 +274,32 @@ export class NotificationService {
         }
       };
 
+      const safeIcon =
+        typeof payload.icon === 'string' && payload.icon.trim().length > 0
+          ? payload.icon
+          : '/icon-192.svg';
+      const safeBadge =
+        typeof payload.badge === 'string' && payload.badge.trim().length > 0
+          ? payload.badge
+          : '/icon-192.svg';
+      const safeTag =
+        typeof payload.tag === 'string' && payload.tag.trim().length > 0
+          ? payload.tag
+          : 'default';
+      const safeData =
+        typeof payload.data === 'object' && payload.data !== null && !Array.isArray(payload.data)
+          ? payload.data
+          : {};
+      const safeActions = Array.isArray(payload.actions) ? payload.actions : [];
+
       const notificationPayload = JSON.stringify({
         title: payload.title,
         body: payload.body,
-        icon: payload.icon || '/icon-192.svg',
-        badge: payload.badge || '/icon-192.svg',
-        tag: payload.tag || 'default',
-        data: payload.data || {},
-        actions: payload.actions || []
+        icon: safeIcon,
+        badge: safeBadge,
+        tag: safeTag,
+        data: safeData,
+        actions: safeActions,
       });
 
       await webpush.sendNotification(pushConfig, notificationPayload, {
@@ -373,7 +388,7 @@ export class NotificationService {
   }
 
   async notifyIdeaStatusChange(idea: { title: string; status: string; proposedBy: string }): Promise<void> {
-    const statusMessages = {
+    const statusMessages: Record<string, string> = {
       'approuvée': '✅ Votre idée a été approuvée',
       'rejetée': '❌ Votre idée a été rejetée',
       'en_cours_etude': '🔍 Votre idée est en cours d\'étude',
@@ -381,7 +396,7 @@ export class NotificationService {
       'réalisée': '🎉 Votre idée a été réalisée'
     };
 
-    const title = statusMessages[idea.status as keyof typeof statusMessages] || 'Statut de votre idée mis à jour';
+    const title = statusMessages[idea.status] || 'Statut de votre idée mis à jour';
 
     await this.sendToAll({
       title,
@@ -420,8 +435,15 @@ export class NotificationService {
     if (typeof error !== 'object' || error === null) {
       return null;
     }
-    const maybeStatusCode = (error as { statusCode?: unknown }).statusCode;
-    return typeof maybeStatusCode === 'number' ? maybeStatusCode : null;
+    const maybeStatusCode: unknown = Reflect.get(error, 'statusCode');
+    if (typeof maybeStatusCode === 'number') {
+      return maybeStatusCode;
+    }
+    if (typeof maybeStatusCode === 'string') {
+      const parsedStatusCode = Number.parseInt(maybeStatusCode, 10);
+      return Number.isFinite(parsedStatusCode) ? parsedStatusCode : null;
+    }
+    return null;
   }
 }
 

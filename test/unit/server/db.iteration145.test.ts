@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -24,14 +24,12 @@ describe('server/db.js iteration145 targeted uncovered branches', () => {
 
     expect(setup.neonConfigRef.webSocketConstructor).toBeDefined();
     expect(setup.neonConfigRef.poolQueryViaFetch).toBe(true);
-    const fetchEndpoint = setup.neonConfigRef.fetchEndpoint as ((host: string) => string) | undefined;
-    expect(fetchEndpoint?.('api.neon.tech')).toBe('https://api.neon.tech/sql');
+    const fetchEndpoint = setup.neonConfigRef.fetchEndpoint;
+    expect(typeof fetchEndpoint === 'function' ? fetchEndpoint('api.neon.tech') : undefined).toBe('https://api.neon.tech/sql');
 
-    const drizzleConfig = setup.drizzleNeonMock.mock.calls[0]?.[0] as
-      | { logger: false | { logQuery: (query: string, params: unknown[]) => void } }
-      | undefined;
+    const drizzleConfig = setup.drizzleNeonMock.mock.calls[0]?.[0];
     expect(drizzleConfig).toBeDefined();
-    if (drizzleConfig && drizzleConfig.logger && drizzleConfig.logger !== false) {
+    if (drizzleConfig && typeof drizzleConfig.logger === 'object') {
       drizzleConfig.logger.logQuery('SELECT * FROM very_long_table_name_that_will_be_sliced_1234567890', []);
     }
 
@@ -45,9 +43,7 @@ describe('server/db.js iteration145 targeted uncovered branches', () => {
       stats: { totalCount: 15, idleCount: 0, waitingCount: 0 },
     });
 
-    const options = setup.pgPools[0]?.options as
-      | { max?: number; min?: number; connectionTimeoutMillis?: number; idleTimeoutMillis?: number }
-      | undefined;
+    const options = setup.pgPools[0]?.options;
     expect(options?.max).toBe(20);
     expect(options?.min).toBe(5);
     expect(options?.connectionTimeoutMillis).toBe(30000);
@@ -77,11 +73,7 @@ describe('server/db.js iteration145 targeted uncovered branches', () => {
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'testing',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    const sigtermHandler = processOnMock.mock.calls.find(([eventName]) => eventName === 'SIGTERM')?.[1] as
-      | (() => Promise<void>)
-      | undefined;
+    const sigtermHandler = setup.getSignalHandler('SIGTERM');
 
     expect(sigtermHandler).toBeDefined();
     await sigtermHandler?.();

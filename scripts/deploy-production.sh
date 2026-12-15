@@ -15,10 +15,10 @@ NC='\033[0m' # No Color
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-COMPOSE_FILE="${PROJECT_ROOT}/docker-compose.yml"
 ENV_FILE="${PROJECT_ROOT}/.env"
 BACKUP_DIR="${PROJECT_ROOT}/backups"
 LOG_FILE="${PROJECT_ROOT}/logs/deploy-$(date +%Y%m%d-%H%M%S).log"
+COMPOSE_FILE="${PROJECT_ROOT}/docker-compose.yml"
 
 # Créer le dossier de logs si nécessaire
 mkdir -p "$(dirname "$LOG_FILE")"
@@ -28,25 +28,26 @@ mkdir -p "$BACKUP_DIR"
 log() {
     local level=$1
     shift
-    local message="$@"
-    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+    local message="$*"
+    local timestamp
+    timestamp=$(date '+%Y-%m-%d %H:%M:%S')
     echo -e "${timestamp} [${level}] ${message}" | tee -a "$LOG_FILE"
 }
 
 log_info() {
-    log "INFO" "${BLUE}$@${NC}"
+    log "INFO" "${BLUE}$*${NC}"
 }
 
 log_success() {
-    log "SUCCESS" "${GREEN}✅ $@${NC}"
+    log "SUCCESS" "${GREEN}✅ $*${NC}"
 }
 
 log_warning() {
-    log "WARNING" "${YELLOW}⚠️  $@${NC}"
+    log "WARNING" "${YELLOW}⚠️  $*${NC}"
 }
 
 log_error() {
-    log "ERROR" "${RED}❌ $@${NC}"
+    log "ERROR" "${RED}❌ $*${NC}"
 }
 
 # Fonction d'erreur avec cleanup
@@ -62,7 +63,7 @@ trap 'error_exit "Une erreur est survenue à la ligne $LINENO"' ERR
 # ===================================
 # 1. PRE-FLIGHT CHECKS
 # ===================================
-log_info "==========================================
+log_info "=========================================="
 log_info "🚀 DÉMARRAGE DU DÉPLOIEMENT PRODUCTION"
 log_info "=========================================="
 
@@ -85,14 +86,15 @@ if ! docker ps &> /dev/null; then
 fi
 
 # Vérifier docker compose
-if ! command -v docker compose &> /dev/null; then
+if ! docker compose version &> /dev/null; then
     error_exit "docker compose n'est pas installé"
 fi
 
-# Vérifier le fichier .env
+# Vérifier que le fichier .env existe
 if [[ ! -f "$ENV_FILE" ]]; then
     error_exit "Fichier .env manquant. Créez-le depuis .env.example"
 fi
+echo "Validation de ${ENV_FILE}..." >> "$LOG_FILE"
 
 # Vérifier les variables critiques
 required_vars=("DATABASE_URL" "SESSION_SECRET" "AUTHENTIK_CLIENT_ID" "AUTHENTIK_CLIENT_SECRET")
@@ -128,7 +130,7 @@ else
 fi
 
 # Nettoyer les vieux backups (garder les 10 derniers)
-ls -t "${BACKUP_DIR}"/db-backup-*.sql.gz 2>/dev/null | tail -n +11 | xargs -r rm
+find "${BACKUP_DIR}" -maxdepth 1 -name 'db-backup-*.sql.gz' -type f -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +11 | cut -d' ' -f2- | xargs -r rm
 log_info "Anciens backups nettoyés (gardé les 10 derniers)"
 
 # ===================================
@@ -166,14 +168,11 @@ log_info "🏥 Étape 4/10: Health check de l'application actuelle..."
 if docker ps | grep -q "cjd-app"; then
     if curl -sf http://localhost:5000/api/health > /dev/null 2>&1; then
         log_success "Application actuelle est healthy"
-        CURRENT_HEALTHY=true
     else
         log_warning "Application actuelle n'est pas healthy"
-        CURRENT_HEALTHY=false
     fi
 else
     log_info "Aucune application en cours d'exécution"
-    CURRENT_HEALTHY=false
 fi
 
 # ===================================

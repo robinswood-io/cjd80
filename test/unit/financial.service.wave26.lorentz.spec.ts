@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 type SubscriptionData = {
   id: string;
@@ -11,7 +11,7 @@ type SubscriptionData = {
 type SuccessResult = { success: true; data: SubscriptionData[] };
 
 type StorageMock = {
-  getSubscriptions: ReturnType<typeof vi.fn<[({ year?: number; status?: string; memberEmail?: string } | undefined)], Promise<SuccessResult>>>;
+  getSubscriptions: ReturnType<typeof vi.fn<(arg0?: ({ year?: number; status?: string; memberEmail?: string } | undefined)) => Promise<SuccessResult>>>;
 };
 
 describe('FinancialService wave26 lorentz - getSubscriptions undefined-options success branch', () => {
@@ -20,7 +20,7 @@ describe('FinancialService wave26 lorentz - getSubscriptions undefined-options s
 
   beforeEach(() => {
     storageMock = { getSubscriptions: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
@@ -34,6 +34,7 @@ describe('FinancialService wave26 lorentz - getSubscriptions undefined-options s
     const result = await service.getSubscriptions(undefined);
 
     expect(storageMock.getSubscriptions).toHaveBeenCalledWith(undefined);
-    expect(result).toEqual(payload);
+    const actualResult: unknown = result;
+    expect(actualResult).toEqual(payload);
   });
 });

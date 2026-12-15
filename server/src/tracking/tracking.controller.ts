@@ -60,7 +60,15 @@ export class TrackingController {
     @Query('endDate') endDate?: string,
     @Query('limit') limit?: string,
   ) {
-    const options: Record<string, string | number | boolean> = {};
+    const options: {
+      entityType?: 'member' | 'patron';
+      entityId?: string;
+      entityEmail?: string;
+      metricType?: string;
+      startDate?: string;
+      endDate?: string;
+      limit?: number;
+    } = {};
     if (entityType) options.entityType = entityType;
     if (entityId) options.entityId = entityId;
     if (entityEmail) options.entityEmail = entityEmail;
@@ -121,7 +129,14 @@ export class TrackingController {
     @Query('severity') severity?: string,
     @Query('limit') limit?: string,
   ) {
-    const options: Record<string, string | number | boolean> = {};
+    const options: {
+      entityType?: 'member' | 'patron';
+      entityId?: string;
+      isRead?: boolean;
+      isResolved?: boolean;
+      severity?: string;
+      limit?: number;
+    } = {};
     if (entityType) options.entityType = entityType;
     if (entityId) options.entityId = entityId;
     if (isRead !== undefined) options.isRead = isRead === 'true';

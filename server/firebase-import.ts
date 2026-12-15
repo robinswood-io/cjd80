@@ -1,16 +1,15 @@
-// @ts-nocheck
-// Fichier legacy pour l'import Firebase - erreurs TypeScript ignorées
+// Script d'import Firebase vers PostgreSQL
 
 import { db } from "./db";
 import { admins, ideas, votes, inscriptions } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
-interface FirebaseData {
+export interface FirebaseData {
   admins: Array<{
     id: string;
     data: {
       email: string;
-      addedBy?: string;
+      addedBy?: string | undefined;
       createdAt: string;
     };
   }>;
@@ -18,16 +17,16 @@ interface FirebaseData {
     id: string;
     data: {
       title: string;
-      description?: string;
+      description?: string | undefined;
       proposedBy: string;
       proposedByEmail: string;
       status: string;
-      votes?: number;
+      votes?: number | undefined;
       createdAt: string;
-      updatedAt?: string;
-      updatedBy?: string;
-      deadline?: string;
-      helloAssoLink?: string;
+      updatedAt?: string | undefined;
+      updatedBy?: string | undefined;
+      deadline?: string | undefined;
+      helloAssoLink?: string | undefined;
     };
   }>;
   votes: Array<{
@@ -42,12 +41,12 @@ interface FirebaseData {
   inscriptions: Array<{
     id: string;
     data: {
-      eventId?: string;
-      ideaId?: string; // Firebase utilise ideaId pour les événements
+      eventId?: string | undefined;
+      ideaId?: string | undefined; // Firebase utilise ideaId pour les événements
       name: string;
       email: string;
-      timestamp?: string;
-      createdAt?: string;
+      timestamp?: string | undefined;
+      createdAt?: string | undefined;
     };
   }>;
 }
@@ -135,7 +134,7 @@ export class FirebaseImporter {
     
     let imported = 0;
     let updated = 0;
-    let skipped = 0;
+    const skipped = 0;
     let errors = 0;
 
     for (const idea of firebaseIdeas) {

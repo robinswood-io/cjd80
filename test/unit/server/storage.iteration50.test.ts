@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createStorage, mockDb, resetStorageTestState, schema, selectBuilder } from './storage.test-helpers';
 
 describe('server/storage.js iteration 50 - generateForecasts high-confidence month branch', () => {
@@ -40,10 +40,10 @@ describe('server/storage.js iteration 50 - generateForecasts high-confidence mon
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data).toHaveLength(1);
-      expect(result.data[0].confidence).toBe('high');
-      expect(result.data[0].month).toBe(1);
-      expect(result.data[0].quarter).toBeUndefined();
-      expect(result.data[0].forecastedAmountInCents).toBe(106);
+      expect(result.data[0]?.confidence).toBe('high');
+      expect(result.data[0]?.month).toBe(1);
+      expect(result.data[0]?.quarter).toBeUndefined();
+      expect(result.data[0]?.forecastedAmountInCents).toBe(106);
     }
   });
 });

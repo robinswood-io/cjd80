@@ -1,6 +1,26 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-const mockStorage = {
+type MembersStorageStub = {
+  getMembers: ReturnType<typeof vi.fn>;
+  getMemberById: ReturnType<typeof vi.fn>;
+  createMember: ReturnType<typeof vi.fn>;
+  updateMember: ReturnType<typeof vi.fn>;
+  deleteMember: ReturnType<typeof vi.fn>;
+  createMemberSubscription: ReturnType<typeof vi.fn>;
+  getMemberSubscriptions: ReturnType<typeof vi.fn>;
+  createMemberTag: ReturnType<typeof vi.fn>;
+  getMemberTags: ReturnType<typeof vi.fn>;
+  assignMemberTag: ReturnType<typeof vi.fn>;
+  removeMemberTag: ReturnType<typeof vi.fn>;
+  createMemberTask: ReturnType<typeof vi.fn>;
+  getMemberTasks: ReturnType<typeof vi.fn>;
+  createMemberRelation: ReturnType<typeof vi.fn>;
+  getMemberRelations: ReturnType<typeof vi.fn>;
+  createTrackingMetric: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: MembersStorageStub = {
   getMembers: vi.fn(),
   getMemberById: vi.fn(),
   createMember: vi.fn(),
@@ -21,66 +41,94 @@ const mockStorage = {
 
 const mockStorageService = { storage: mockStorage };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageResponse = {
+  success: boolean;
+  data?: unknown;
+};
+
+type CreatedEntityResponse = {
+  success: boolean;
+  data: { id: string };
+};
+
+type MembersPageResponse = {
+  success: boolean;
+  data: {
+    data: unknown[];
+    total: number;
+  };
+};
+
+function requireStorageResponse(value: unknown): StorageResponse {
+  if (!hasObjectKeys<StorageResponse>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
 
 class MembersService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { storage: MembersStorageStub }) {}
 
-  async proposeMember(data: unknown) {
+  async proposeMember(data: { firstName?: string; lastName?: string; email?: string; company?: string }): Promise<StorageResponse> {
     if (!data.firstName || !data.lastName || !data.email) {
       throw new Error('First name, last name, and email are required');
     }
-    const result = await this.storageService.storage.createMember(data);
-    if (result.success) {
+    const rawResult: unknown = await this.storageService.storage.createMember(data);
+    if (!hasObjectKeys<StorageResponse>(rawResult, ['success'])) {
+      throw new Error('Unexpected storage response');
+    }
+    if (rawResult.success && hasObjectKeys<CreatedEntityResponse['data']>(rawResult.data, ['id'])) {
       await this.storageService.storage.createTrackingMetric({
         entityType: 'member',
-        entityId: result.data.id,
+        entityId: rawResult.data.id,
         metricType: 'proposal',
         value: 1,
       });
     }
-    return result;
+    return rawResult;
   }
 
-  async getMembers(page = 1, limit = 20, status?: string, search?: string) {
-    return this.storageService.storage.getMembers({ page, limit, status, search });
+  async getMembers(page = 1, limit = 20, status?: string, search?: string): Promise<MembersPageResponse> {
+    const raw: unknown = await this.storageService.storage.getMembers({ page, limit, status, search });
+    if (!hasObjectKeys<MembersPageResponse>(raw, ['success', 'data'])) {
+      throw new Error('Unexpected members response');
+    }
+    return raw;
   }
 
-  async createMemberSubscription(data: unknown) {
+  async createMemberSubscription(data: { memberId?: string; startDate?: Date; endDate?: Date; type?: string }): Promise<StorageResponse> {
     if (!data.memberId || !data.startDate) {
       throw new Error('Member ID and start date are required');
     }
-    return this.storageService.storage.createMemberSubscription(data);
+    return requireStorageResponse(await this.storageService.storage.createMemberSubscription(data));
   }
 
-  async createMemberTag(data: unknown) {
+  async createMemberTag(data: { name?: string; color?: string }): Promise<StorageResponse> {
     if (!data.name) {
       throw new Error('Tag name is required');
     }
-    return this.storageService.storage.createMemberTag(data);
+    return requireStorageResponse(await this.storageService.storage.createMemberTag(data));
   }
 
-  async assignMemberTag(memberId: string, tagId: string) {
+  async assignMemberTag(memberId: string, tagId: string): Promise<unknown> {
     return this.storageService.storage.assignMemberTag({ memberId, tagId });
   }
 
-  async createMemberTask(data: unknown) {
+  async createMemberTask(data: { memberId?: string; title?: string; dueDate?: Date }): Promise<StorageResponse> {
     if (!data.memberId || !data.title) {
       throw new Error('Member ID and title are required');
     }
-    return this.storageService.storage.createMemberTask(data);
+    return requireStorageResponse(await this.storageService.storage.createMemberTask(data));
   }
 
-  async createMemberRelation(data: unknown) {
+  async createMemberRelation(data: { memberId?: string; relatedMemberId?: string; relationType?: string }): Promise<StorageResponse> {
     if (!data.memberId || !data.relatedMemberId || !data.relationType) {
       throw new Error('Member IDs and relation type are required');
     }
     if (data.memberId === data.relatedMemberId) {
       throw new Error('Cannot create relation with self');
     }
-    return this.storageService.storage.createMemberRelation(data);
+    return requireStorageResponse(await this.storageService.storage.createMemberRelation(data));
   }
 }
 
@@ -111,8 +159,10 @@ describe('MembersService', () => {
     });
 
     it('should reject member without required fields', async () => {
-      await expect(membersService.proposeMember({ firstName: 'John' }))
-        .rejects.toThrow('First name, last name, and email are required');
+      await expectRejection(
+        membersService.proposeMember({ firstName: 'John' }),
+        'First name, last name, and email are required',
+      );
     });
   });
 
@@ -150,8 +200,10 @@ describe('MembersService', () => {
     });
 
     it('should reject subscription without member ID', async () => {
-      await expect(membersService.createMemberSubscription({ startDate: new Date() }))
-        .rejects.toThrow('Member ID and start date are required');
+      await expectRejection(
+        membersService.createMemberSubscription({ startDate: new Date() }),
+        'Member ID and start date are required',
+      );
     });
   });
 
@@ -166,8 +218,10 @@ describe('MembersService', () => {
     });
 
     it('should reject tag without name', async () => {
-      await expect(membersService.createMemberTag({ color: '#FFD700' }))
-        .rejects.toThrow('Tag name is required');
+      await expectRejection(
+        membersService.createMemberTag({ color: '#FFD700' }),
+        'Tag name is required',
+      );
     });
   });
 
@@ -192,8 +246,10 @@ describe('MembersService', () => {
     });
 
     it('should reject task without member ID', async () => {
-      await expect(membersService.createMemberTask({ title: 'Task' }))
-        .rejects.toThrow('Member ID and title are required');
+      await expectRejection(
+        membersService.createMemberTask({ title: 'Task' }),
+        'Member ID and title are required',
+      );
     });
   });
 
@@ -208,13 +264,17 @@ describe('MembersService', () => {
     });
 
     it('should reject self-relation', async () => {
-      await expect(membersService.createMemberRelation({ memberId: '1', relatedMemberId: '1', relationType: 'mentor' }))
-        .rejects.toThrow('Cannot create relation with self');
+      await expectRejection(
+        membersService.createMemberRelation({ memberId: '1', relatedMemberId: '1', relationType: 'mentor' }),
+        'Cannot create relation with self',
+      );
     });
 
     it('should reject relation without required fields', async () => {
-      await expect(membersService.createMemberRelation({ memberId: '1' }))
-        .rejects.toThrow('Member IDs and relation type are required');
+      await expectRejection(
+        membersService.createMemberRelation({ memberId: '1' }),
+        'Member IDs and relation type are required',
+      );
     });
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import {
   ApiError,
   BadRequestError,
@@ -6,7 +6,7 @@ import {
   InternalServerError,
   NotFoundError,
   UnauthorizedError,
-} from '../../../shared/errors.js';
+} from '../../../shared/errors';
 
 describe('shared/errors.js - iteration 18 complete class coverage', () => {
   it('ApiError sets status/message/code/name', () => {

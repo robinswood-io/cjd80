@@ -36,10 +36,6 @@ class EmailService {
   private config: TransporterConfig | null = null;
   private storage: IStorage | null = null;
 
-  constructor() {
-    // Initialisation différée pour permettre l'injection du storage
-  }
-
   setStorage(storage: IStorage) {
     this.storage = storage;
     void this.initializeTransporter().catch((error: unknown) => {
@@ -63,28 +59,28 @@ class EmailService {
       }
 
       // Configuration SMTP avec priorité: DB > Env vars
-      const port = this.parsePort(dbConfig?.port, process.env.SMTP_PORT);
+      const port = this.parsePort(dbConfig?.port, process.env['SMTP_PORT']);
       
       // Déterminer secure: DB > Env > Défaut basé sur le port (465=true, autres=false)
       let secure: boolean;
       if (dbConfig?.secure !== undefined) {
         secure = dbConfig.secure;
-      } else if (process.env.SMTP_SECURE !== undefined) {
-        secure = process.env.SMTP_SECURE === 'true';
+      } else if (process.env['SMTP_SECURE'] !== undefined) {
+        secure = process.env['SMTP_SECURE'] === 'true';
       } else {
         secure = port === 465; // Port 465 utilise SSL/TLS par défaut
       }
       
       this.config = {
-        host: dbConfig?.host || process.env.SMTP_HOST || 'ssl0.ovh.net',
+        host: dbConfig?.host || process.env['SMTP_HOST'] || 'ssl0.ovh.net',
         port,
         secure,
         auth: {
-          user: dbConfig?.username || process.env.SMTP_USER || '',
-          pass: dbConfig?.password || process.env.SMTP_PASSWORD || ''
+          user: dbConfig?.username || process.env['SMTP_USER'] || '',
+          pass: dbConfig?.password || process.env['SMTP_PASSWORD'] || ''
         },
-        fromName: dbConfig?.fromName || process.env.SMTP_FROM_NAME || getShortAppName(),
-        fromEmail: dbConfig?.fromEmail || process.env.SMTP_FROM_EMAIL || ''
+        fromName: dbConfig?.fromName || process.env['SMTP_FROM_NAME'] || getShortAppName(),
+        fromEmail: dbConfig?.fromEmail || process.env['SMTP_FROM_EMAIL'] || ''
       };
 
       if (!this.config.auth.user || !this.config.auth.pass) {
@@ -137,7 +133,7 @@ class EmailService {
     }
   }
 
-  async sendEmail(emailData: EmailData): Promise<Result<EmailSendResult, Error>> {
+  async sendEmail(emailData: EmailData): Promise<Result<EmailSendResult>> {
     if (!this.transporter || !this.config) {
       return {
         success: false,
@@ -177,9 +173,9 @@ class EmailService {
         success: true,
         data: {
           messageId: info.messageId,
-          accepted: info.accepted.map(String),
-          rejected: info.rejected.map(String),
-          response: info.response,
+          accepted: (info.accepted ?? []).map(String),
+          rejected: (info.rejected ?? []).map(String),
+          ...(info.response !== undefined ? { response: info.response } : {}),
         }
       };
     } catch (error) {

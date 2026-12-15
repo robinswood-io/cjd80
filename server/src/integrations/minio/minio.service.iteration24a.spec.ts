@@ -1,7 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConfigService } from '@nestjs/config';
-import { join } from 'path';
-import { MinIOService } from './minio.service';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import { join } from 'node:path';
+import {
+  createIsolatedRequire,
+  expectAny,
+  expectObjectContaining,
+  expectRejection,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../../../test/utils/bun-test-compat';
+import type { MinIOService as MinIOServiceType } from './minio.service';
 
 interface BucketInfo {
   name: string;
@@ -25,69 +33,7 @@ interface FileStatsMock {
   isFile: () => boolean;
 }
 
-const fsPromisesState = vi.hoisted(() => ({
-  readdir: vi.fn<(path: string) => Promise<string[]>>(),
-  stat: vi.fn<(path: string) => Promise<FileStatsMock>>(),
-}));
-
-const fsState = vi.hoisted(() => ({
-  readFile: vi.fn<(path: string) => Promise<Buffer>>(),
-  unlink: vi.fn<(path: string) => Promise<void>>(),
-}));
-
-const minioCtorState: { instance: MinioClientMock | null } = { instance: null };
-
-vi.mock('fs/promises', () => ({
-  readdir: fsPromisesState.readdir,
-  stat: fsPromisesState.stat,
-}));
-
-vi.mock('fs', () => ({
-  promises: {
-    readFile: fsState.readFile,
-    unlink: fsState.unlink,
-  },
-}));
-
-vi.mock('minio', () => {
-  class ClientMockClass {
-    listBuckets = vi.fn(async () => []);
-    bucketExists = vi.fn(async () => true);
-    makeBucket = vi.fn(async (_bucket: string, _region: string) => undefined);
-    setBucketPolicy = vi.fn(async (_bucket: string, _policy: string) => undefined);
-
-    constructor() {
-      minioCtorState.instance = {
-        listBuckets: this.listBuckets,
-        bucketExists: this.bucketExists,
-        makeBucket: this.makeBucket,
-        setBucketPolicy: this.setBucketPolicy,
-      };
-    }
-  }
-
-  return { Client: ClientMockClass };
-});
-
-vi.mock('../../../lib/logger', () => {
-  const logger: LoggerMock = {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  };
-  return { logger };
-});
-
-const { logger } = await import('../../../lib/logger');
-
-type ServiceInternals = MinIOService & {
-  client: unknown;
-};
-
-function makeService(): MinIOService {
-  return new MinIOService({} as ConfigService);
-}
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 function loanItemsDirPath(): string {
   return join(process.cwd(), 'public', 'uploads', 'loan-items');
@@ -102,21 +48,94 @@ function fileStats(isFile: boolean): FileStatsMock {
 }
 
 describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
+  let MinIOServiceCtor: typeof MinIOServiceType;
+  let logger: LoggerMock;
+  let fsPromisesState: {
+    readdir: ReturnType<typeof vi.fn<(path: string) => Promise<string[]>>>;
+    stat: ReturnType<typeof vi.fn<(path: string) => Promise<FileStatsMock>>>;
+  };
+  let fsState: {
+    readFile: ReturnType<typeof vi.fn<(path: string) => Promise<Buffer>>>;
+    unlink: ReturnType<typeof vi.fn<(path: string) => Promise<void>>>;
+  };
+  let minioCtorState: { instance: MinioClientMock | null };
+
+  function makeService(): MinIOServiceType {
+    return new MinIOServiceCtor();
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
-    minioCtorState.instance = null;
+    cjsRequire.resetModules();
 
-    process.env.MINIO_ENDPOINT = 'localhost';
-    process.env.MINIO_PORT = '9000';
-    process.env.MINIO_EXTERNAL_PORT = '9002';
-    process.env.MINIO_USE_SSL = 'false';
-    process.env.MINIO_BUCKET_LOAN_ITEMS = 'loan-items';
-    process.env.MINIO_BUCKET_ASSETS = 'assets';
+    minioCtorState = { instance: null };
+    fsPromisesState = {
+      readdir: vi.fn<(path: string) => Promise<string[]>>().mockResolvedValue([]),
+      stat: vi.fn<(path: string) => Promise<FileStatsMock>>().mockResolvedValue(fileStats(true)),
+    };
+    fsState = {
+      readFile: vi.fn<(path: string) => Promise<Buffer>>().mockResolvedValue(Buffer.from('blob')),
+      unlink: vi.fn<(path: string) => Promise<void>>().mockResolvedValue(undefined),
+    };
+    logger = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    };
 
-    fsPromisesState.readdir.mockResolvedValue([]);
-    fsPromisesState.stat.mockResolvedValue(fileStats(true));
-    fsState.readFile.mockResolvedValue(Buffer.from('blob'));
-    fsState.unlink.mockResolvedValue();
+    stubEnv('MINIO_ENDPOINT', 'localhost');
+    stubEnv('MINIO_PORT', '9000');
+    stubEnv('MINIO_EXTERNAL_PORT', '9002');
+    stubEnv('MINIO_USE_SSL', 'false');
+    stubEnv('MINIO_BUCKET_LOAN_ITEMS', 'loan-items');
+    stubEnv('MINIO_BUCKET_ASSETS', 'assets');
+
+    cjsRequire.mockModule('fs/promises', () => ({
+      readdir: fsPromisesState.readdir,
+      stat: fsPromisesState.stat,
+    }));
+
+    cjsRequire.mockModule('fs', () => ({
+      promises: {
+        readFile: fsState.readFile,
+        unlink: fsState.unlink,
+      },
+    }));
+
+    cjsRequire.mockModule('minio', () => {
+      class ClientMockClass {
+        listBuckets = vi.fn(async () => []);
+        bucketExists = vi.fn(async () => true);
+        makeBucket = vi.fn(async (_bucket: string, _region: string) => undefined);
+        setBucketPolicy = vi.fn(async (_bucket: string, _policy: string) => undefined);
+
+        constructor() {
+          minioCtorState.instance = {
+            listBuckets: this.listBuckets,
+            bucketExists: this.bucketExists,
+            makeBucket: this.makeBucket,
+            setBucketPolicy: this.setBucketPolicy,
+          };
+        }
+      }
+
+      return { Client: ClientMockClass };
+    });
+
+    cjsRequire.mockModule('../../../lib/logger', () => ({ logger }));
+
+    MinIOServiceCtor = loadIsolatedModule<{ MinIOService: typeof MinIOServiceType }>(
+      cjsRequire,
+      './minio.service',
+      ['MinIOService'],
+    ).MinIOService;
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    vi.restoreAllMocks();
+    cjsRequire.resetModules();
   });
 
   it('ensureBuckets logs and rethrows when bucket existence check fails', async () => {
@@ -130,19 +149,19 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
 
     client.bucketExists.mockRejectedValueOnce(new Error('bucketExists failure'));
 
-    await expect(service.ensureBuckets()).rejects.toThrow('bucketExists failure');
+    await expectRejection(service.ensureBuckets(), 'bucketExists failure');
     expect(logger.error).toHaveBeenCalledWith(
       'Failed to ensure MinIO buckets',
-      expect.objectContaining({ error: expect.any(Error) })
+      expectObjectContaining({ error: expectAny(Error) }),
     );
   });
 
   it('migrateLocalFiles migrates files from both directories with expected mime types', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
 
-    const uploadSpy = vi.spyOn(service, 'uploadFile').mockResolvedValue();
+    const uploadSpy = spyOn(service, 'uploadFile').mockResolvedValue();
 
     fsPromisesState.readdir.mockImplementation(async (path: string) => {
       if (path === loanItemsDirPath()) {
@@ -179,23 +198,23 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
       'loan-items',
       'photo.JPG',
       Buffer.from('loan'),
-      'image/jpeg'
+      'image/jpeg',
     );
     expect(uploadSpy).toHaveBeenNthCalledWith(
       2,
       'assets',
       'logo.webp',
       Buffer.from('asset'),
-      'image/webp'
+      'image/webp',
     );
     expect(fsState.unlink).not.toHaveBeenCalled();
   });
 
   it('migrateLocalFiles deletes local files after migration when deleteAfterMigration=true', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
-    vi.spyOn(service, 'uploadFile').mockResolvedValue();
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
+    spyOn(service, 'uploadFile').mockResolvedValue();
 
     fsPromisesState.readdir.mockImplementation(async (path: string) => {
       if (path === loanItemsDirPath()) {
@@ -209,17 +228,15 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
     expect(result.loanItems.success).toBe(1);
     expect(result.assets.success).toBe(0);
     expect(fsState.unlink).toHaveBeenCalledTimes(1);
-    expect(fsState.unlink).toHaveBeenCalledWith(
-      join(loanItemsDirPath(), 'to-delete.png')
-    );
+    expect(fsState.unlink).toHaveBeenCalledWith(join(loanItemsDirPath(), 'to-delete.png'));
   });
 
   it('migrateLocalFiles increments loanItems.errors when upload of a loan item fails', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
 
-    const uploadSpy = vi.spyOn(service, 'uploadFile');
+    const uploadSpy = spyOn(service, 'uploadFile');
     uploadSpy
       .mockRejectedValueOnce(new Error('upload failed'))
       .mockResolvedValueOnce();
@@ -242,15 +259,15 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
     });
     expect(logger.error).toHaveBeenCalledWith(
       'Failed to migrate loan item file',
-      expect.objectContaining({ file: 'broken.png', error: expect.any(Error) })
+      expectObjectContaining({ file: 'broken.png', error: expectAny(Error) }),
     );
   });
 
   it('migrateLocalFiles increments assets.errors when uploading an asset fails', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
-    vi.spyOn(service, 'uploadFile').mockRejectedValueOnce(new Error('asset upload failed'));
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
+    spyOn(service, 'uploadFile').mockRejectedValueOnce(new Error('asset upload failed'));
 
     fsPromisesState.readdir.mockImplementation(async (path: string) => {
       if (path === loanItemsDirPath()) {
@@ -270,14 +287,14 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
     });
     expect(logger.error).toHaveBeenCalledWith(
       'Failed to migrate asset file',
-      expect.objectContaining({ file: 'broken.svg', error: expect.any(Error) })
+      expectObjectContaining({ file: 'broken.svg', error: expectAny(Error) }),
     );
   });
 
   it('migrateLocalFiles warns for non-ENOENT loan-items directory errors', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
 
     const accessError = Object.assign(new Error('permission denied'), {
       code: 'EACCES',
@@ -295,14 +312,14 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
     expect(result.loanItems).toEqual({ success: 0, errors: 0 });
     expect(logger.warn).toHaveBeenCalledWith(
       'Loan items directory not found or not accessible',
-      expect.objectContaining({ path: loanItemsDirPath(), error: accessError })
+      expect.objectContaining({ path: loanItemsDirPath(), error: accessError }),
     );
   });
 
   it('migrateLocalFiles ignores ENOENT for assets directory without warning', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockResolvedValue();
-    (service as ServiceInternals).client = {};
+    spyOn(service, 'initialize').mockResolvedValue();
+    Reflect.set(service, 'client', {});
 
     const notFoundError = Object.assign(new Error('missing assets dir'), {
       code: 'ENOENT',
@@ -320,15 +337,15 @@ describe('MinIOService - iteration24a migrate/ensure edge coverage', () => {
     expect(result.assets).toEqual({ success: 0, errors: 0 });
     expect(logger.warn).not.toHaveBeenCalledWith(
       'Assets directory not found or not accessible',
-      expect.anything()
+      expect.anything(),
     );
   });
 
   it('migrateLocalFiles propagates initialize failure before migration loop starts', async () => {
     const service = makeService();
-    vi.spyOn(service, 'initialize').mockRejectedValueOnce(new Error('init broke'));
+    spyOn(service, 'initialize').mockRejectedValueOnce(new Error('init broke'));
 
-    await expect(service.migrateLocalFiles()).rejects.toThrow('init broke');
+    await expectRejection(service.migrateLocalFiles(), 'init broke');
     expect(logger.error).toHaveBeenCalledTimes(0);
   });
 });

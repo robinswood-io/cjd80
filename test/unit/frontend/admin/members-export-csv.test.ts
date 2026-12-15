@@ -1,5 +1,4 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { exportToCSV } from '@/app/(protected)/admin/members/page';
 
 describe('exportToCSV', () => {
@@ -103,8 +102,11 @@ describe('exportToCSV', () => {
 
     const blobArg = createObjectUrlSpy.mock.calls[0]?.[0];
     expect(blobArg).toBeInstanceOf(Blob);
+    if (!(blobArg instanceof Blob)) {
+      throw new Error('Expected Blob');
+    }
 
-    const csvText = await (blobArg as Blob).text();
+    const csvText = await blobArg.text();
     expect(csvText).toContain('Prénom;Nom;Email');
     expect(csvText).toContain('"Jean;Claude"');
     expect(csvText).toContain('"Dupont ""Senior"""');

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 
-import { updateMemberSchema } from '../../shared/schema.ts';
+import { updateMemberSchema } from '../../shared/schema';
 
 describe('Membres — édition fiche', () => {
   it('permet de vider les champs facultatifs d’une fiche membre', () => {

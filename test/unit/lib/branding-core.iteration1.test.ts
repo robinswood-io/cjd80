@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingCore = {
   organization: {
@@ -51,9 +51,13 @@ type BrandingCoreModule = {
   getInfoColor: () => string;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const brandingCorePath = cjsRequire.resolve('../../../lib/config/branding-core.js');
-const branding = cjsRequire(brandingCorePath) as BrandingCoreModule;
+const branding = loadIsolatedModule<BrandingCoreModule>(
+  cjsRequire,
+  brandingCorePath,
+  ['brandingCore', 'getBrandColor', 'getAppName', 'getShortAppName', 'getOrgName'],
+);
 
 let initialSnapshot = '';
 
@@ -63,11 +67,10 @@ describe('lib/config/branding-core.js - iteration1', () => {
   });
 
   afterEach(() => {
-    const restored = JSON.parse(initialSnapshot) as BrandingCore;
+    const restored = asRecord(JSON.parse(initialSnapshot));
 
-    const keys = Object.keys(branding.brandingCore) as Array<keyof BrandingCore>;
-    for (const key of keys) {
-      delete branding.brandingCore[key];
+    for (const key of Object.keys(branding.brandingCore)) {
+      Reflect.deleteProperty(branding.brandingCore, key);
     }
     Object.assign(branding.brandingCore, restored);
   });
@@ -79,11 +82,16 @@ describe('lib/config/branding-core.js - iteration1', () => {
   });
 
   it('returns configured primary color and semantic colors', () => {
-    expect(branding.getBrandColor('primary')).toBe(branding.brandingCore.colors.primary);
-    expect(branding.getSuccessColor()).toBe(branding.brandingCore.colors.success);
-    expect(branding.getWarningColor()).toBe(branding.brandingCore.colors.warning);
-    expect(branding.getErrorColor()).toBe(branding.brandingCore.colors.error);
-    expect(branding.getInfoColor()).toBe(branding.brandingCore.colors.info);
+    const primary: unknown = branding.brandingCore.colors['primary'];
+    const success: unknown = branding.brandingCore.colors['success'];
+    const warning: unknown = branding.brandingCore.colors['warning'];
+    const error: unknown = branding.brandingCore.colors['error'];
+    const info: unknown = branding.brandingCore.colors['info'];
+    expect(branding.getBrandColor('primary')).toBe(typeof primary === 'string' ? primary : '');
+    expect(branding.getSuccessColor()).toBe(typeof success === 'string' ? success : '');
+    expect(branding.getWarningColor()).toBe(typeof warning === 'string' ? warning : '');
+    expect(branding.getErrorColor()).toBe(typeof error === 'string' ? error : '');
+    expect(branding.getInfoColor()).toBe(typeof info === 'string' ? info : '');
   });
 
   it('returns undefined for unknown or case-mismatched color keys', () => {
@@ -92,7 +100,7 @@ describe('lib/config/branding-core.js - iteration1', () => {
   });
 
   it('uses latest runtime value when a semantic color is overridden', () => {
-    branding.brandingCore.colors.success = '#10b981';
+    branding.brandingCore.colors['success'] = '#10b981';
     expect(branding.getSuccessColor()).toBe('#10b981');
   });
 
@@ -115,7 +123,7 @@ describe('lib/config/branding-core.js - iteration1', () => {
   });
 
   it('allows retrieving dynamically injected color tokens via generic helper', () => {
-    branding.brandingCore.colors.customAnalytics = '#123456';
+    branding.brandingCore.colors['customAnalytics'] = '#123456';
     expect(branding.getBrandColor('customAnalytics')).toBe('#123456');
   });
 });

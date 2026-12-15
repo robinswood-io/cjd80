@@ -18,7 +18,7 @@ if [ -f "$SW_FILE" ]; then
   # Extraire la version actuelle
   CURRENT_VERSION=$(grep "const CACHE_VERSION" "$SW_FILE" | sed -E "s/.*'([0-9]+\.[0-9]+\.[0-9]+)'.*/\1/")
   
-  if [ ! -z "$CURRENT_VERSION" ]; then
+  if [ -n "$CURRENT_VERSION" ]; then
     # Incrémenter le dernier chiffre de la version (patch)
     IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"
     NEW_PATCH=$((PATCH + 1))

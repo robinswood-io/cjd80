@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const runAdminMobile = process.env.E2E_ADMIN_MOBILE === '1' || process.env.E2E_DEEP_UI === '1';
+const runAdminMobile = process.env['E2E_ADMIN_MOBILE'] === '1' || process.env['E2E_DEEP_UI'] === '1';
 
 const overlaySelector = '[role="dialog"], [data-radix-popper-content-wrapper]';
 

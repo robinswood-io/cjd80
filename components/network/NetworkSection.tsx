@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -58,12 +58,33 @@ interface LiveProps {
 
 export type NetworkSectionProps = ControlledProps | LiveProps;
 
-function extractItems<T>(data: unknown): T[] {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSearchEntity(item: unknown): item is SearchEntity {
+  if (!isRecord(item)) return false;
+  return (
+    typeof item['email'] === 'string' &&
+    typeof item['firstName'] === 'string' &&
+    typeof item['lastName'] === 'string'
+  );
+}
+
+function extractSearchEntities(data: unknown): SearchEntity[] {
   if (!data) return [];
-  if (Array.isArray(data)) return data as T[];
-  const d = data as Record<string, unknown>;
-  if (Array.isArray(d.items)) return d.items as T[];
-  if (Array.isArray(d.data)) return d.data as T[];
+  if (Array.isArray(data)) {
+    return data.filter(isSearchEntity);
+  }
+  if (!isRecord(data)) return [];
+  const items: unknown = data['items'];
+  if (Array.isArray(items)) {
+    return items.filter(isSearchEntity);
+  }
+  const nestedData: unknown = data['data'];
+  if (Array.isArray(nestedData)) {
+    return nestedData.filter(isSearchEntity);
+  }
   return [];
 }
 
@@ -88,10 +109,10 @@ export function NetworkSection(props: NetworkSectionProps) {
     staleTime: 60_000,
   });
 
-  const members = extractItems<SearchEntity>(membersQuery.data as unknown).map(
+  const members = extractSearchEntities(membersQuery.data).map(
     (m) => ({ ...m, type: 'member' as const }),
   );
-  const patrons = extractItems<SearchEntity>(patronsQuery.data as unknown).map(
+  const patrons = extractSearchEntities(patronsQuery.data).map(
     (p) => ({ ...p, type: 'patron' as const }),
   );
   const entitiesLoading = membersQuery.isLoading || patronsQuery.isLoading;
@@ -121,7 +142,7 @@ export function NetworkSection(props: NetworkSectionProps) {
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['network-connections', ownerEmail] });
+      void queryClient.invalidateQueries({ queryKey: ['network-connections', ownerEmail] });
     },
     onError: (error: Error) => {
       toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
@@ -131,7 +152,7 @@ export function NetworkSection(props: NetworkSectionProps) {
   const removeConnectionMutation = useMutation({
     mutationFn: (id: string) => api.delete(`/api/network/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['network-connections', ownerEmail] });
+      void queryClient.invalidateQueries({ queryKey: ['network-connections', ownerEmail] });
     },
     onError: (error: Error) => {
       toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
@@ -155,16 +176,14 @@ export function NetworkSection(props: NetworkSectionProps) {
   const handleSelect = (entity: SearchEntity & { type: 'member' | 'patron' }) => {
     setOpen(false);
     if (props.mode === 'controlled') {
-      props.onChange([
-        ...props.value,
-        {
-          email: entity.email,
-          type: entity.type,
-          firstName: entity.firstName,
-          lastName: entity.lastName,
-          company: entity.company,
-        },
-      ]);
+      const nextConnection: PendingConnection = {
+        email: entity.email,
+        type: entity.type,
+        firstName: entity.firstName,
+        lastName: entity.lastName,
+        ...(entity.company !== undefined ? { company: entity.company } : {}),
+      };
+      props.onChange([...props.value, nextConnection]);
     } else {
       addConnectionMutation.mutate(entity);
     }
@@ -179,7 +198,7 @@ export function NetworkSection(props: NetworkSectionProps) {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <Network className="w-4 h-4 text-primary" />
-        <span className="text-sm font-semibold text-gray-700">Réseau</span>
+        <span className="text-sm font-semibold text-foreground">Réseau</span>
       </div>
 
       {/* Connection badges */}
@@ -194,7 +213,7 @@ export function NetworkSection(props: NetworkSectionProps) {
               <span
                 className={cn(
                   'w-1.5 h-1.5 rounded-full shrink-0',
-                  conn.connectedType === 'member' ? 'bg-info-light0' : 'bg-emerald-500',
+                  conn.connectedType === 'member' ? 'bg-info' : 'bg-success',
                 )}
               />
               <span className="text-xs">
@@ -225,7 +244,7 @@ export function NetworkSection(props: NetworkSectionProps) {
               <span
                 className={cn(
                   'w-1.5 h-1.5 rounded-full shrink-0',
-                  conn.type === 'member' ? 'bg-info-light0' : 'bg-emerald-500',
+                  conn.type === 'member' ? 'bg-info' : 'bg-success',
                 )}
               />
               <span className="text-xs">
@@ -274,7 +293,11 @@ export function NetworkSection(props: NetworkSectionProps) {
         </PopoverTrigger>
         <PopoverContent className="w-80 p-0" align="start">
           <Command>
-            <CommandInput placeholder="Rechercher..." />
+            <CommandInput
+              placeholder="Rechercher..."
+              value={searchTerm}
+              onValueChange={setSearchTerm}
+            />
             <CommandList className="max-h-60">
               {entitiesLoading ? (
                 <div className="flex items-center justify-center py-4">
@@ -292,7 +315,7 @@ export function NetworkSection(props: NetworkSectionProps) {
                           value={`${e.firstName} ${e.lastName} ${e.email}`}
                           onSelect={() => handleSelect(e)}
                         >
-                          <span className="w-2 h-2 rounded-full bg-info-light0 mr-2 shrink-0 mt-0.5" />
+                          <span className="w-2 h-2 rounded-full bg-info mr-2 shrink-0 mt-0.5" />
                           <div>
                             <div className="text-sm">
                               {e.firstName} {e.lastName}
@@ -313,7 +336,7 @@ export function NetworkSection(props: NetworkSectionProps) {
                           value={`${e.firstName} ${e.lastName} ${e.email}`}
                           onSelect={() => handleSelect(e)}
                         >
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 mr-2 shrink-0 mt-0.5" />
+                          <span className="w-2 h-2 rounded-full bg-success mr-2 shrink-0 mt-0.5" />
                           <div>
                             <div className="text-sm">
                               {e.firstName} {e.lastName}
@@ -339,11 +362,11 @@ export function NetworkSection(props: NetworkSectionProps) {
       {/* Legend */}
       <div className="flex gap-4 text-xs text-muted-foreground">
         <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-info-light0" />
+          <span className="w-2 h-2 rounded-full bg-info" />
           Membre
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <span className="w-2 h-2 rounded-full bg-success" />
           Mécène
         </div>
       </div>

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -18,12 +18,6 @@ type EmailConfigRow = {
   fromEmail: string;
   fromName: string;
   updatedBy: string;
-};
-
-type SelectLimitChain<T> = {
-  from: (_table: unknown) => {
-    limit: (_count: number) => Promise<T[]>;
-  };
 };
 
 type TxSelectLimitChain<T> = {
@@ -57,7 +51,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -116,23 +110,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 14c branding/email guard-fallback-error branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -212,7 +204,8 @@ describe('server/storage.js - iteration 14c branding/email guard-fallback-error 
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
     expect(txInsertSpy).not.toHaveBeenCalled();
   });
@@ -257,7 +250,8 @@ describe('server/storage.js - iteration 14c branding/email guard-fallback-error 
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
     expect(txUpdateSpy).not.toHaveBeenCalled();
   });
@@ -335,10 +329,12 @@ describe('server/storage.js - iteration 14c branding/email guard-fallback-error 
 
     const result = await storage.updateEmailConfig(
       {
-        smtpHost: 'smtp.example.com',
-        smtpPort: 587,
-        smtpUser: 'user',
-        smtpPass: 'secret',
+        provider: 'ovh',
+        host: 'smtp.example.com',
+        port: 587,
+        secure: true,
+        username: 'user',
+        password: 'secret',
         fromEmail: 'noreply@example.com',
         fromName: 'Komuno',
       },
@@ -347,7 +343,8 @@ describe('server/storage.js - iteration 14c branding/email guard-fallback-error 
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
     expect(txUpdateSpy).not.toHaveBeenCalled();
   });

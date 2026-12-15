@@ -57,7 +57,7 @@ export default function AdminDashboardPage() {
             <CardDescription>Impossible de charger les statistiques</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
           </CardContent>
         </Card>
       </div>

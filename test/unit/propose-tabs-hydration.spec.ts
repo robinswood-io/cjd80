@@ -1,5 +1,5 @@
 import { readFileSync } from 'fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 
 describe('Proposer — onglets après hydratation', () => {
   it('bloque les onglets avant hydratation et expose leur état accessible', () => {

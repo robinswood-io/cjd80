@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -11,14 +11,12 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
-const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -76,30 +74,10 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
-  );
-}
-
-function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
-  from: (table: unknown) => {
-    where: (_clause: unknown) => unknown[];
-    then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) => unknown;
-  };
-} {
-  return {
-    from: (table: unknown) => {
-      const data = dataByTable.get(table) ?? [];
-      return {
-        where: (_clause: unknown) => data,
-        then: (resolve: (value: unknown[]) => unknown, reject?: (reason: unknown) => unknown) =>
-          Promise.resolve(data).then(resolve, reject),
-      };
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
     },
-  };
+  );
 }
 
 function selectFromData(data: unknown[]): {
@@ -129,14 +107,14 @@ function selectFromWhereData(data: unknown[]): {
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration 27 precise financial catch/annual branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -159,7 +137,7 @@ describe('server/storage.js - iteration 27 precise financial catch/annual branch
         selectFromData([{ year: 2026, forecastedAmountInCents: 1200, confidence: 'medium' }]),
       );
 
-    const result = await storage.getFinancialReport('annual', 1, 2025);
+    const result = await storage.getFinancialReport('yearly', 1, 2025);
 
     expect(result.success).toBe(true);
     if (result.success) {

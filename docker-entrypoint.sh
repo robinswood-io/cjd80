@@ -40,10 +40,12 @@ cleanup() {
     exit 0
 }
 
-trap cleanup SIGTERM SIGINT
+trap cleanup TERM INT
 
-# Attendre que l'un des processus se termine
-wait -n
+# Attendre que l'un des processus se termine (POSIX sh sans wait -n)
+while kill -0 "$BACKEND_PID" 2>/dev/null && kill -0 "$FRONTEND_PID" 2>/dev/null; do
+    sleep 2
+done
 
 # Si l'un se termine, arrêter l'autre
 cleanup

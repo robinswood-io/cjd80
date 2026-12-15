@@ -1,5 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  asRecord,
+  createIsolatedRequire,
+  expectEqualUnknown,
+  expectObjectContaining,
+  expectStringContaining,
+  getSpyArg,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -38,11 +48,11 @@ type NotificationServiceInternal = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternal;
 };
 
 type RunDbQueryImpl = (
-  queryFn: () => Promise<unknown> | unknown,
+  queryFn: () => unknown,
   profile: string,
 ) => Promise<unknown>;
 
@@ -57,54 +67,33 @@ type PreparedDeps = {
   };
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
-
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const notificationModulePath = cjsRequire.resolve('../../../server/notification-service.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const webPushModulePath = cjsRequire.resolve('web-push');
 
-const asInternal = (service: NotificationServiceLike): NotificationServiceInternal =>
-  service as unknown as NotificationServiceInternal;
-
-function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
-  cjsRequire.cache[path] = {
-    ...(previous ?? {
-      id: path,
-      filename: path,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: exportsValue,
-  } as CjsCacheModule;
-}
+const asInternal = (service: NotificationServiceInternal): NotificationServiceInternal =>
+  service;
 
 function setupNotificationDependencies(options?: {
   pushEnabled?: boolean;
   runDbQueryImpl?: RunDbQueryImpl;
 }): PreparedDeps {
+  cjsRequire.resetModules();
+
   if (options?.pushEnabled === false) {
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
   } else {
-    process.env.VAPID_PUBLIC_KEY = 'iteration33-public-key';
-    process.env.VAPID_PRIVATE_KEY = 'iteration33-private-key';
-    process.env.VAPID_SUBJECT = 'mailto:iteration33@example.com';
+    stubEnv('VAPID_PUBLIC_KEY', 'iteration33-public-key');
+    stubEnv('VAPID_PRIVATE_KEY', 'iteration33-private-key');
+    stubEnv('VAPID_SUBJECT', 'mailto:iteration33@example.com');
   }
 
   const runDbQueryMock = vi.fn<RunDbQueryImpl>(
-    async (queryFn: () => Promise<unknown> | unknown, profile: string): Promise<unknown> => {
+    async (queryFn: () => unknown, profile: string): Promise<unknown> => {
       if (options?.runDbQueryImpl) {
         return options.runDbQueryImpl(queryFn, profile);
       }
@@ -124,7 +113,7 @@ function setupNotificationDependencies(options?: {
 
   const sendNotificationMock = vi.fn(async () => undefined);
 
-  setCjsModule(dbModulePath, {
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     dbResilience: {},
     QUERY_TIMEOUT_PROFILES: {},
@@ -150,12 +139,11 @@ function setupNotificationDependencies(options?: {
         where: vi.fn(() => undefined),
       })),
     },
-  });
+  }));
 
-  setCjsModule(loggerModulePath, { logger: loggerMock });
+  cjsRequire.mockModule(loggerModulePath, () => ({ logger: loggerMock }));
 
-  setCjsModule(webPushModulePath, {
-    __esModule: true,
+  cjsRequire.mockModule(webPushModulePath, () => ({
     default: {
       setVapidDetails: vi.fn(),
       sendNotification: sendNotificationMock,
@@ -164,27 +152,36 @@ function setupNotificationDependencies(options?: {
         privateKey: 'generated-private',
       })),
     },
-  });
+  }));
 
   return { runDbQueryMock, sendNotificationMock, loggerMock };
 }
 
 function loadNotificationModule(): NotificationServiceModule {
-  delete cjsRequire.cache[notificationModulePath];
-  return cjsRequire(notificationModulePath) as NotificationServiceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    notificationModulePath,
+    ['NotificationService'],
+  );
 }
 
 describe('server/notification-service.js - iteration 33 tail branches/functions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.PUSH_BATCH_SIZE;
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    unstubAllEnvs();
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('covers tail helpers getVapidPublicKey, resolveBatchSize, getStatusCode edge cases', () => {
-    process.env.PUSH_BATCH_SIZE = '250';
+    stubEnv('PUSH_BATCH_SIZE', '250');
     setupNotificationDependencies({ pushEnabled: true });
     const { NotificationService } = loadNotificationModule();
     const service = new NotificationService();
@@ -258,20 +255,17 @@ describe('server/notification-service.js - iteration 33 tail branches/functions'
     );
 
     expect(success).toBe(true);
-    const payloadArg = deps.sendNotificationMock.mock.calls[0]?.[1];
+    const payloadArg = getSpyArg(deps.sendNotificationMock.mock.calls, 0, 1);
     expect(typeof payloadArg).toBe('string');
-    const parsed = JSON.parse(payloadArg as string) as {
-      icon: string;
-      badge: string;
-      tag: string;
-      data: Record<string, unknown>;
-      actions: unknown[];
-    };
-    expect(parsed.icon).toBe('/icon-192.svg');
-    expect(parsed.badge).toBe('/icon-192.svg');
-    expect(parsed.tag).toBe('default');
-    expect(parsed.data).toEqual({});
-    expect(parsed.actions).toEqual([]);
+    if (typeof payloadArg !== 'string') {
+      throw new Error('Expected serialized payload string');
+    }
+    const parsed = asRecord(JSON.parse(payloadArg));
+    expect(parsed['icon']).toBe('/icon-192.svg');
+    expect(parsed['badge']).toBe('/icon-192.svg');
+    expect(parsed['tag']).toBe('default');
+    expect(parsed['data']).toEqual({});
+    expect(parsed['actions']).toEqual([]);
   });
 
   it('removes invalid subscription on permanent push status code and returns false', async () => {
@@ -353,31 +347,36 @@ describe('server/notification-service.js - iteration 33 tail branches/functions'
     await service.notifyIdeaStatusChange({ title: 'Idée inconnue', status: 'inconnu' });
 
     expect(sendToAllSpy).toHaveBeenCalledTimes(5);
-    expect(sendToAllSpy.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({
+    expectEqualUnknown(
+      sendToAllSpy.mock.calls[0]?.[0],
+      expectObjectContaining({
         title: '💡 Nouvelle idée proposée',
         body: '"Idée 33" par Alice',
       }),
     );
-    expect(sendToAllSpy.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({
+    expectEqualUnknown(
+      sendToAllSpy.mock.calls[1]?.[0],
+      expectObjectContaining({
         title: '📅 Nouvel événement',
-        body: expect.stringContaining('Meetup'),
+        body: expectStringContaining('Meetup'),
       }),
     );
-    expect(sendToAllSpy.mock.calls[2]?.[0]).toEqual(
-      expect.objectContaining({
+    expectEqualUnknown(
+      sendToAllSpy.mock.calls[2]?.[0],
+      expectObjectContaining({
         title: '📦 Nouveau matériel proposé au prêt',
         body: '"Caméra" prêté par Bob',
       }),
     );
-    expect(sendToAllSpy.mock.calls[3]?.[0]).toEqual(
-      expect.objectContaining({
+    expectEqualUnknown(
+      sendToAllSpy.mock.calls[3]?.[0],
+      expectObjectContaining({
         title: '🎉 Votre idée a été réalisée',
       }),
     );
-    expect(sendToAllSpy.mock.calls[4]?.[0]).toEqual(
-      expect.objectContaining({
+    expectEqualUnknown(
+      sendToAllSpy.mock.calls[4]?.[0],
+      expectObjectContaining({
         title: 'Statut de votre idée mis à jour',
       }),
     );

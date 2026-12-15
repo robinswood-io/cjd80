@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Fonction d'aide
@@ -79,13 +82,14 @@ deploy() {
   
   # Déclencher le workflow
   if [ -f "$workflow" ]; then
-    gh workflow run "$(basename $workflow)" \
+    gh workflow run "$(basename "$workflow")" \
       --ref "$branch" \
       -f "environment=$env" \
       ${tag:+-f "tag=$tag"}
   else
     # Chercher un workflow de déploiement
-    local deploy_workflow=$(gh workflow list | grep -i deploy | head -1 | awk '{print $1}')
+    local deploy_workflow
+    deploy_workflow=$(gh workflow list | grep -i deploy | head -1 | awk '{print $1}')
     if [ -z "$deploy_workflow" ]; then
       echo "❌ Aucun workflow de déploiement trouvé"
       exit 1
@@ -115,7 +119,7 @@ rollback() {
   gh run list --workflow=deploy.yml --limit 10 | head -5
   echo ""
   
-  read -p "ID du déploiement à restaurer: " run_id
+  read -r -p "ID du déploiement à restaurer: " run_id
   
   if [ -z "$run_id" ]; then
     echo "❌ ID requis"
@@ -123,7 +127,8 @@ rollback() {
   fi
   
   # Récupérer le commit du déploiement
-  local commit=$(gh run view "$run_id" --json headSha -q .headSha)
+  local commit
+  commit=$(gh run view "$run_id" --json headSha -q .headSha)
   
   if [ -z "$commit" ]; then
     echo "❌ Impossible de récupérer le commit"
@@ -131,7 +136,7 @@ rollback() {
   fi
   
   echo "🔄 Rollback vers le commit: $commit"
-  read -p "Confirmer? (y/N): " confirm
+  read -r -p "Confirmer? (y/N): " confirm
   
   if [[ "$confirm" =~ ^[Yy]$ ]]; then
     deploy "$env" "$commit" "" ".github/workflows/deploy.yml"
@@ -159,7 +164,8 @@ show_logs() {
   local env="${1:-production}"
   
   # Récupérer le dernier run pour cet environnement
-  local run_id=$(gh run list --workflow=deploy.yml --limit 1 --json databaseId -q '.[0].databaseId')
+  local run_id
+  run_id=$(gh run list --workflow=deploy.yml --limit 1 --json databaseId -q '.[0].databaseId')
   
   if [ -z "$run_id" ]; then
     echo "❌ Aucun déploiement trouvé"

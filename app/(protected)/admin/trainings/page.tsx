@@ -121,7 +121,7 @@ export default function AdminTrainingsPage() {
   );
 
   const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.trainings.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.trainings.all });
   };
 
   const createTrainingMutation = useMutation({
@@ -258,6 +258,8 @@ export default function AdminTrainingsPage() {
               {trainingsQuery.data?.map(training => (
                 <button
                   key={training.id}
+                  type="button"
+                  aria-label={training.title}
                   className={`w-full rounded-lg border p-3 text-left transition hover:bg-muted ${selectedTraining?.id === training.id ? 'border-primary bg-muted' : ''}`}
                   onClick={() => setSelectedTrainingId(training.id)}
                 >

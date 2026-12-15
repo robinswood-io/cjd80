@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -16,16 +16,6 @@ type MemberRow = {
   lastActivityAt?: Date;
   activityCount?: number;
   engagementScore?: number;
-};
-
-type MemberInput = {
-  email: string;
-  firstName?: string;
-  lastName?: string;
-  company?: string;
-  phone?: string;
-  role?: string;
-  notes?: string;
 };
 
 type SelectExistingWhereChain = {
@@ -68,7 +58,7 @@ type DbMock = {
   insert: ReturnType<typeof vi.fn<(table: unknown) => InsertValuesChain>>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -127,23 +117,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 17a members coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -172,10 +160,10 @@ describe('server/storage.js - iteration 17a members coverage', () => {
       returning: async () => [updatedMember],
     }));
     const setSpy = vi.fn((payload: unknown) => {
-      const data = payload as Record<string, unknown>;
-      expect(data.firstName).toBe('New');
-      expect(data.company).toBe('Komuno');
-      expect(data.lastName).toBeUndefined();
+      const data = asRecord(payload);
+      expect(data['firstName']).toBe('New');
+      expect(data['company']).toBe('Komuno');
+      expect(data['lastName']).toBeUndefined();
       return { where: whereSpy };
     });
 
@@ -188,11 +176,12 @@ describe('server/storage.js - iteration 17a members coverage', () => {
       email: 'existing@komuno.test',
       firstName: 'New',
       company: 'Komuno',
-    } as MemberInput);
+    });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedMember);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedMember);
     }
     expect(setSpy).toHaveBeenCalledTimes(1);
     expect(whereSpy).toHaveBeenCalledTimes(1);
@@ -230,11 +219,12 @@ describe('server/storage.js - iteration 17a members coverage', () => {
       firstName: 'Alice',
       lastName: 'Durand',
       company: 'Komuno',
-    } as MemberInput);
+    });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedMember);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedMember);
     }
     expect(valuesSpy).toHaveBeenCalledTimes(1);
     expect(loggerMock.info).toHaveBeenCalledWith('Member created', {
@@ -260,7 +250,7 @@ describe('server/storage.js - iteration 17a members coverage', () => {
     const result = await storage.createOrUpdateMember({
       email: 'fail@komuno.test',
       firstName: 'Fail',
-    } as MemberInput);
+    });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -300,7 +290,8 @@ describe('server/storage.js - iteration 17a members coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(expectedMember);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(expectedMember);
     }
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(limitSpy).toHaveBeenCalledTimes(1);

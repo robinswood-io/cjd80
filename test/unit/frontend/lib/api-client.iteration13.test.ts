@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { api, ApiError } from '@/lib/api/client';
+import { expectRejection, stubGlobal, unstubAllGlobals } from '../../../utils/bun-test-compat';
 
 interface MockResponse {
   ok: boolean;
@@ -11,15 +12,19 @@ interface MockResponse {
 
 const mockFetch = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<MockResponse>>();
 
-function firstCall(): [RequestInfo | URL, RequestInit | undefined] {
+function firstCall(): [RequestInfo | URL | undefined, RequestInit | undefined] {
   const call = mockFetch.mock.calls[0];
-  return [call[0], call[1]];
+  return [call?.[0], call?.[1]];
 }
 
 describe('lib/api/client iteration13', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('n’ajoute pas de "?" quand params existe mais que toutes les valeurs sont filtrées', async () => {
@@ -28,12 +33,10 @@ describe('lib/api/client iteration13', () => {
       text: async () => '{"success":true}',
     });
 
-    const nullValue = null as unknown as string | number | boolean | undefined;
-
     await api.get<{ success: boolean }>('/api/filter-empty', {
       search: '',
       ignoredUndefined: undefined,
-      ignoredNull: nullValue,
+      ignoredNull: null,
     });
 
     const [url, options] = firstCall();
@@ -56,7 +59,8 @@ describe('lib/api/client iteration13', () => {
       },
     });
 
-    await expect(api.get('/api/fallback-failure')).rejects.toBe(textFailure);
+    const err = await expectRejection(api.get('/api/fallback-failure'), 'text read failed');
+    expect(err).toBe(textFailure);
   });
 
   it('put sérialise le body quand la donnée est truthy', async () => {
@@ -93,10 +97,12 @@ describe('lib/api/client iteration13', () => {
     }
 
     expect(captured).toBeInstanceOf(ApiError);
-    const apiError = captured as ApiError;
-    expect(apiError.message).toBe('Conflict');
-    expect(apiError.status).toBe(409);
-    expect(apiError.data).toEqual({ reason: 'duplicate' });
+    if (!(captured instanceof ApiError)) {
+      throw new Error('Expected ApiError');
+    }
+    expect(captured.message).toBe('Conflict');
+    expect(captured.status).toBe(409);
+    expect(captured.data).toEqual({ reason: 'duplicate' });
   });
 
   it('ApiError conserve message/status/data passés au constructeur', () => {

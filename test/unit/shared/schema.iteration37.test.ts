@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 37 - source-map pressure around 1538 and 1600', () => {
@@ -36,8 +40,8 @@ describe('shared/schema.js iteration 37 - source-map pressure around 1538 and 16
   });
 
   it('runs branding config refine with parse success and thrown failure via mocked JSON.parse', () => {
-    const originalParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const originalParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'force-throw') {
         throw new Error('forced parse error');
       }

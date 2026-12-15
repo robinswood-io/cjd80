@@ -185,7 +185,7 @@ createFinancialTables()
     console.log("\n✅ Script terminé avec succès");
     process.exit(0);
   })
-  .catch((error) => {
+  .catch((error: unknown) => {
     console.error("\n❌ Erreur:", error);
     process.exit(1);
   });

@@ -134,6 +134,10 @@ const ALL_STAGES = [
   ...ARCHIVED_STAGES,
 ] as ProspectionStage[];
 
+function isProspectionStage(value: string | null | undefined): value is ProspectionStage {
+  return Boolean(value && (ACTIVE_STAGES.some(s => s.value === value) || ARCHIVED_STAGES.some(s => s === value)));
+}
+
 export function getStageConfig(status: string | null | undefined) {
   return ACTIVE_STAGES.find(s => s.value === status) ?? null;
 }
@@ -141,7 +145,7 @@ export function getStageConfig(status: string | null | undefined) {
 export function getStageColor(status: string | null | undefined): string {
   const config = getStageConfig(status);
   if (config) return config.color;
-  if (status && ARCHIVED_STAGES.includes(status as ProspectionStage)) {
+  if (status && ARCHIVED_STAGES.some(s => s === status)) {
     return 'bg-gray-100 text-gray-600 border-gray-300';
   }
   return 'bg-gray-100 text-gray-500 border-gray-200';
@@ -187,7 +191,7 @@ export default function ProspectsPage() {
       }),
   });
 
-  const allMembers: Member[] = data?.data ?? [];
+  const allMembers = useMemo<Member[]>(() => data?.data ?? [], [data?.data]);
 
   // Filtrer par étape si sélectionnée (tous les enregistrements sont déjà des prospects)
   const prospects = statusFilter === 'all'
@@ -198,8 +202,8 @@ export default function ProspectsPage() {
   const stageCounts = useMemo(() => {
     const counts: Partial<Record<ProspectionStage, number>> = {};
     for (const m of allMembers) {
-      if (m.prospectionStatus) {
-        const s = m.prospectionStatus as ProspectionStage;
+      if (isProspectionStage(m.prospectionStatus)) {
+        const s = m.prospectionStatus;
         counts[s] = (counts[s] ?? 0) + 1;
       }
     }
@@ -219,8 +223,8 @@ export default function ProspectsPage() {
     mutationFn: ({ email, prospectionStatus }: { email: string; prospectionStatus: string }) =>
       api.patch(`/api/admin/members/${encodeURIComponent(email)}`, { prospectionStatus }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['prospects'] });
-      queryClient.invalidateQueries({ queryKey: ['members'] });
+      void queryClient.invalidateQueries({ queryKey: ['prospects'] });
+      void queryClient.invalidateQueries({ queryKey: ['members'] });
       if (variables.prospectionStatus === 'Signé') {
         toast({ title: '🎉 Prospect converti en membre !', description: 'Il apparaît désormais dans la liste des membres.' });
       } else {
@@ -296,7 +300,7 @@ export default function ProspectsPage() {
         open={addContactOpen}
         onOpenChange={(open) => {
           setAddContactOpen(open);
-          if (!open) queryClient.invalidateQueries({ queryKey: ['prospects'] });
+          if (!open) void queryClient.invalidateQueries({ queryKey: ['prospects'] });
         }}
         defaultStatus="Qualification"
       />
@@ -419,7 +423,7 @@ export default function ProspectsPage() {
                       setDragOverColumn(column.value);
                     }}
                     onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
                         setDragOverColumn(null);
                       }
                     }}
@@ -470,13 +474,16 @@ export default function ProspectsPage() {
                           className={`bg-white rounded-lg p-3 shadow-sm border border-l-[3px] ${column.accent} cursor-grab active:cursor-grabbing hover:shadow-md transition-all select-none ${
                             draggingEmail === prospect.email ? 'opacity-40 scale-95' : ''
                           }`}
-                          onClick={() => {
-                            if (draggingEmail === null) {
-                              router.push(`/admin/members/${encodeURIComponent(prospect.email)}`);
-                            }
-                          }}
                         >
-                          <div className="flex items-start gap-2.5">
+                          <button
+                            type="button"
+                            className="flex w-full items-start gap-2.5 text-left"
+                            onClick={() => {
+                              if (draggingEmail === null) {
+                                router.push(`/admin/members/${encodeURIComponent(prospect.email)}`);
+                              }
+                            }}
+                          >
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ${column.avatarBg}`}>
                               {prospect.firstName?.[0]?.toUpperCase()}{prospect.lastName?.[0]?.toUpperCase()}
                             </div>
@@ -489,7 +496,7 @@ export default function ProspectsPage() {
                                 </p>
                               )}
                             </div>
-                          </div>
+                          </button>
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {prospect.phone && (
                               <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -562,10 +569,13 @@ export default function ProspectsPage() {
                       {archivedProspects.map(prospect => (
                         <div
                           key={prospect.email}
-                          className="bg-white rounded-lg p-3 shadow-sm border border-l-[3px] border-l-gray-300 cursor-pointer hover:shadow-md transition-all opacity-80 hover:opacity-100"
-                          onClick={() => router.push(`/admin/members/${encodeURIComponent(prospect.email)}`)}
+                          className="bg-white rounded-lg p-3 shadow-sm border border-l-[3px] border-l-gray-300 transition-all opacity-80 hover:opacity-100 hover:shadow-md"
                         >
-                          <div className="flex items-start gap-2.5">
+                          <button
+                            type="button"
+                            className="flex w-full items-start gap-2.5 text-left"
+                            onClick={() => router.push(`/admin/members/${encodeURIComponent(prospect.email)}`)}
+                          >
                             <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-xs font-bold text-gray-500 flex-shrink-0">
                               {prospect.firstName?.[0]?.toUpperCase()}{prospect.lastName?.[0]?.toUpperCase()}
                             </div>
@@ -579,7 +589,7 @@ export default function ProspectsPage() {
                               )}
                             </div>
                             <Badge variant="outline" className="text-xs flex-shrink-0">{prospect.prospectionStatus}</Badge>
-                          </div>
+                          </button>
                           <Select
                             value={prospect.prospectionStatus ?? ''}
                             onValueChange={value => {

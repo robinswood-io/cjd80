@@ -1,23 +1,38 @@
 // @rbw-module komuno:test/unit-security-hardening
 // @rbw-role Suite de tests unitaires du durcissement transversal de sécurité (CSP, CORS, CSRF, secrets production)
-// @rbw-bounds in=[next.config.js, server/src/config/*] | out=[Vitest assertions] | invariants=[Fail-closed en production, aucun wildcard CORS, compatibilité alias DB_PASSWORD/MINIO_ROOT_*]
+// @rbw-bounds in=[next.config.js, server/src/config/*] | out=[Bun:test assertions] | invariants=[Fail-closed en production, aucun wildcard CORS, compatibilité alias DB_PASSWORD/MINIO_ROOT_*]
 // @rbw-memory project:komuno#mod:test/unit-security-hardening
 
 import fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import express from 'express';
+import request from 'supertest';
 
 import { requiredInProduction } from '../../server/src/config/configuration';
 import { buildCorsOptions, getAllowedCorsOrigins } from '../../server/src/config/cors';
 import { cookieBackedCsrfOriginGuard } from '../../server/src/config/security-middleware';
 import { isDemoModeEnabled } from '../../server/src/auth/demo-user';
+import { asArray, asRecord, createIsolatedRequire } from '../utils/bun-test-compat';
+
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 describe('Sécurité — durcissement transversal', () => {
   it('publie un Content-Security-Policy applicatif non permissif', async () => {
-    const module = await import('../../next.config.js');
-    const nextConfig = module.default ?? module;
-    const headerGroups = await nextConfig.headers();
-    const headers = headerGroups.flatMap((group: { headers: Array<{ key: string; value: string }> }) => group.headers);
-    const csp = headers.find((header: { key: string }) => header.key.toLowerCase() === 'content-security-policy')?.value;
+    const loadedConfig = cjsRequire('../../next.config.js');
+    const moduleRecord = asRecord(loadedConfig);
+    const nextConfig =
+      moduleRecord['default'] !== undefined ? asRecord(moduleRecord['default']) : moduleRecord;
+    const headersFn = nextConfig['headers'];
+    if (typeof headersFn !== 'function') {
+      throw new Error('next.config.js headers() helper missing');
+    }
+    const headerGroups = asArray(await Promise.resolve(Reflect.apply(headersFn, nextConfig, [])));
+    const headers = headerGroups.flatMap((group) => asArray(asRecord(group)['headers']));
+    const cspEntry = headers.find((header) => {
+      const key = asRecord(header)['key'];
+      return typeof key === 'string' && key.toLowerCase() === 'content-security-policy';
+    });
+    const csp = typeof asRecord(cspEntry)['value'] === 'string' ? asRecord(cspEntry)['value'] : undefined;
 
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("object-src 'none'");
@@ -30,25 +45,25 @@ describe('Sécurité — durcissement transversal', () => {
   });
 
   it('limite le demo-mode production à la stack demo officielle', () => {
-    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true', APP_NAME: 'komuno-demo', DOMAIN: 'demo.komuno.org' } as NodeJS.ProcessEnv)).toBe(true);
-    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true', APP_NAME: 'komuno-demo', DOMAIN: 'cjd80.fr' } as NodeJS.ProcessEnv)).toBe(false);
-    expect(isDemoModeEnabled({ NODE_ENV: 'development', KOMUNO_DEMO_MODE: 'true' } as NodeJS.ProcessEnv)).toBe(true);
+    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true' })).toBe(false);
+    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true', APP_NAME: 'komuno-demo', DOMAIN: 'demo.komuno.org' })).toBe(true);
+    expect(isDemoModeEnabled({ NODE_ENV: 'production', KOMUNO_DEMO_MODE: 'true', APP_NAME: 'komuno-demo', DOMAIN: 'cjd80.fr' })).toBe(false);
+    expect(isDemoModeEnabled({ NODE_ENV: 'development', KOMUNO_DEMO_MODE: 'true' })).toBe(true);
   });
 
   it('ne configure jamais CORS wildcard avec credentials', async () => {
-    const env = {
+    const env: NodeJS.ProcessEnv = {
       NODE_ENV: 'production',
       CORS_ORIGIN: '*',
       DOMAIN: 'cjd80.fr',
       APP_URL: 'https://cjd80.fr/admin',
-    } as NodeJS.ProcessEnv;
+    };
 
     expect(getAllowedCorsOrigins(env)).toEqual(['https://cjd80.fr', 'https://www.cjd80.fr']);
 
     const options = buildCorsOptions(env);
     expect(options.credentials).toBe(true);
-    expect(options.origin).toEqual(expect.any(Function));
+    expect(typeof options.origin).toBe('function');
 
     const resolveOrigin = (origin?: string) => new Promise<unknown>((resolve, reject) => {
       if (typeof options.origin !== 'function') {
@@ -61,9 +76,9 @@ describe('Sécurité — durcissement transversal', () => {
       });
     });
 
-    await expect(resolveOrigin('https://cjd80.fr')).resolves.toBe('https://cjd80.fr');
-    await expect(resolveOrigin('https://evil.example')).resolves.toBe(false);
-    await expect(resolveOrigin(undefined)).resolves.toBe(true);
+    expect(await resolveOrigin('https://cjd80.fr')).toBe('https://cjd80.fr');
+    expect(await resolveOrigin('https://evil.example')).toBe(false);
+    expect(await resolveOrigin(undefined)).toBe(true);
   });
 
 
@@ -72,50 +87,64 @@ describe('Sécurité — durcissement transversal', () => {
     expect(main.indexOf('expressApp.use(passport.session()')).toBeLessThan(main.indexOf('expressApp.use(cookieBackedCsrfOriginGuard())'));
   });
 
-  it('bloque les mutations de session authentifiée sans Origin/Referer autorisé sans casser les webhooks sans session', () => {
-    const guard = cookieBackedCsrfOriginGuard({
+  it('bloque les mutations de session authentifiée sans Origin/Referer autorisé sans casser les webhooks sans session', async () => {
+    const env: NodeJS.ProcessEnv = {
       NODE_ENV: 'production',
       DOMAIN: 'cjd80.fr',
       APP_URL: 'https://cjd80.fr',
-    } as NodeJS.ProcessEnv);
-
-    const run = (method: string, headers: Record<string, string | undefined>, authenticated = true) => {
-      const req = {
-        method,
-        headers: { host: 'cjd80.fr', ...headers },
-        protocol: 'https',
-        isAuthenticated: () => authenticated,
-      } as unknown as Parameters<typeof guard>[0];
-      const res = {
-        statusCode: 200,
-        body: undefined as unknown,
-        status(code: number) {
-          this.statusCode = code;
-          return this;
-        },
-        json(body: unknown) {
-          this.body = body;
-          return this;
-        },
-      };
-      const next = { called: false };
-      guard(req, res as unknown as Parameters<typeof guard>[1], () => { next.called = true; });
-      return { res, next };
     };
 
-    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-      expect(run(method, { origin: 'https://cjd80.fr' }).next.called).toBe(true);
-      expect(run(method, { referer: 'https://www.cjd80.fr/admin' }).next.called).toBe(true);
-      expect(run(method, { origin: 'https://evil.example' }).res.statusCode).toBe(403);
-      expect(run(method, { origin: 'https://cjd80.fr.evil.example' }).res.statusCode).toBe(403);
-      expect(run(method, { origin: 'null' }).res.statusCode).toBe(403);
-      expect(run(method, {}).res.statusCode).toBe(403);
+    const createApp = (authenticated: boolean) => {
+      const app = express();
+      app.set('trust proxy', true);
+      app.use((req, _res, next) => {
+        Object.assign(req, { isAuthenticated: () => authenticated });
+        next();
+      });
+      app.use(cookieBackedCsrfOriginGuard(env));
+      app.all('/csrf-check', (_req, res) => {
+        res.status(200).json({ ok: true });
+      });
+      return app;
+    };
+
+    const authApp = createApp(true);
+    const anonApp = createApp(false);
+
+    const run = async (
+      method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+      headers: Record<string, string | undefined>,
+      authenticated = true,
+    ) => {
+      const app = authenticated ? authApp : anonApp;
+      let reqBuilder = request(app)[method]('/csrf-check')
+        .set('host', 'cjd80.fr')
+        .set('x-forwarded-proto', 'https');
+      for (const [key, value] of Object.entries(headers)) {
+        if (value !== undefined) {
+          reqBuilder = reqBuilder.set(key, value);
+        }
+      }
+      const response = await reqBuilder;
+      return {
+        statusCode: response.status,
+        nextCalled: response.status === 200,
+      };
+    };
+
+    for (const method of ['post', 'put', 'patch', 'delete'] as const) {
+      expect((await run(method, { origin: 'https://cjd80.fr' })).nextCalled).toBe(true);
+      expect((await run(method, { referer: 'https://www.cjd80.fr/admin' })).nextCalled).toBe(true);
+      expect((await run(method, { origin: 'https://evil.example' })).statusCode).toBe(403);
+      expect((await run(method, { origin: 'https://cjd80.fr.evil.example' })).statusCode).toBe(403);
+      expect((await run(method, { origin: 'null' })).statusCode).toBe(403);
+      expect((await run(method, {})).statusCode).toBe(403);
     }
 
-    expect(run('POST', { origin: 'https://evil.example', referer: 'https://cjd80.fr/admin' }).res.statusCode).toBe(403);
-    expect(run('POST', { origin: 'https://cjd80.fr' }, false).next.called).toBe(true);
-    expect(run('POST', { origin: 'https://evil.example' }, false).next.called).toBe(true);
-    expect(run('GET', { origin: 'https://evil.example' }).next.called).toBe(true);
+    expect((await run('post', { origin: 'https://evil.example', referer: 'https://cjd80.fr/admin' })).statusCode).toBe(403);
+    expect((await run('post', { origin: 'https://cjd80.fr' }, false)).nextCalled).toBe(true);
+    expect((await run('post', { origin: 'https://evil.example' }, false)).nextCalled).toBe(true);
+    expect((await run('get', { origin: 'https://evil.example' })).nextCalled).toBe(true);
   });
 
 
@@ -160,27 +189,27 @@ describe('Sécurité — durcissement transversal', () => {
       requiredInProduction('POSTGRES_PASSWORD', 'postgres', ['DB_PASSWORD'], {
         NODE_ENV: 'production',
         DB_PASSWORD: 'prod-db-secret',
-      } as NodeJS.ProcessEnv),
+      }),
     ).toBe('prod-db-secret');
 
     expect(
       requiredInProduction('POSTGRES_PASSWORD', 'postgres', ['DB_PASSWORD'], {
         NODE_ENV: 'production',
         DATABASE_URL: 'postgresql://postgres:url-db-secret@nhost-postgres-prod:5432/nhost',
-      } as NodeJS.ProcessEnv),
+      }),
     ).toBe('url-db-secret');
 
     expect(
       requiredInProduction('MINIO_ACCESS_KEY', 'minioadmin', ['MINIO_ROOT_USER', 'S3_ACCESS_KEY_ID'], {
         NODE_ENV: 'production',
         MINIO_ROOT_USER: 'minio-prod-user',
-      } as NodeJS.ProcessEnv),
+      }),
     ).toBe('minio-prod-user');
 
     expect(() =>
       requiredInProduction('POSTGRES_PASSWORD', 'postgres', ['DB_PASSWORD'], {
         NODE_ENV: 'production',
-      } as NodeJS.ProcessEnv),
+      }),
     ).toThrow('POSTGRES_PASSWORD must be set in production');
   });
 

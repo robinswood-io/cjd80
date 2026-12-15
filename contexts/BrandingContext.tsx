@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react';
 import { brandingCore } from '@/lib/config/branding-core';
 import type { BrandingCore } from '@/lib/config/branding-core';
 import { branding as defaultBranding } from '@/lib/config/branding';
@@ -19,23 +19,31 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-function deepMerge<T extends Record<string, unknown>>(target: T, source: Partial<T>): T {
-  const result: Record<string, unknown> = { ...target };
+function mergeIntoClone(target: object, source: Record<string, unknown>): void {
+  const targetEntries = new Map<string, unknown>(Object.entries(target));
 
-  for (const key in source) {
-    const sourceValue = source[key];
-    const targetValue = result[key];
-
+  for (const [key, sourceValue] of Object.entries(source)) {
+    const targetValue: unknown = targetEntries.get(key);
     if (isPlainObject(sourceValue)) {
-      result[key] = isPlainObject(targetValue)
-        ? deepMerge(targetValue, sourceValue)
-        : sourceValue;
+      if (isPlainObject(targetValue)) {
+        const nestedClone = structuredClone(targetValue);
+        mergeIntoClone(nestedClone, sourceValue);
+        Reflect.set(target, key, nestedClone);
+      } else {
+        Reflect.set(target, key, sourceValue);
+      }
     } else if (sourceValue !== undefined && sourceValue !== null) {
-      result[key] = sourceValue;
+      Reflect.set(target, key, sourceValue);
     }
   }
+}
 
-  return result as T;
+function deepMerge<T extends object>(target: T, source: unknown): T {
+  const result = structuredClone(target);
+  if (isPlainObject(source)) {
+    mergeIntoClone(result, source);
+  }
+  return result;
 }
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
@@ -46,19 +54,25 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isCustomized, setIsCustomized] = useState(false);
 
-  const loadBranding = async (signal?: AbortSignal) => {
+  const loadBranding = useCallback(async (signal?: AbortSignal) => {
     try {
       setIsLoading(true);
-      const response = await fetch('/api/admin/branding', { signal });
+      const response = await fetch(
+        '/api/admin/branding',
+        signal ? { signal } : undefined,
+      );
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
       
-      const result = await response.json();
-      
-      if (result.success && result.data) {
-        if (result.data.isDefault) {
+      const result: unknown = await response.json();
+      const resultData = isPlainObject(result) && result['success'] && isPlainObject(result['data'])
+        ? result['data']
+        : null;
+
+      if (resultData) {
+        if (resultData['isDefault']) {
           // Using default values
           setBrandingState({
             ...brandingCore,
@@ -67,7 +81,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
           setIsCustomized(false);
         } else {
           // Using customized values from DB
-          const customConfig = JSON.parse(result.data.config);
+          if (typeof resultData['config'] !== 'string') {
+            throw new Error('Invalid branding config');
+          }
+          const customConfig: unknown = JSON.parse(resultData['config']);
           // Deep merge with defaults to preserve nested default values
           const mergedConfig = deepMerge(brandingCore, customConfig);
           
@@ -75,13 +92,16 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
           // stockées en base (ex: localhost/172.x non accessibles depuis le navigateur).
           // Si pas de filename, n'accepter qu'une URL relative interne.
           let logoUrl: string = defaultBranding.assets.logo;
-          if (typeof customConfig.logoFilename === 'string' && customConfig.logoFilename.trim().length > 0) {
-            logoUrl = `/api/admin/branding/logo/${encodeURIComponent(customConfig.logoFilename)}`;
+          const customRecord = isPlainObject(customConfig) ? customConfig : null;
+          const logoFilename = customRecord?.['logoFilename'];
+          const customLogoUrl = customRecord?.['logoUrl'];
+          if (typeof logoFilename === 'string' && logoFilename.trim().length > 0) {
+            logoUrl = `/api/admin/branding/logo/${encodeURIComponent(logoFilename)}`;
           } else if (
-            typeof customConfig.logoUrl === 'string' &&
-            customConfig.logoUrl.trim().startsWith('/')
+            typeof customLogoUrl === 'string' &&
+            customLogoUrl.trim().startsWith('/')
           ) {
-            logoUrl = customConfig.logoUrl.trim();
+            logoUrl = customLogoUrl.trim();
           }
 
           setBrandingState({
@@ -107,13 +127,15 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     } finally {
       if (!signal?.aborted) setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadBranding(controller.signal);
+    queueMicrotask(() => {
+      void loadBranding(controller.signal);
+    });
     return () => controller.abort();
-  }, []);
+  }, [loadBranding]);
 
   // Appliquer les couleurs au CSS quand le branding change
   useEffect(() => {
@@ -123,6 +145,45 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     const colors = brandingState.colors;
 
     console.log('[BrandingContext] Application des couleurs:', colors);
+
+    const hslToRgb = (h: number, s: number, l: number): [number, number, number] => {
+      const sn = s / 100;
+      const ln = l / 100;
+      const a = sn * Math.min(ln, 1 - ln);
+      const f = (n: number) => {
+        const k = (n + h / 30) % 12;
+        return Math.round(255 * (ln - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)));
+      };
+      return [f(0), f(8), f(4)];
+    };
+
+    const relativeLuminance = (rgb: [number, number, number]): number => {
+      const lin = (channel: number) => {
+        const c = channel / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+    };
+
+    const contrastRatio = (l1: number, l2: number): number =>
+      (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+
+    const clampPrimaryForWcagAA = (hslValue: string): string => {
+      const match = /^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%$/.exec(hslValue.trim());
+      if (!match) return hslValue;
+      const h = Number(match[1]);
+      const s = Number(match[2]);
+      let l = Number(match[3]);
+      // White (#ffffff) = 1.0, card (#f7f8f8) ~ 0.935, muted (#e5e5e6) ~ 0.785
+      while (
+        l > 12 &&
+        (contrastRatio(1.0, relativeLuminance(hslToRgb(h, s, l))) < 4.6 ||
+          contrastRatio(0.785, relativeLuminance(hslToRgb(h, s, l))) < 4.6)
+      ) {
+        l -= 1;
+      }
+      return `${Math.round(h)} ${Math.round(s)}% ${Math.round(l)}%`;
+    };
 
     // Fonction pour convertir hex en HSL
     const hexToHSL = (hex: string): string => {
@@ -156,11 +217,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       return `${h} ${s}% ${l}%`;
     };
 
-    // Appliquer les couleurs aux variables CSS
+    // Appliquer les couleurs aux variables CSS (avec garantie contraste WCAG AA)
     if (colors.primary) {
       try {
-        const primaryHSL = colors.primary.startsWith('#') ? hexToHSL(colors.primary) : colors.primary;
-        console.log('[BrandingContext] Application primary:', colors.primary, '->', primaryHSL);
+        const rawPrimaryHSL = colors.primary.startsWith('#') ? hexToHSL(colors.primary) : colors.primary;
+        const primaryHSL = clampPrimaryForWcagAA(rawPrimaryHSL);
         root.style.setProperty('--primary', primaryHSL);
         root.style.setProperty('--ring', primaryHSL);
         root.style.setProperty('--sidebar-primary', primaryHSL);
@@ -174,8 +235,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
 
     if (colors.primaryDark) {
       try {
-        const darkHSL = colors.primaryDark.startsWith('#') ? hexToHSL(colors.primaryDark) : colors.primaryDark;
-        console.log('[BrandingContext] Application primaryDark:', colors.primaryDark, '->', darkHSL);
+        const rawDarkHSL = colors.primaryDark.startsWith('#') ? hexToHSL(colors.primaryDark) : colors.primaryDark;
+        const darkHSL = clampPrimaryForWcagAA(rawDarkHSL);
         root.style.setProperty('--accent-foreground', darkHSL);
         root.style.setProperty('--sidebar-accent-foreground', darkHSL);
         // Variables CJD custom

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { and, desc, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
@@ -59,12 +59,25 @@ const providerSchema = z.enum([
   INTEGRATION_PROVIDER.WEBHOOK,
 ]);
 
-type AccountInput = z.infer<typeof accountInputSchema>;
-type AccountUpdateInput = z.infer<typeof accountUpdateInputSchema>;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function toScalarString(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return null;
+}
 
 @Injectable()
 export class IntegrationsService {
   constructor(private readonly auditService?: AuditService) {}
+
+  private requireRow<T>(rows: T[], message: string): T {
+    const row = rows[0];
+    if (!row) throw new InternalServerErrorException(message);
+    return row;
+  }
 
   private audit(input: Parameters<AuditService['record']>[0]) {
     void this.auditService?.record(input);
@@ -154,7 +167,7 @@ export class IntegrationsService {
     };
   }
 
-  async listAccounts(options?: { provider?: string }) {
+  async listAccounts(options?: { provider?: string | undefined }) {
     const provider = options?.provider ? providerSchema.parse(options.provider) : undefined;
     const accounts = await db.select().from(integrationAccounts)
       .where(provider ? eq(integrationAccounts.provider, provider) : undefined)
@@ -164,16 +177,17 @@ export class IntegrationsService {
 
   async createAccount(data: unknown, userEmail?: string) {
     try {
-      const validated = accountInputSchema.parse(data) as AccountInput;
+      const validated = accountInputSchema.parse(data);
       const { secret, ...accountData } = validated;
       const secretPatch = this.secretPatch(secret);
-      const [created] = await db.insert(integrationAccounts).values({
+      const createdRows = await db.insert(integrationAccounts).values({
         ...accountData,
         settings: sanitizeIntegrationSettings(accountData.settings),
-        status: accountData.enabled === false ? INTEGRATION_STATUS.DISABLED : accountData.status,
+        status: !accountData.enabled ? INTEGRATION_STATUS.DISABLED : accountData.status,
         ...secretPatch,
         createdBy: userEmail ?? null,
       }).returning();
+      const created = this.requireRow(createdRows, 'Compte d’intégration non créé');
 
       this.audit({
         actorEmail: userEmail ?? null,
@@ -193,15 +207,18 @@ export class IntegrationsService {
   async updateAccount(id: string, data: unknown, userEmail?: string) {
     try {
       await this.getAccountOrThrow(id);
-      const validated = accountUpdateInputSchema.parse(data) as AccountUpdateInput;
+      const validated = accountUpdateInputSchema.parse(data);
       const { secret, ...patchData } = validated;
       const patch: Record<string, unknown> = { updatedAt: sql`NOW()` };
       for (const [key, value] of Object.entries(patchData)) {
-        if (value !== undefined) patch[key] = key === 'settings' ? sanitizeIntegrationSettings(value as Record<string, unknown>) : value;
+        if (value !== undefined) {
+          patch[key] = key === 'settings' && isPlainRecord(value) ? sanitizeIntegrationSettings(value) : value;
+        }
       }
       if (secret) Object.assign(patch, this.secretPatch(secret));
 
-      const [updated] = await db.update(integrationAccounts).set(patch).where(eq(integrationAccounts.id, id)).returning();
+      const updatedRows = await db.update(integrationAccounts).set(patch).where(eq(integrationAccounts.id, id)).returning();
+      const updated = this.requireRow(updatedRows, 'Compte d’intégration introuvable après mise à jour');
       this.audit({
         actorEmail: userEmail ?? null,
         action: 'integrations.account.update',
@@ -252,7 +269,7 @@ export class IntegrationsService {
     return run;
   }
 
-  async listSyncRuns(options?: { accountId?: string; provider?: string }) {
+  async listSyncRuns(options?: { accountId?: string | undefined; provider?: string | undefined }) {
     const conditions: SQL[] = [];
     if (options?.accountId) conditions.push(eq(integrationSyncRuns.accountId, options.accountId));
     if (options?.provider) conditions.push(eq(integrationSyncRuns.provider, providerSchema.parse(options.provider)));
@@ -323,7 +340,7 @@ export class IntegrationsService {
       return { success: true, data: run };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'sync_failed';
-      const run = await this.createSyncRun({
+      await this.createSyncRun({
         accountId: account.id,
         provider: account.provider,
         operation: 'manual_sync',
@@ -357,7 +374,7 @@ export class IntegrationsService {
 
     if (account.provider === INTEGRATION_PROVIDER.HELLOASSO) {
       const metadata = await testHelloAssoConnection({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         clientSecret: this.decryptAccountSecret(account),
       });
       return { status: INTEGRATION_SYNC_STATUS.SUCCESS, error: null, metadata };
@@ -365,7 +382,7 @@ export class IntegrationsService {
 
     if (account.provider === INTEGRATION_PROVIDER.BREVO) {
       const metadata = await testBrevoConnection({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         apiKey: this.decryptAccountSecret(account),
       });
       return { status: INTEGRATION_SYNC_STATUS.SUCCESS, error: null, metadata };
@@ -373,14 +390,14 @@ export class IntegrationsService {
 
     if (account.provider === INTEGRATION_PROVIDER.STRIPE) {
       const metadata = await testStripeConnection({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         apiKey: this.decryptAccountSecret(account),
       });
       return { status: INTEGRATION_SYNC_STATUS.SUCCESS, error: null, metadata };
     }
 
     if (account.provider === INTEGRATION_PROVIDER.WEBHOOK) {
-      const settings = parseOutboundWebhookSettings(account.settings as Record<string, unknown>);
+      const settings = parseOutboundWebhookSettings(account.settings);
       const secret = parseOutboundWebhookSecret(this.decryptAccountSecret(account));
       const target = new URL(secret.targetUrl);
       return {
@@ -410,7 +427,7 @@ export class IntegrationsService {
     return safe;
   }
 
-  async listOutboundWebhookDeliveries(options?: { accountId?: string; status?: string }) {
+  async listOutboundWebhookDeliveries(options?: { accountId?: string | undefined; status?: string | undefined }) {
     const conditions: SQL[] = [];
     if (options?.accountId) conditions.push(eq(integrationOutboundWebhookDeliveries.accountId, options.accountId));
     if (options?.status) conditions.push(eq(integrationOutboundWebhookDeliveries.status, options.status));
@@ -422,13 +439,14 @@ export class IntegrationsService {
   }
 
   private webhookEventId(eventType: string, data: Record<string, unknown>) {
-    const explicitId = data.id ?? data.eventId ?? data.event_id;
-    if (explicitId) return `${eventType}:${String(explicitId)}`;
+    const explicitId = data['id'] ?? data['eventId'] ?? data['event_id'];
+    const explicitScalar = toScalarString(explicitId);
+    if (explicitScalar) return `${eventType}:${explicitScalar}`;
     return `${eventType}:${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
   }
 
   private async createAndDeliverOutboundWebhook(account: IntegrationAccount, input: { eventType: string; data?: Record<string, unknown>; eventId?: string }) {
-    const settings = parseOutboundWebhookSettings(account.settings as Record<string, unknown>);
+    const settings = parseOutboundWebhookSettings(account.settings);
     const secret = parseOutboundWebhookSecret(this.decryptAccountSecret(account));
     const payload = buildOutboundWebhookPayload({
       id: input.eventId ?? this.webhookEventId(input.eventType, input.data ?? {}),
@@ -438,7 +456,7 @@ export class IntegrationsService {
     const payloadHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
     const validated = insertIntegrationOutboundWebhookDeliverySchema.parse({
       accountId: account.id,
-      eventId: String(payload.id),
+      eventId: payload.id,
       eventType: input.eventType,
       payloadHash,
       payload,
@@ -446,15 +464,16 @@ export class IntegrationsService {
       maxAttempts: settings.maxAttempts,
     });
 
-    let delivery = null as typeof integrationOutboundWebhookDeliveries.$inferSelect | null;
+    let delivery: typeof integrationOutboundWebhookDeliveries.$inferSelect | undefined;
     try {
-      [delivery] = await db.insert(integrationOutboundWebhookDeliveries).values(validated).returning();
+      const inserted = await db.insert(integrationOutboundWebhookDeliveries).values(validated).returning();
+      delivery = this.requireRow(inserted, 'Livraison webhook non créée');
     } catch (error) {
       if (hasErrorCode(error, '23505')) {
-        [delivery] = await db.select().from(integrationOutboundWebhookDeliveries)
-          .where(and(eq(integrationOutboundWebhookDeliveries.accountId, account.id), eq(integrationOutboundWebhookDeliveries.eventId, String(payload.id))))
+        const [existing] = await db.select().from(integrationOutboundWebhookDeliveries)
+          .where(and(eq(integrationOutboundWebhookDeliveries.accountId, account.id), eq(integrationOutboundWebhookDeliveries.eventId, payload.id)))
           .limit(1);
-        return { delivery, duplicate: true };
+        return { delivery: existing ?? null, duplicate: true };
       }
       throw error;
     }
@@ -473,7 +492,7 @@ export class IntegrationsService {
     delivery: typeof integrationOutboundWebhookDeliveries.$inferSelect,
     secretOptions?: { targetUrl: string; signingSecret: string; timeoutMs: number },
   ) {
-    const settings = parseOutboundWebhookSettings(account.settings as Record<string, unknown>);
+    const settings = parseOutboundWebhookSettings(account.settings);
     const secret = secretOptions ?? (() => {
       const parsed = parseOutboundWebhookSecret(this.decryptAccountSecret(account));
       return { targetUrl: parsed.targetUrl, signingSecret: parsed.signingSecret, timeoutMs: settings.timeoutMs };
@@ -489,7 +508,7 @@ export class IntegrationsService {
       });
       const delivered = result.ok;
       const retrying = !delivered && attemptCount < delivery.maxAttempts;
-      const [updated] = await db.update(integrationOutboundWebhookDeliveries).set({
+      const updatedRows = await db.update(integrationOutboundWebhookDeliveries).set({
         status: delivered
           ? INTEGRATION_OUTBOUND_WEBHOOK_STATUS.DELIVERED
           : retrying ? INTEGRATION_OUTBOUND_WEBHOOK_STATUS.RETRYING : INTEGRATION_OUTBOUND_WEBHOOK_STATUS.FAILED,
@@ -502,6 +521,7 @@ export class IntegrationsService {
         error: delivered ? null : `HTTP ${result.status}`,
         updatedAt: sql`NOW()`,
       }).where(eq(integrationOutboundWebhookDeliveries.id, delivery.id)).returning();
+      const updated = this.requireRow(updatedRows, 'Livraison webhook introuvable');
 
       this.audit({
         actorEmail: null,
@@ -515,7 +535,7 @@ export class IntegrationsService {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'webhook_delivery_failed';
       const retrying = attemptCount < delivery.maxAttempts;
-      const [updated] = await db.update(integrationOutboundWebhookDeliveries).set({
+      const updatedRows = await db.update(integrationOutboundWebhookDeliveries).set({
         status: retrying ? INTEGRATION_OUTBOUND_WEBHOOK_STATUS.RETRYING : INTEGRATION_OUTBOUND_WEBHOOK_STATUS.FAILED,
         attemptCount,
         lastAttemptAt: new Date(),
@@ -523,6 +543,7 @@ export class IntegrationsService {
         error: message,
         updatedAt: sql`NOW()`,
       }).where(eq(integrationOutboundWebhookDeliveries.id, delivery.id)).returning();
+      const updated = this.requireRow(updatedRows, 'Livraison webhook introuvable');
       this.audit({
         actorEmail: null,
         action: 'integrations.webhook.delivery_failed',
@@ -542,7 +563,7 @@ export class IntegrationsService {
     ));
     const results = [] as Array<{ accountId: string; deliveryId: string | null; status: string; duplicate: boolean }>;
     for (const account of accounts) {
-      const settings = parseOutboundWebhookSettings(account.settings as Record<string, unknown>);
+      const settings = parseOutboundWebhookSettings(account.settings);
       if (!eventMatchesWebhook(settings, eventType)) continue;
       const result = await this.createAndDeliverOutboundWebhook(account, { eventType, data });
       results.push({
@@ -598,7 +619,7 @@ export class IntegrationsService {
   private async runProviderSync(account: IntegrationAccount): Promise<{ operation: string; metadata: Record<string, unknown> }> {
     if (account.provider === INTEGRATION_PROVIDER.HELLOASSO) {
       const metadata = await syncHelloAssoCatalog({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         clientSecret: this.decryptAccountSecret(account),
       });
       return { operation: 'helloasso_catalog_sync', metadata };
@@ -606,7 +627,7 @@ export class IntegrationsService {
 
     if (account.provider === INTEGRATION_PROVIDER.BREVO) {
       const metadata = await syncBrevoLists({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         apiKey: this.decryptAccountSecret(account),
       });
       return { operation: 'brevo_lists_sync', metadata };
@@ -614,7 +635,7 @@ export class IntegrationsService {
 
     if (account.provider === INTEGRATION_PROVIDER.STRIPE) {
       const metadata = await syncStripeCatalog({
-        settings: account.settings as Record<string, unknown>,
+        settings: account.settings,
         apiKey: this.decryptAccountSecret(account),
       });
       return { operation: 'stripe_catalog_sync', metadata };
@@ -630,8 +651,8 @@ export class IntegrationsService {
 
   private headerValue(headers: Record<string, unknown>, name: string) {
     const value = headers[name] ?? headers[name.toLowerCase()] ?? headers[name.toUpperCase()];
-    if (Array.isArray(value)) return String(value[0] ?? '');
-    return value === undefined || value === null ? '' : String(value);
+    const candidate: unknown = Array.isArray(value) ? value[0] : value;
+    return toScalarString(candidate) ?? '';
   }
 
   private rawBodyToString(rawBody?: string | Buffer | null) {
@@ -671,21 +692,29 @@ export class IntegrationsService {
     throw new UnauthorizedException(configuredSecrets > 0 ? 'Signature Stripe invalide' : 'Secret de signature Stripe non configuré');
   }
 
-  async recordWebhook(providerInput: string, payload: unknown, headers: Record<string, unknown> = {}, options: { rawBody?: string | Buffer | null } = {}) {
+  async recordWebhook(
+    providerInput: string,
+    payload: unknown,
+    headers: Record<string, unknown> = {},
+    options: { rawBody?: string | Buffer | null | undefined } = {},
+  ) {
     let provider: z.infer<typeof providerSchema> | null = null;
     let externalEventId = '';
     try {
       provider = providerSchema.parse(providerInput);
       const signature = await this.verifyInboundWebhookSignature(provider, headers, options.rawBody);
-      const payloadRecord = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? payload as Record<string, unknown> : { value: payload };
-      externalEventId = String(
-      payloadRecord.id
-      ?? payloadRecord.eventId
-      ?? payloadRecord.event_id
-      ?? headers['x-event-id']
-      ?? createHash('sha256').update(JSON.stringify(payloadRecord)).digest('hex'),
-    );
-      const eventType = String(payloadRecord.eventType ?? payloadRecord.event_type ?? payloadRecord.type ?? 'unknown');
+      const payloadRecord: Record<string, unknown> = isPlainRecord(payload) ? payload : { value: payload };
+      externalEventId =
+        toScalarString(payloadRecord['id'])
+        ?? toScalarString(payloadRecord['eventId'])
+        ?? toScalarString(payloadRecord['event_id'])
+        ?? toScalarString(headers['x-event-id'])
+        ?? createHash('sha256').update(JSON.stringify(payloadRecord)).digest('hex');
+      const eventType =
+        toScalarString(payloadRecord['eventType'])
+        ?? toScalarString(payloadRecord['event_type'])
+        ?? toScalarString(payloadRecord['type'])
+        ?? 'unknown';
       const payloadHash = createHash('sha256').update(JSON.stringify(payloadRecord)).digest('hex');
 
       const validated = insertIntegrationWebhookEventSchema.parse({
@@ -697,7 +726,8 @@ export class IntegrationsService {
         payload: { ...payloadRecord, _komuno: { signatureVerified: signature.signatureVerified } },
         status: INTEGRATION_WEBHOOK_STATUS.RECEIVED,
       });
-      const [created] = await db.insert(integrationWebhookEvents).values(validated).returning();
+      const createdRows = await db.insert(integrationWebhookEvents).values(validated).returning();
+      const created = this.requireRow(createdRows, 'Événement webhook non créé');
       return { success: true, data: { id: created.id, status: created.status, duplicate: false } };
     } catch (error) {
       if (hasErrorCode(error, '23505') && provider && externalEventId) {

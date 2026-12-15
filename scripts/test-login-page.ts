@@ -54,4 +54,4 @@ async function testLoginPage() {
   }
 }
 
-testLoginPage();
+void testLoginPage();

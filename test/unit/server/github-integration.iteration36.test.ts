@@ -1,10 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import {
   addGitHubComment,
   closeGitHubIssue,
   createGitHubIssue,
   syncGitHubIssueStatus,
-} from '../../../server/utils/github-integration.js';
+} from '../../../server/utils/github-integration';
+import {
+  asRecord,
+  stubEnv,
+  stubGlobal,
+  unstubAllEnvs,
+  unstubAllGlobals,
+} from '../../utils/bun-test-compat';
 
 type FetchInput = string | URL | Request;
 type FetchFn = (input: FetchInput, init?: RequestInit) => Promise<{
@@ -31,27 +38,35 @@ function makeResponse(ok: boolean, status: number, data: unknown): Awaited<Retur
 }
 
 function setGitHubEnv(): void {
-  process.env.GITHUB_TOKEN = 'ghp_test_token_123456789';
-  process.env.GITHUB_REPO_OWNER = 'test-owner';
-  process.env.GITHUB_REPO_NAME = 'test-repo';
+  stubEnv('GITHUB_TOKEN', 'ghp_test_token_123456789');
+  stubEnv('GITHUB_REPO_OWNER', 'test-owner');
+  stubEnv('GITHUB_REPO_NAME', 'test-repo');
 }
 
 function clearGitHubEnv(): void {
-  delete process.env.GITHUB_TOKEN;
-  delete process.env.GITHUB_REPO_OWNER;
-  delete process.env.GITHUB_REPO_NAME;
+  stubEnv('GITHUB_TOKEN', undefined);
+  stubEnv('GITHUB_REPO_OWNER', undefined);
+  stubEnv('GITHUB_REPO_NAME', undefined);
 }
 
 describe('server/utils/github-integration.js iteration 36', () => {
   const fetchMock = vi.fn<FetchFn>();
+  let errorSpy: { mock: { calls: unknown[][] } };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', fetchMock);
+    unstubAllEnvs();
+    stubGlobal('fetch', fetchMock);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     clearGitHubEnv();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    unstubAllGlobals();
+    unstubAllEnvs();
   });
 
   it('createGitHubIssue returns null and warns when token is missing', async () => {
@@ -112,13 +127,12 @@ describe('server/utils/github-integration.js iteration 36', () => {
 
     const secondCallInit = fetchMock.mock.calls[1]?.[1];
     expect(secondCallInit?.method).toBe('POST');
-    const payload = JSON.parse((secondCallInit?.body as string) ?? '{}') as {
-      labels: string[];
-      body: string;
-    };
-    expect(payload.labels).toContain('enhancement');
-    expect(payload.labels).toContain('priority-medium');
-    expect(payload.body).toContain('⚠️ medium');
+    const payload = asRecord(
+      JSON.parse(typeof secondCallInit?.body === 'string' ? secondCallInit.body : '{}'),
+    );
+    expect(payload['labels']).toContain('enhancement');
+    expect(payload['labels']).toContain('priority-medium');
+    expect(payload['body']).toContain('⚠️ medium');
   });
 
   it('createGitHubIssue does not log authorization headers or token prefixes when issue creation API fails', async () => {
@@ -138,7 +152,7 @@ describe('server/utils/github-integration.js iteration 36', () => {
     const result = await createGitHubIssue(request);
 
     expect(result).toBeNull();
-    const loggedErrors = vi.mocked(console.error).mock.calls
+    const loggedErrors = errorSpy.mock.calls
       .map((call) => call.map((value) => JSON.stringify(value)).join(' '))
       .join('\n');
     expect(loggedErrors).not.toContain('Headers envoyés');
@@ -175,7 +189,7 @@ describe('server/utils/github-integration.js iteration 36', () => {
         requestedBy: 'system@example.com',
       };
 
-      const created = await createGitHubIssue(request);
+      const created: unknown = await createGitHubIssue(request);
       expect(created).toEqual({
         number: index + 1,
         title: `Issue ${index + 1}`,
@@ -183,14 +197,11 @@ describe('server/utils/github-integration.js iteration 36', () => {
 
       const callIndex = index * 2 + 1;
       const init = fetchMock.mock.calls[callIndex]?.[1];
-      const payload = JSON.parse((init?.body as string) ?? '{}') as {
-        labels: string[];
-        body: string;
-      };
+      const payload = asRecord(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
 
-      expect(payload.labels).toContain(item.label);
-      expect(payload.labels).toContain(`priority-${item.priority}`);
-      expect(payload.body).toContain(`${item.emoji} ${item.priority}`);
+      expect(payload['labels']).toContain(item.label);
+      expect(payload['labels']).toContain(`priority-${item.priority}`);
+      expect(payload['body']).toContain(`${item.emoji} ${item.priority}`);
     }
   });
 
@@ -249,28 +260,22 @@ describe('server/utils/github-integration.js iteration 36', () => {
     fetchMock.mockResolvedValueOnce(makeResponse(true, 200, { ok: true }));
     const completed = await closeGitHubIssue(10, 'completed');
     expect(completed).toBe(true);
-    const completedPayload = JSON.parse((fetchMock.mock.calls[0]?.[1]?.body as string) ?? '{}') as {
-      state: string;
-      state_reason?: string;
-    };
+    const completedBody = fetchMock.mock.calls[0]?.[1]?.body;
+    const completedPayload = asRecord(JSON.parse(typeof completedBody === 'string' ? completedBody : '{}'));
     expect(completedPayload).toEqual({ state: 'closed', state_reason: 'completed' });
 
     fetchMock.mockResolvedValueOnce(makeResponse(true, 200, { ok: true }));
     const notPlanned = await closeGitHubIssue(11, 'duplicate');
     expect(notPlanned).toBe(true);
-    const notPlannedPayload = JSON.parse((fetchMock.mock.calls[1]?.[1]?.body as string) ?? '{}') as {
-      state: string;
-      state_reason?: string;
-    };
+    const notPlannedBody = fetchMock.mock.calls[1]?.[1]?.body;
+    const notPlannedPayload = asRecord(JSON.parse(typeof notPlannedBody === 'string' ? notPlannedBody : '{}'));
     expect(notPlannedPayload).toEqual({ state: 'closed', state_reason: 'not_planned' });
 
     fetchMock.mockResolvedValueOnce(makeResponse(true, 200, { ok: true }));
     const withoutReason = await closeGitHubIssue(12);
     expect(withoutReason).toBe(true);
-    const noReasonPayload = JSON.parse((fetchMock.mock.calls[2]?.[1]?.body as string) ?? '{}') as {
-      state: string;
-      state_reason?: string;
-    };
+    const noReasonBody = fetchMock.mock.calls[2]?.[1]?.body;
+    const noReasonPayload = asRecord(JSON.parse(typeof noReasonBody === 'string' ? noReasonBody : '{}'));
     expect(noReasonPayload).toEqual({ state: 'closed' });
 
     fetchMock.mockResolvedValueOnce(makeResponse(false, 403, { message: 'forbidden' }));
@@ -298,7 +303,7 @@ describe('server/utils/github-integration.js iteration 36', () => {
     const call = fetchMock.mock.calls[0];
     expect(call?.[0]).toBe('https://api.github.com/repos/test-owner/test-repo/issues/20/comments');
     expect(call?.[1]?.method).toBe('POST');
-    expect(JSON.parse((call?.[1]?.body as string) ?? '{}')).toEqual({ body: 'Done.' });
+    expect(JSON.parse(typeof call?.[1]?.body === 'string' ? call[1].body : '{}')).toEqual({ body: 'Done.' });
 
     fetchMock.mockResolvedValueOnce(makeResponse(false, 400, { message: 'bad request' }));
     const nonOk = await addGitHubComment(21, 'Bad');

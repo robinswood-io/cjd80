@@ -4,6 +4,14 @@ import { logger } from '../../../lib/logger';
 import { nanoid } from 'nanoid';
 import { ApiError } from '../../../../shared/errors';
 
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 type PublicError = {
   status: number;
   code: string;
@@ -79,7 +87,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       path: request.path,
       query: this.sanitizeLogData(request.query),
       body: this.sanitizeLogData(request.body),
-      user: (request as Request & { user?: { email?: string } }).user?.email || 'anonymous',
+      user: this.extractUserEmail(request),
       timestamp: new Date().toISOString(),
       statusCode: status,
       errorName: exception instanceof Error ? exception.name : 'Unknown',
@@ -136,19 +144,33 @@ export class HttpExceptionFilter implements ExceptionFilter {
       .replace(/\b(?:password|secret|token|api[_-]?key)\s*[=:]\s*[^\s,;]+/gi, '$1=[REDACTED]');
   }
 
+  private extractUserEmail(request: Request): string {
+    if (!('user' in request) || typeof request.user !== 'object' || request.user === null) {
+      return 'anonymous';
+    }
+    if ('email' in request.user && typeof request.user.email === 'string' && request.user.email) {
+      return request.user.email;
+    }
+    return 'anonymous';
+  }
+
   private sanitizeLogData(data: unknown): unknown {
     if (!data || typeof data !== 'object') return data;
     const sensitiveFields = ['password', 'token', 'sessionid', 'apikey', 'secret', 'passwordhash', 'sessiontoken', 'accesstoken', 'refreshtoken', 'bearertoken', 'authorization', 'cookie'];
-    if (Array.isArray(data)) return data.map((item) => this.sanitizeLogData(item));
-    const sanitized: Record<string, unknown> = { ...(data as Record<string, unknown>) };
-    for (const key in sanitized) {
+    if (isUnknownArray(data)) return data.map((item) => this.sanitizeLogData(item));
+    if (!isPlainRecord(data)) return data;
+    const record: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(data)) {
+      record[key] = value;
+    }
+    for (const key in record) {
       const normalizedKey = key.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
       if (sensitiveFields.some((field) => normalizedKey.includes(field))) {
-        sanitized[key] = '[REDACTED]';
-      } else if (typeof sanitized[key] === 'object' && sanitized[key] !== null) {
-        sanitized[key] = this.sanitizeLogData(sanitized[key]);
+        record[key] = '[REDACTED]';
+      } else if (typeof record[key] === 'object' && record[key] !== null) {
+        record[key] = this.sanitizeLogData(record[key]);
       }
     }
-    return sanitized;
+    return record;
   }
 }

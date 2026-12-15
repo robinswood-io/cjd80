@@ -35,6 +35,12 @@ detect_compose() {
 
 COMPOSE_CMD=$(detect_compose)
 
+run_compose() {
+  local -a compose_parts=()
+  read -ra compose_parts <<< "$COMPOSE_CMD"
+  "${compose_parts[@]}" "$@"
+}
+
 # Fonction d'aide
 show_help() {
   cat << EOF
@@ -125,7 +131,8 @@ find_compose_file() {
 start_containers() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local build="${2:-false}"
   local detach="${3:-true}"
   
@@ -134,23 +141,21 @@ start_containers() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file up"
+  local -a args=(-f "$compose_file" up)
   
   if [ "$build" = "true" ]; then
-    cmd="$cmd --build"
+    args+=(--build)
   fi
   
   if [ "$detach" = "true" ]; then
-    cmd="$cmd -d"
+    args+=(-d)
   fi
   
   echo "🚀 Démarrage des conteneurs..."
   echo "   Fichier: $compose_file"
   echo ""
   
-  eval $cmd
-  
-  if [ $? -eq 0 ]; then
+  if run_compose "${args[@]}"; then
     echo ""
     echo "✅ Conteneurs démarrés"
     echo "💡 Voir les logs: $0 logs"
@@ -162,7 +167,8 @@ start_containers() {
 stop_containers() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local force="${2:-false}"
   
   if [ -z "$compose_file" ]; then
@@ -170,16 +176,14 @@ stop_containers() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file down"
+  local -a args=(-f "$compose_file" down)
   
   if [ "$force" = "true" ]; then
-    cmd="$cmd --remove-orphans"
+    args+=(--remove-orphans)
   fi
   
   echo "🛑 Arrêt des conteneurs..."
-  eval $cmd
-  
-  if [ $? -eq 0 ]; then
+  if run_compose "${args[@]}"; then
     echo "✅ Conteneurs arrêtés"
   fi
 }
@@ -188,7 +192,8 @@ stop_containers() {
 restart_containers() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local service="${2:-}"
   
   if [ -z "$compose_file" ]; then
@@ -199,13 +204,13 @@ restart_containers() {
   echo "🔄 Redémarrage des conteneurs..."
   
   if [ -n "$service" ]; then
-    $COMPOSE_CMD -f $compose_file restart "$service"
+    if run_compose -f "$compose_file" restart "$service"; then
+      echo "✅ Conteneurs redémarrés"
+    fi
   else
-    $COMPOSE_CMD -f $compose_file restart
-  fi
-  
-  if [ $? -eq 0 ]; then
-    echo "✅ Conteneurs redémarrés"
+    if run_compose -f "$compose_file" restart; then
+      echo "✅ Conteneurs redémarrés"
+    fi
   fi
 }
 
@@ -213,7 +218,8 @@ restart_containers() {
 show_logs() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local service="${2:-}"
   local follow="${3:-false}"
   local tail_lines="${4:-100}"
@@ -223,26 +229,27 @@ show_logs() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file logs"
+  local -a args=(-f "$compose_file" logs)
   
   if [ "$follow" = "true" ]; then
-    cmd="$cmd --follow"
+    args+=(--follow)
   fi
   
-  cmd="$cmd --tail=$tail_lines"
+  args+=("--tail=$tail_lines")
   
   if [ -n "$service" ]; then
-    cmd="$cmd $service"
+    args+=("$service")
   fi
   
-  eval $cmd
+  run_compose "${args[@]}"
 }
 
 # Lister les conteneurs
 list_containers() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   
   if [ -z "$compose_file" ]; then
     echo "❌ Fichier docker-compose.yml non trouvé"
@@ -251,14 +258,15 @@ list_containers() {
   
   echo "📋 Conteneurs:"
   echo ""
-  $COMPOSE_CMD -f $compose_file ps
+  run_compose -f "$compose_file" ps
 }
 
 # Exécuter une commande
 exec_command() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local service="$2"
   local command="${3:-bash}"
   
@@ -273,14 +281,17 @@ exec_command() {
   fi
   
   echo "🔧 Exécution de '$command' dans $service..."
-  $COMPOSE_CMD -f $compose_file exec "$service" $command
+  local -a cmd_parts=()
+  read -ra cmd_parts <<< "$command"
+  run_compose -f "$compose_file" exec "$service" "${cmd_parts[@]}"
 }
 
 # Ouvrir un shell
 open_shell() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local service="$2"
   
   if [ -z "$service" ]; then
@@ -290,9 +301,9 @@ open_shell() {
   
   # Détecter le shell disponible
   local shell="sh"
-  if $COMPOSE_CMD -f $compose_file exec "$service" which bash &> /dev/null; then
+  if run_compose -f "$compose_file" exec "$service" which bash &> /dev/null; then
     shell="bash"
-  elif $COMPOSE_CMD -f $compose_file exec "$service" which zsh &> /dev/null; then
+  elif run_compose -f "$compose_file" exec "$service" which zsh &> /dev/null; then
     shell="zsh"
   fi
   
@@ -304,7 +315,8 @@ open_shell() {
 build_images() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local no_cache="${2:-false}"
   
   if [ -z "$compose_file" ]; then
@@ -312,21 +324,22 @@ build_images() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file build"
+  local -a args=(-f "$compose_file" build)
   
   if [ "$no_cache" = "true" ]; then
-    cmd="$cmd --no-cache"
+    args+=(--no-cache)
   fi
   
   echo "🔨 Construction des images..."
-  eval $cmd
+  run_compose "${args[@]}"
 }
 
 # Télécharger les images
 pull_images() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   
   if [ -z "$compose_file" ]; then
     echo "❌ Fichier docker-compose.yml non trouvé"
@@ -334,14 +347,15 @@ pull_images() {
   fi
   
   echo "📥 Téléchargement des images..."
-  $COMPOSE_CMD -f $compose_file pull
+  run_compose -f "$compose_file" pull
 }
 
 # Statut détaillé
 show_status() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   
   if [ -z "$compose_file" ]; then
     echo "❌ Fichier docker-compose.yml non trouvé"
@@ -350,22 +364,23 @@ show_status() {
   
   echo "📊 Statut des conteneurs:"
   echo ""
-  $COMPOSE_CMD -f $compose_file ps
+  run_compose -f "$compose_file" ps
   
   echo ""
   echo "📋 Services configurés:"
-  $COMPOSE_CMD -f $compose_file config --services
+  run_compose -f "$compose_file" config --services
   
   echo ""
   echo "🌐 Ports exposés:"
-  $COMPOSE_CMD -f $compose_file ps | grep -E "0.0.0.0|:::" || echo "  Aucun port exposé"
+  run_compose -f "$compose_file" ps | grep -E "0.0.0.0|:::" || echo "  Aucun port exposé"
 }
 
 # Vérifier la santé
 check_health() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   
   if [ -z "$compose_file" ]; then
     echo "❌ Fichier docker-compose.yml non trouvé"
@@ -375,13 +390,16 @@ check_health() {
   echo "🏥 Vérification de la santé des conteneurs:"
   echo ""
   
-  local services=$($COMPOSE_CMD -f $compose_file config --services)
+  local services
+  services=$(run_compose -f "$compose_file" config --services)
   local healthy=0
   local unhealthy=0
-  
+
   for service in $services; do
-    local status=$($COMPOSE_CMD -f $compose_file ps -q $service | xargs docker inspect --format='{{.State.Status}}' 2>/dev/null || echo "unknown")
-    local health=$($COMPOSE_CMD -f $compose_file ps -q $service | xargs docker inspect --format='{{.State.Health.Status}}' 2>/dev/null || echo "none")
+    local status
+    status=$(run_compose -f "$compose_file" ps -q "$service" | xargs docker inspect --format='{{.State.Status}}' 2>/dev/null || echo "unknown")
+    local health
+    health=$(run_compose -f "$compose_file" ps -q "$service" | xargs docker inspect --format='{{.State.Health.Status}}' 2>/dev/null || echo "none")
     
     if [ "$status" = "running" ]; then
       if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
@@ -421,7 +439,7 @@ clean_resources() {
   
   echo ""
   echo "💾 Volumes inutilisés:"
-  read -p "Supprimer les volumes inutilisés? (y/N): " confirm
+  read -r -p "Supprimer les volumes inutilisés? (y/N): " confirm
   if [[ "$confirm" =~ ^[Yy]$ ]]; then
     docker volume prune -f
   fi
@@ -444,7 +462,8 @@ show_stats() {
 show_top() {
   check_docker
   
-  local compose_file=$(find_compose_file "$1")
+  local compose_file
+  compose_file=$(find_compose_file "$1")
   local service="${2:-}"
   
   if [ -z "$compose_file" ]; then
@@ -454,10 +473,10 @@ show_top() {
   
   if [ -n "$service" ]; then
     echo "📋 Processus dans $service:"
-    $COMPOSE_CMD -f $compose_file top "$service"
+    run_compose -f "$compose_file" top "$service"
   else
     echo "📋 Processus dans tous les services:"
-    $COMPOSE_CMD -f $compose_file top
+    run_compose -f "$compose_file" top
   fi
 }
 

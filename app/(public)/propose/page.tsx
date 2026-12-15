@@ -85,7 +85,9 @@ export default function ProposePage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setIsHydrated(true);
+    queueMicrotask(() => {
+      setIsHydrated(true);
+    });
   }, []);
 
   const trainingsQuery = useQuery({
@@ -121,20 +123,20 @@ export default function ProposePage() {
 
   const validateIdea = () => {
     const next: Record<string, string> = {};
-    if (!ideaForm.title || ideaForm.title.trim().length < 3) next.title = 'Le titre doit contenir au moins 3 caractères';
-    if (!ideaForm.proposedBy || ideaForm.proposedBy.trim().length < 2) next.proposedBy = 'Le nom doit contenir au moins 2 caractères';
-    if (!ideaForm.proposedByEmail || !/^\S+@\S+\.\S+$/.test(ideaForm.proposedByEmail)) next.proposedByEmail = 'Veuillez saisir une adresse email valide';
+    if (!ideaForm.title || ideaForm.title.trim().length < 3) next['title'] = 'Le titre doit contenir au moins 3 caractères';
+    if (!ideaForm.proposedBy || ideaForm.proposedBy.trim().length < 2) next['proposedBy'] = 'Le nom doit contenir au moins 2 caractères';
+    if (!ideaForm.proposedByEmail || !/^\S+@\S+\.\S+$/.test(ideaForm.proposedByEmail)) next['proposedByEmail'] = 'Veuillez saisir une adresse email valide';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
   const validateTraining = () => {
     const next: Record<string, string> = {};
-    if (!selectedTraining) next.trainingId = 'Sélectionnez une formation';
-    if (!trainingForm.respondentName || trainingForm.respondentName.trim().length < 2) next.respondentName = 'Le nom est obligatoire';
-    if (!trainingForm.respondentEmail || !/^\S+@\S+\.\S+$/.test(trainingForm.respondentEmail)) next.respondentEmail = 'Email invalide';
-    if (!trainingForm.interestWithoutSession && trainingForm.sessionIds.length === 0) next.sessionIds = 'Sélectionnez au moins une date ou cochez “sans date précise”';
-    if (!trainingForm.consentAccepted) next.consentAccepted = 'Le consentement est obligatoire';
+    if (!selectedTraining) next['trainingId'] = 'Sélectionnez une formation';
+    if (!trainingForm.respondentName || trainingForm.respondentName.trim().length < 2) next['respondentName'] = 'Le nom est obligatoire';
+    if (!trainingForm.respondentEmail || !/^\S+@\S+\.\S+$/.test(trainingForm.respondentEmail)) next['respondentEmail'] = 'Email invalide';
+    if (!trainingForm.interestWithoutSession && trainingForm.sessionIds.length === 0) next['sessionIds'] = 'Sélectionnez au moins une date ou cochez “sans date précise”';
+    if (!trainingForm.consentAccepted) next['consentAccepted'] = 'Le consentement est obligatoire';
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -144,11 +146,11 @@ export default function ProposePage() {
     if (!validateIdea()) return;
     createIdeaMutation.mutate({
       title: ideaForm.title,
-      description: ideaForm.description || undefined,
+      ...(ideaForm.description ? { description: ideaForm.description } : {}),
       proposedBy: ideaForm.proposedBy,
       proposedByEmail: ideaForm.proposedByEmail,
-      company: ideaForm.company || undefined,
-      phone: ideaForm.phone || undefined,
+      ...(ideaForm.company ? { company: ideaForm.company } : {}),
+      ...(ideaForm.phone ? { phone: ideaForm.phone } : {}),
     });
   };
 
@@ -229,34 +231,34 @@ export default function ProposePage() {
             {mode === 'idea' ? (
               <form onSubmit={handleIdeaSubmit} className="space-y-6">
                 <div>
-                  <label className="mb-2 block text-sm font-medium">Titre de l’idée *</label>
-                  <Input value={ideaForm.title} onChange={e => updateIdea('title', e.target.value)} placeholder="Ex: Organiser un afterwork mensuel" className={errors.title ? 'border-error' : ''} />
-                  {errors.title && <span className="mt-1 block text-sm text-error">{errors.title}</span>}
+                  <label htmlFor="propose-idea-title" className="mb-2 block text-sm font-medium">Titre de l’idée *</label>
+                  <Input id="propose-idea-title" value={ideaForm.title} onChange={e => updateIdea('title', e.target.value)} placeholder="Ex: Organiser un afterwork mensuel" className={errors['title'] ? 'border-error' : ''} />
+                  {errors['title'] && <span className="mt-1 block text-sm text-error">{errors['title']}</span>}
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium">Description</label>
-                  <Textarea value={ideaForm.description} onChange={e => updateIdea('description', e.target.value)} placeholder="Décrivez votre idée en détail…" rows={6} />
+                  <label htmlFor="propose-idea-description" className="mb-2 block text-sm font-medium">Description</label>
+                  <Textarea id="propose-idea-description" value={ideaForm.description} onChange={e => updateIdea('description', e.target.value)} placeholder="Décrivez votre idée en détail…" rows={6} />
                 </div>
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Votre nom *</label>
-                    <Input value={ideaForm.proposedBy} onChange={e => updateIdea('proposedBy', e.target.value)} placeholder="Jean Dupont" />
-                    {errors.proposedBy && <span className="mt-1 block text-sm text-error">{errors.proposedBy}</span>}
+                    <label htmlFor="propose-idea-author" className="mb-2 block text-sm font-medium">Votre nom *</label>
+                    <Input id="propose-idea-author" value={ideaForm.proposedBy} onChange={e => updateIdea('proposedBy', e.target.value)} placeholder="Jean Dupont" />
+                    {errors['proposedBy'] && <span className="mt-1 block text-sm text-error">{errors['proposedBy']}</span>}
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Votre email *</label>
-                    <Input value={ideaForm.proposedByEmail} onChange={e => updateIdea('proposedByEmail', e.target.value)} type="email" placeholder="jean@example.com" />
-                    {errors.proposedByEmail && <span className="mt-1 block text-sm text-error">{errors.proposedByEmail}</span>}
+                    <label htmlFor="propose-idea-email" className="mb-2 block text-sm font-medium">Votre email *</label>
+                    <Input id="propose-idea-email" value={ideaForm.proposedByEmail} onChange={e => updateIdea('proposedByEmail', e.target.value)} type="email" placeholder="jean@example.com" />
+                    {errors['proposedByEmail'] && <span className="mt-1 block text-sm text-error">{errors['proposedByEmail']}</span>}
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Entreprise</label>
-                    <Input value={ideaForm.company} onChange={e => updateIdea('company', e.target.value)} />
+                    <label htmlFor="propose-idea-company" className="mb-2 block text-sm font-medium">Entreprise</label>
+                    <Input id="propose-idea-company" value={ideaForm.company} onChange={e => updateIdea('company', e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Téléphone</label>
-                    <Input value={ideaForm.phone} onChange={e => updateIdea('phone', e.target.value)} />
+                    <label htmlFor="propose-idea-phone" className="mb-2 block text-sm font-medium">Téléphone</label>
+                    <Input id="propose-idea-phone" value={ideaForm.phone} onChange={e => updateIdea('phone', e.target.value)} />
                   </div>
                 </div>
 
@@ -266,23 +268,24 @@ export default function ProposePage() {
               </form>
             ) : (
               <form onSubmit={handleTrainingSubmit} className="space-y-6">
-                {trainingsQuery.isLoading && <p className="text-sm text-gray-600">Chargement des formations…</p>}
+                {trainingsQuery.isLoading && <p className="text-sm text-muted-foreground">Chargement des formations…</p>}
                 {!trainingsQuery.isLoading && !activeTraining && (
-                  <p className="rounded-lg border border-dashed p-4 text-sm text-gray-600">Aucune formation ouverte pour le moment.</p>
+                  <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Aucune formation ouverte pour le moment.</p>
                 )}
 
                 {activeTraining && (
                   <>
                     <div>
-                      <label className="mb-2 block text-sm font-medium">Formation *</label>
+                      <label htmlFor="propose-training-select" className="mb-2 block text-sm font-medium">Formation *</label>
                       <select
+                        id="propose-training-select"
                         className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                         value={activeTraining.id}
                         onChange={e => updateTraining('trainingId', e.target.value)}
                       >
                         {trainingsQuery.data?.map(training => <option key={training.id} value={training.id}>{training.title}</option>)}
                       </select>
-                      {errors.trainingId && <span className="mt-1 block text-sm text-error">{errors.trainingId}</span>}
+                      {errors['trainingId'] && <span className="mt-1 block text-sm text-error">{errors['trainingId']}</span>}
                     </div>
 
                     <div className="rounded-lg border bg-muted/40 p-4">
@@ -290,16 +293,16 @@ export default function ProposePage() {
                         <h2 className="text-lg font-semibold">{activeTraining.title}</h2>
                         {activeTraining.category && <Badge variant="secondary">{activeTraining.category}</Badge>}
                       </div>
-                      {activeTraining.description && <p className="whitespace-pre-wrap text-sm text-gray-700">{activeTraining.description}</p>}
+                      {activeTraining.description && <p className="whitespace-pre-wrap text-sm text-foreground">{activeTraining.description}</p>}
                       {!!activeTraining.objectives?.length && (
-                        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-700">
+                        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-foreground">
                           {activeTraining.objectives.map((objective, index) => <li key={index}>{objective}</li>)}
                         </ul>
                       )}
                     </div>
 
                     <div>
-                      <label className="mb-2 block text-sm font-medium">Dates / lieux souhaités *</label>
+                      <p className="mb-2 block text-sm font-medium">Dates / lieux souhaités *</p>
                       <div className="space-y-2">
                         {activeTraining.sessions.map(session => (
                           <button
@@ -311,7 +314,7 @@ export default function ProposePage() {
                             <Calendar className="mt-0.5 h-5 w-5 text-primary" />
                             <span>
                               <strong>{formatDate(session.startsAt)}</strong>
-                              <span className="block text-sm text-gray-600">{session.locationName || 'Lieu à préciser'}{session.city ? ` · ${session.city}` : ''}</span>
+                              <span className="block text-sm text-muted-foreground">{session.locationName || 'Lieu à préciser'}{session.city ? ` · ${session.city}` : ''}</span>
                             </span>
                             {trainingForm.sessionIds.includes(session.id) && <CheckCircle2 className="ml-auto h-5 w-5 text-primary" />}
                           </button>
@@ -329,42 +332,42 @@ export default function ProposePage() {
                         />
                         Je suis intéressé(e), mais aucune date ne me convient / je souhaite être recontacté(e).
                       </label>
-                      {errors.sessionIds && <span className="mt-1 block text-sm text-error">{errors.sessionIds}</span>}
+                      {errors['sessionIds'] && <span className="mt-1 block text-sm text-error">{errors['sessionIds']}</span>}
                     </div>
                   </>
                 )}
 
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Votre nom *</label>
-                    <Input value={trainingForm.respondentName} onChange={e => updateTraining('respondentName', e.target.value)} />
-                    {errors.respondentName && <span className="mt-1 block text-sm text-error">{errors.respondentName}</span>}
+                    <label htmlFor="propose-training-name" className="mb-2 block text-sm font-medium">Votre nom *</label>
+                    <Input id="propose-training-name" value={trainingForm.respondentName} onChange={e => updateTraining('respondentName', e.target.value)} />
+                    {errors['respondentName'] && <span className="mt-1 block text-sm text-error">{errors['respondentName']}</span>}
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Votre email *</label>
-                    <Input type="email" value={trainingForm.respondentEmail} onChange={e => updateTraining('respondentEmail', e.target.value)} />
-                    {errors.respondentEmail && <span className="mt-1 block text-sm text-error">{errors.respondentEmail}</span>}
+                    <label htmlFor="propose-training-email" className="mb-2 block text-sm font-medium">Votre email *</label>
+                    <Input id="propose-training-email" type="email" value={trainingForm.respondentEmail} onChange={e => updateTraining('respondentEmail', e.target.value)} />
+                    {errors['respondentEmail'] && <span className="mt-1 block text-sm text-error">{errors['respondentEmail']}</span>}
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Entreprise</label>
-                    <Input value={trainingForm.company} onChange={e => updateTraining('company', e.target.value)} />
+                    <label htmlFor="propose-training-company" className="mb-2 block text-sm font-medium">Entreprise</label>
+                    <Input id="propose-training-company" value={trainingForm.company} onChange={e => updateTraining('company', e.target.value)} />
                   </div>
                   <div>
-                    <label className="mb-2 block text-sm font-medium">Téléphone</label>
-                    <Input value={trainingForm.phone} onChange={e => updateTraining('phone', e.target.value)} />
+                    <label htmlFor="propose-training-phone" className="mb-2 block text-sm font-medium">Téléphone</label>
+                    <Input id="propose-training-phone" value={trainingForm.phone} onChange={e => updateTraining('phone', e.target.value)} />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-2 block text-sm font-medium">Message</label>
-                  <Textarea value={trainingForm.message} onChange={e => updateTraining('message', e.target.value)} rows={4} placeholder="Précisions, disponibilités, besoin de prise en charge…" />
+                  <label htmlFor="propose-training-message" className="mb-2 block text-sm font-medium">Message</label>
+                  <Textarea id="propose-training-message" value={trainingForm.message} onChange={e => updateTraining('message', e.target.value)} rows={4} placeholder="Précisions, disponibilités, besoin de prise en charge…" />
                 </div>
 
                 <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
                   <input type="checkbox" className="mt-1" checked={trainingForm.consentAccepted} onChange={e => updateTraining('consentAccepted', e.target.checked)} />
                   <span>
                     J’accepte que mes coordonnées soient utilisées pour traiter ma manifestation d’intérêt et partagées avec les responsables locaux/régionaux concernés par cette formation.
-                    {errors.consentAccepted && <span className="mt-1 block text-error">{errors.consentAccepted}</span>}
+                    {errors['consentAccepted'] && <span className="mt-1 block text-error">{errors['consentAccepted']}</span>}
                   </span>
                 </label>
 

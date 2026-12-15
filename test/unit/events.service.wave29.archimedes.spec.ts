@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'bun:test';
 import { EventsService } from '../../server/src/events/events.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
+import { FederationService } from '../../server/src/federation/federation.service';
 
 describe('EventsService wave29 archimedes', () => {
   it('tracks unregistration activity with negative score impact when unsubscription succeeds', async () => {
     const trackMemberActivityMock = vi.fn(async () => ({ success: true }));
 
-    const storageService = {
-      instance: {
+    const storageService = createStubbedStorageService({
         createUnsubscription: vi.fn(async () => ({
           success: true as const,
           data: { id: 'unsub-wave29' },
@@ -17,10 +18,9 @@ describe('EventsService wave29 archimedes', () => {
         })),
         createOrUpdateMember: vi.fn(async () => ({ success: true })),
         trackMemberActivity: trackMemberActivityMock,
-      },
-    };
+      });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.createUnsubscription({
       eventId: '311e0205-cf6c-446b-8f83-fb9ecad3ebf7',

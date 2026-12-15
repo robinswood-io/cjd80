@@ -1,13 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type EventRow = {
-  id: string;
-  title: string;
-  date: Date;
-};
 
 type TxDeleteChain = {
   where: (criteria: unknown) => Promise<unknown>;
@@ -22,7 +17,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -79,23 +74,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 9b deleteEvent coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -153,11 +146,11 @@ describe('server/storage.js - iteration 9b deleteEvent coverage', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const eventRow: EventRow = {
+    const eventRow = makeEventRow({
       id: 'evt-100',
       title: 'Rencontre produit',
       date: new Date('2034-02-17T10:30:00.000Z'),
-    };
+    });
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
@@ -182,11 +175,11 @@ describe('server/storage.js - iteration 9b deleteEvent coverage', () => {
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-err',
         title: 'Événement à supprimer',
         date: new Date('2034-08-22T09:00:00.000Z'),
-      },
+      }),
     });
 
     const result = await storage.deleteEvent('evt-err');

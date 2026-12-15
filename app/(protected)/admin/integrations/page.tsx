@@ -90,9 +90,17 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
 
 function parseSettings(value: string): Record<string, unknown> {
   if (!value.trim()) return {};
-  const parsed = JSON.parse(value);
+  const parsed: unknown = JSON.parse(value);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Les réglages doivent être un objet JSON.');
-  return parsed as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+function isProviderKey(value: string): value is Provider {
+  return value in providerLabels;
+}
+
+function isAuthType(value: string): value is AuthType {
+  return value === 'none' || value === 'api_key' || value === 'oauth' || value === 'webhook_secret';
 }
 
 export default function AdminIntegrationsPage() {
@@ -122,7 +130,7 @@ export default function AdminIntegrationsPage() {
     queryFn: () => api.get('/api/admin/integrations/webhook-deliveries'),
   });
 
-  const providers = providersQuery.data?.data ?? [];
+  const providers = useMemo(() => providersQuery.data?.data ?? [], [providersQuery.data?.data]);
   const accounts = accountsQuery.data?.data ?? [];
   const syncRuns = syncRunsQuery.data?.data ?? [];
   const webhookDeliveries = webhookDeliveriesQuery.data?.data ?? [];
@@ -262,10 +270,16 @@ export default function AdminIntegrationsPage() {
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <Label>Fournisseur</Label>
-                <Select value={provider} onValueChange={(value) => selectProvider(value as Provider)}>
+                <Select value={provider} onValueChange={(value) => { if (isProviderKey(value)) selectProvider(value); }}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {(providers.length ? providers : Object.entries(providerLabels).map(([key, label]) => ({ provider: key as Provider, label }))).map((item) => (
+                    {(providers.length
+                      ? providers
+                      : (['helloasso', 'stripe', 'brevo', 'google_calendar', 'microsoft_calendar', 'ics', 'webhook'] as const).map((key) => ({
+                          provider: key,
+                          label: providerLabels[key],
+                        }))
+                    ).map((item) => (
                       <SelectItem key={item.provider} value={item.provider}>{item.label}</SelectItem>
                     ))}
                   </SelectContent>
@@ -277,7 +291,7 @@ export default function AdminIntegrationsPage() {
               </div>
               <div className="space-y-2">
                 <Label>Type d’authentification</Label>
-                <Select value={authType} onValueChange={(value) => setAuthType(value as AuthType)}>
+                <Select value={authType} onValueChange={(value) => { if (isAuthType(value)) setAuthType(value); }}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Aucune</SelectItem>

@@ -1,18 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, it, vi } from 'bun:test';
 import { EventsService } from '../../server/src/events/events.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
+import { FederationService } from '../../server/src/federation/federation.service';
 
 describe('EventsService wave33 archimedes', () => {
   it('throws Unknown error message when createEventWithInscriptions fails without error payload', async () => {
-    const storageService = {
-      instance: {
+    const storageService = createStubbedStorageService({
         createEventWithInscriptions: vi.fn(async () => ({
           success: false as const,
         })),
-      },
-    };
+      });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const payload = {
       event: {
@@ -23,7 +23,7 @@ describe('EventsService wave33 archimedes', () => {
       initialInscriptions: [],
     };
 
-    await expect(service.createEventWithInscriptions(payload)).rejects.toBeInstanceOf(BadRequestException);
-    await expect(service.createEventWithInscriptions(payload)).rejects.toThrow('Unknown error');
+    await expectRejection(service.createEventWithInscriptions(payload), BadRequestException);
+    await expectRejection(service.createEventWithInscriptions(payload), 'Unknown error');
   });
 });

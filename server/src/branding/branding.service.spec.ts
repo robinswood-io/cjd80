@@ -1,10 +1,15 @@
 import { Readable } from 'node:stream';
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi, type Mock } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
-import { BrandingService } from './branding.service';
-import { StorageService } from '../common/storage/storage.service';
+import type { BrandingConfig } from '../../../shared/schema';
+import {
+  asRecord,
+  createStubbedStorageService,
+  expectRejection,
+  getSpyArg,
+} from '../../../test/utils/bun-test-compat';
 import { MinIOService } from '../integrations/minio/minio.service';
-import type { BrandingConfig } from '../../shared/schema';
+import { BrandingService } from './branding.service';
 
 type GetBrandingConfigResult =
   | { success: true; data: BrandingConfig | null }
@@ -18,37 +23,14 @@ type DeleteBrandingConfigResult =
   | { success: true }
   | { success: false; error?: Error };
 
-interface StorageInstanceMock {
-  getBrandingConfig: () => Promise<GetBrandingConfigResult>;
-  updateBrandingConfig: (
-    config: string,
-    userEmail: string,
-  ) => Promise<UpdateBrandingConfigResult>;
-  deleteBrandingConfig: () => Promise<DeleteBrandingConfigResult>;
-}
-
-interface StorageServiceMock {
-  instance: StorageInstanceMock;
-}
-
-interface MinioServiceMock {
-  uploadFile: (
-    bucket: string,
-    filename: string,
-    buffer: Buffer,
-    mimetype: string,
-  ) => Promise<void>;
-  getObjectStream: (
-    bucket: string,
-    filename: string,
-  ) => Promise<NodeJS.ReadableStream>;
-  assetsBucket: string;
-}
-
 describe('BrandingService', () => {
   let service: BrandingService;
-  let storageMock: StorageServiceMock;
-  let minioMock: MinioServiceMock;
+  let getBrandingConfigMock: ReturnType<typeof vi.fn<() => Promise<GetBrandingConfigResult>>>;
+  let updateBrandingConfigMock: ReturnType<typeof vi.fn<(config: string, userEmail: string) => Promise<UpdateBrandingConfigResult>>>;
+  let deleteBrandingConfigMock: ReturnType<typeof vi.fn<() => Promise<DeleteBrandingConfigResult>>>;
+  let minioService: MinIOService;
+  let uploadFileSpy: Mock<MinIOService['uploadFile']>;
+  let getObjectStreamSpy: Mock<MinIOService['getObjectStream']>;
 
   const mockBrandingConfig: BrandingConfig = {
     id: 1,
@@ -61,59 +43,52 @@ describe('BrandingService', () => {
   };
 
   beforeEach(() => {
-    storageMock = {
-      instance: {
-        getBrandingConfig: vi.fn<StorageInstanceMock['getBrandingConfig']>(),
-        updateBrandingConfig: vi.fn<StorageInstanceMock['updateBrandingConfig']>(),
-        deleteBrandingConfig: vi.fn<StorageInstanceMock['deleteBrandingConfig']>(),
-      },
-    };
+    getBrandingConfigMock = vi.fn();
+    updateBrandingConfigMock = vi.fn();
+    deleteBrandingConfigMock = vi.fn();
 
-    minioMock = {
-      uploadFile: vi.fn<MinioServiceMock['uploadFile']>(),
-      getObjectStream: vi.fn<MinioServiceMock['getObjectStream']>(),
-      assetsBucket: 'assets',
-    };
+    const storageService = createStubbedStorageService({
+      getBrandingConfig: getBrandingConfigMock,
+      updateBrandingConfig: updateBrandingConfigMock,
+      deleteBrandingConfig: deleteBrandingConfigMock,
+    });
 
-    service = new BrandingService(
-      storageMock as unknown as StorageService,
-      minioMock as unknown as MinIOService,
-    );
+    minioService = new MinIOService();
+    uploadFileSpy = spyOn(minioService, 'uploadFile').mockResolvedValue(undefined);
+    getObjectStreamSpy = spyOn(minioService, 'getObjectStream');
+
+    service = new BrandingService(storageService, minioService);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
     vi.restoreAllMocks();
   });
 
   describe('getBrandingConfig', () => {
     it('returns default config when no custom config exists', async () => {
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: null });
+      getBrandingConfigMock.mockResolvedValue({ success: true, data: null });
 
       const result = await service.getBrandingConfig();
 
       expect(result.isDefault).toBe(true);
       expect(JSON.parse(result.config)).toHaveProperty('organization');
-      expect(storageMock.instance.getBrandingConfig).toHaveBeenCalledTimes(1);
+      expect(getBrandingConfigMock).toHaveBeenCalledTimes(1);
     });
 
     it('throws BadRequestException when storage returns known error', async () => {
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({ success: false, error: new Error('Database connection failed') });
+      getBrandingConfigMock.mockResolvedValue({
+        success: false,
+        error: new Error('Database connection failed'),
+      });
 
-      await expect(service.getBrandingConfig()).rejects.toThrow(BadRequestException);
-      await expect(service.getBrandingConfig()).rejects.toThrow('Database connection failed');
+      await expectRejection(service.getBrandingConfig(), BadRequestException);
+      await expectRejection(service.getBrandingConfig(), 'Database connection failed');
     });
 
     it('throws BadRequestException when storage returns unknown error', async () => {
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({ success: false });
+      getBrandingConfigMock.mockResolvedValue({ success: false });
 
-      await expect(service.getBrandingConfig()).rejects.toThrow('Unknown error');
+      await expectRejection(service.getBrandingConfig(), 'Unknown error');
     });
 
     it('returns existing config unchanged when already normalized', async () => {
@@ -122,18 +97,16 @@ describe('BrandingService', () => {
         logoUrl: '/api/admin/branding/logo/logo-main.png',
       });
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: { ...mockBrandingConfig, config: normalizedConfig },
-        });
+      getBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: { ...mockBrandingConfig, config: normalizedConfig },
+      });
 
       const result = await service.getBrandingConfig();
 
       expect(result.isDefault).toBe(false);
       expect(result.config).toBe(normalizedConfig);
-      expect(storageMock.instance.updateBrandingConfig).not.toHaveBeenCalled();
+      expect(updateBrandingConfigMock).not.toHaveBeenCalled();
     });
 
     it('normalizes legacy logo URL and persists updated config', async () => {
@@ -141,29 +114,22 @@ describe('BrandingService', () => {
         logoUrl: 'https://cdn.example.com/assets/logo-legacy.png',
       });
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: { ...mockBrandingConfig, config: legacyConfig, updatedBy: null },
-        });
+      getBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: { ...mockBrandingConfig, config: legacyConfig, updatedBy: null },
+      });
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: mockBrandingConfig,
-        });
+      updateBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: mockBrandingConfig,
+      });
 
       const result = await service.getBrandingConfig();
-      const parsed = JSON.parse(result.config) as {
-        logoFilename: string;
-        logoUrl: string;
-      };
+      const parsed = asRecord(JSON.parse(result.config));
 
-      expect(parsed.logoFilename).toBe('logo-legacy.png');
-      expect(parsed.logoUrl).toBe('/api/admin/branding/logo/logo-legacy.png');
-      expect(storageMock.instance.updateBrandingConfig).toHaveBeenCalledWith(
+      expect(parsed['logoFilename']).toBe('logo-legacy.png');
+      expect(parsed['logoUrl']).toBe('/api/admin/branding/logo/logo-legacy.png');
+      expect(updateBrandingConfigMock).toHaveBeenCalledWith(
         result.config,
         'system@branding.local',
       );
@@ -175,22 +141,18 @@ describe('BrandingService', () => {
         logoUrl: 'https://minio.internal:9000/random/path/logo.png',
       });
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: { ...mockBrandingConfig, config: legacyConfig },
-        });
+      getBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: { ...mockBrandingConfig, config: legacyConfig },
+      });
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: mockBrandingConfig });
+      updateBrandingConfigMock.mockResolvedValue({ success: true, data: mockBrandingConfig });
 
       const result = await service.getBrandingConfig();
-      const parsed = JSON.parse(result.config) as Record<string, unknown>;
+      const parsed = asRecord(JSON.parse(result.config));
 
-      expect(parsed.logoUrl).toBeUndefined();
-      expect(storageMock.instance.updateBrandingConfig).toHaveBeenCalledTimes(1);
+      expect(parsed['logoUrl']).toBeUndefined();
+      expect(updateBrandingConfigMock).toHaveBeenCalledTimes(1);
     });
 
     it('does not fail when normalization persistence fails', async () => {
@@ -198,16 +160,12 @@ describe('BrandingService', () => {
         logoUrl: '/assets/logo-fallback.png',
       });
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: { ...mockBrandingConfig, config: legacyConfig },
-        });
+      getBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: { ...mockBrandingConfig, config: legacyConfig },
+      });
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockRejectedValue(new Error('Write failed'));
+      updateBrandingConfigMock.mockRejectedValue(new Error('Write failed'));
 
       const result = await service.getBrandingConfig();
 
@@ -221,19 +179,16 @@ describe('BrandingService', () => {
     const validConfig = JSON.stringify({ colors: { primary: '#00a844' } });
 
     it('throws when config is missing', async () => {
-      await expect(service.updateBrandingConfig('', userEmail)).rejects.toThrow(
-        'Configuration manquante',
-      );
+      await expectRejection(service.updateBrandingConfig('', userEmail), 'Configuration manquante');
     });
 
     it('throws when storage update fails', async () => {
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: false, error: new Error('Failed to update') });
+      updateBrandingConfigMock.mockResolvedValue({
+        success: false,
+        error: new Error('Failed to update'),
+      });
 
-      await expect(service.updateBrandingConfig(validConfig, userEmail)).rejects.toThrow(
-        'Failed to update',
-      );
+      await expectRejection(service.updateBrandingConfig(validConfig, userEmail), 'Failed to update');
     });
 
     it('returns updated config when storage update succeeds', async () => {
@@ -243,39 +198,33 @@ describe('BrandingService', () => {
         updatedBy: userEmail,
       };
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: updated });
+      updateBrandingConfigMock.mockResolvedValue({ success: true, data: updated });
 
       const result = await service.updateBrandingConfig(validConfig, userEmail);
 
       expect(result).toEqual(updated);
-      expect(storageMock.instance.updateBrandingConfig).toHaveBeenCalledWith(
-        validConfig,
-        userEmail,
-      );
+      expect(updateBrandingConfigMock).toHaveBeenCalledWith(validConfig, userEmail);
     });
   });
 
   describe('resetBrandingConfig', () => {
     it('returns default branding after successful reset', async () => {
-      storageMock.instance.deleteBrandingConfig = vi
-        .fn<StorageInstanceMock['deleteBrandingConfig']>()
-        .mockResolvedValue({ success: true });
+      deleteBrandingConfigMock.mockResolvedValue({ success: true });
 
       const result = await service.resetBrandingConfig();
 
       expect(result.isDefault).toBe(true);
       expect(JSON.parse(result.config)).toHaveProperty('app');
-      expect(storageMock.instance.deleteBrandingConfig).toHaveBeenCalledTimes(1);
+      expect(deleteBrandingConfigMock).toHaveBeenCalledTimes(1);
     });
 
     it('throws when reset fails', async () => {
-      storageMock.instance.deleteBrandingConfig = vi
-        .fn<StorageInstanceMock['deleteBrandingConfig']>()
-        .mockResolvedValue({ success: false, error: new Error('Delete failed') });
+      deleteBrandingConfigMock.mockResolvedValue({
+        success: false,
+        error: new Error('Delete failed'),
+      });
 
-      await expect(service.resetBrandingConfig()).rejects.toThrow('Delete failed');
+      await expectRejection(service.resetBrandingConfig(), 'Delete failed');
     });
   });
 
@@ -295,17 +244,11 @@ describe('BrandingService', () => {
     };
 
     it('uploads logo and stores branding config for default branding', async () => {
-      vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
+      spyOn(Date, 'now').mockReturnValue(1700000000000);
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: null });
-
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: mockBrandingConfig });
-
-      minioMock.uploadFile = vi.fn<MinioServiceMock['uploadFile']>().mockResolvedValue();
+      getBrandingConfigMock.mockResolvedValue({ success: true, data: null });
+      updateBrandingConfigMock.mockResolvedValue({ success: true, data: mockBrandingConfig });
+      uploadFileSpy.mockResolvedValue(undefined);
 
       const result = await service.uploadLogo(mockFile, userEmail);
 
@@ -314,74 +257,63 @@ describe('BrandingService', () => {
         url: '/api/admin/branding/logo/logo-1700000000000.png',
       });
 
-      expect(minioMock.uploadFile).toHaveBeenCalledWith(
+      expect(uploadFileSpy).toHaveBeenCalledWith(
         'assets',
         'logo-1700000000000.png',
         mockFile.buffer,
         'image/png',
       );
 
-      expect(storageMock.instance.updateBrandingConfig).toHaveBeenCalledWith(
+      expect(updateBrandingConfigMock).toHaveBeenCalledWith(
         expect.stringContaining('"logoFilename":"logo-1700000000000.png"'),
         userEmail,
       );
     });
 
     it('merges uploaded logo into existing custom config', async () => {
-      vi.spyOn(Date, 'now').mockReturnValue(1700000001234);
+      spyOn(Date, 'now').mockReturnValue(1700000001234);
 
       const existingConfig = JSON.stringify({
         colors: { primary: '#123456' },
       });
 
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({
-          success: true,
-          data: { ...mockBrandingConfig, config: existingConfig },
-        });
+      getBrandingConfigMock.mockResolvedValue({
+        success: true,
+        data: { ...mockBrandingConfig, config: existingConfig },
+      });
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: mockBrandingConfig });
-
-      minioMock.uploadFile = vi.fn<MinioServiceMock['uploadFile']>().mockResolvedValue();
+      updateBrandingConfigMock.mockResolvedValue({ success: true, data: mockBrandingConfig });
+      uploadFileSpy.mockResolvedValue(undefined);
 
       await service.uploadLogo(mockFile, userEmail);
 
-      const updateCall = vi.mocked(storageMock.instance.updateBrandingConfig).mock.calls[0];
-      const savedConfig = JSON.parse(updateCall[0]) as {
-        colors: { primary: string };
-        logoFilename: string;
-        logoUrl: string;
-      };
-
-      expect(savedConfig.colors.primary).toBe('#123456');
-      expect(savedConfig.logoFilename).toBe('logo-1700000001234.png');
+      const savedRaw = getSpyArg(updateBrandingConfigMock.mock.calls, 0, 0);
+      if (typeof savedRaw !== 'string') {
+        throw new Error('Expected serialized branding config string');
+      }
+      const savedConfig = asRecord(JSON.parse(savedRaw));
+      expect(asRecord(savedConfig['colors'])['primary']).toBe('#123456');
+      expect(savedConfig['logoFilename']).toBe('logo-1700000001234.png');
     });
 
     it('rethrows BadRequestException from update flow', async () => {
-      storageMock.instance.getBrandingConfig = vi
-        .fn<StorageInstanceMock['getBrandingConfig']>()
-        .mockResolvedValue({ success: true, data: null });
+      getBrandingConfigMock.mockResolvedValue({ success: true, data: null });
+      updateBrandingConfigMock.mockResolvedValue({
+        success: false,
+        error: new Error('Persist failed'),
+      });
+      uploadFileSpy.mockResolvedValue(undefined);
 
-      storageMock.instance.updateBrandingConfig = vi
-        .fn<StorageInstanceMock['updateBrandingConfig']>()
-        .mockResolvedValue({ success: false, error: new Error('Persist failed') });
-
-      minioMock.uploadFile = vi.fn<MinioServiceMock['uploadFile']>().mockResolvedValue();
-
-      await expect(service.uploadLogo(mockFile, userEmail)).rejects.toThrow(BadRequestException);
-      await expect(service.uploadLogo(mockFile, userEmail)).rejects.toThrow('Persist failed');
+      await expectRejection(service.uploadLogo(mockFile, userEmail), BadRequestException);
+      await expectRejection(service.uploadLogo(mockFile, userEmail), 'Persist failed');
     });
 
     it('wraps generic upload errors in BadRequestException', async () => {
-      minioMock.uploadFile = vi
-        .fn<MinioServiceMock['uploadFile']>()
-        .mockRejectedValue(new Error('MinIO unavailable'));
+      uploadFileSpy.mockRejectedValue(new Error('MinIO unavailable'));
 
-      await expect(service.uploadLogo(mockFile, userEmail)).rejects.toThrow(
-        'Erreur lors de l\'upload du logo: MinIO unavailable',
+      await expectRejection(
+        service.uploadLogo(mockFile, userEmail),
+        "Erreur lors de l'upload du logo: MinIO unavailable",
       );
     });
   });
@@ -389,14 +321,12 @@ describe('BrandingService', () => {
   describe('getLogoStream', () => {
     it('delegates stream retrieval to MinIO assets bucket', async () => {
       const stream = Readable.from(['logo']);
-      minioMock.getObjectStream = vi
-        .fn<MinioServiceMock['getObjectStream']>()
-        .mockResolvedValue(stream);
+      getObjectStreamSpy.mockResolvedValue(stream);
 
       const result = await service.getLogoStream('logo.png');
 
       expect(result).toBe(stream);
-      expect(minioMock.getObjectStream).toHaveBeenCalledWith('assets', 'logo.png');
+      expect(getObjectStreamSpy).toHaveBeenCalledWith('assets', 'logo.png');
     });
   });
 });

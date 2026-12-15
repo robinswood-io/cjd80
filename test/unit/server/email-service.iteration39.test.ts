@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, createMockIStorage, expectAny, expectObjectContaining, loadIsolatedModule } from '../../utils/bun-test-compat';
 import type { IStorage } from '../../../server/storage';
 
 type EmailConfigData = {
   host: string;
   port: number;
-  secure?: boolean;
+  secure?: boolean | undefined;
   username: string;
   password: string;
   fromName?: string;
@@ -45,13 +45,15 @@ type EmailServiceLike = {
   reloadConfig(): Promise<void>;
   testConnection(): Promise<ConnectionResult>;
   verifyConnection(): Promise<boolean>;
+  reinitialize?: () => Promise<void>;
+  initializeTransporter?: () => Promise<void>;
 };
 
 type EmailServiceJsModule = {
   emailService: EmailServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const nodemailerModulePath = cjsRequire.resolve('nodemailer');
 const brandingModulePath = cjsRequire.resolve('../../../lib/config/branding-core.js');
@@ -72,9 +74,9 @@ const loggerMock = {
 const originalEnv = { ...process.env };
 
 const makeStorage = (result: EmailConfigResult): IStorage => {
-  return {
-    getEmailConfig: vi.fn(async () => result),
-  } as unknown as IStorage;
+  const storage = createMockIStorage();
+  Reflect.set(storage, 'getEmailConfig', vi.fn(async () => result));
+  return storage;
 };
 
 const primeModuleCache = (): void => {
@@ -125,20 +127,20 @@ const primeModuleCache = (): void => {
 const loadEmailService = (): EmailServiceLike => {
   primeModuleCache();
   delete cjsRequire.cache[emailServiceModulePath];
-  const module = cjsRequire(emailServiceModulePath) as EmailServiceJsModule;
+  const module = loadIsolatedModule<EmailServiceJsModule>(cjsRequire, emailServiceModulePath, ['emailService']);
   return module.emailService;
 };
 
 describe('server/email-service.js (iteration 39)', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
-    delete process.env.SMTP_HOST;
-    delete process.env.SMTP_PORT;
-    delete process.env.SMTP_SECURE;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASSWORD;
-    delete process.env.SMTP_FROM_NAME;
-    delete process.env.SMTP_FROM_EMAIL;
+    delete process.env['SMTP_HOST'];
+    delete process.env['SMTP_PORT'];
+    delete process.env['SMTP_SECURE'];
+    delete process.env['SMTP_USER'];
+    delete process.env['SMTP_PASSWORD'];
+    delete process.env['SMTP_FROM_NAME'];
+    delete process.env['SMTP_FROM_EMAIL'];
 
     verifyMock.mockReset();
     sendMailMock.mockReset();
@@ -180,8 +182,8 @@ describe('server/email-service.js (iteration 39)', () => {
   });
 
   it('verifyConnection capture les erreurs SMTP et loggue un message', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -196,13 +198,13 @@ describe('server/email-service.js (iteration 39)', () => {
     expect(result).toBe(false);
     expect(loggerMock.error).toHaveBeenCalledWith(
       '[Email] Erreur de connexion SMTP',
-      expect.objectContaining({ error: expect.any(Error) }),
+      expectObjectContaining({ error: expectAny(Error) }),
     );
   });
 
   it('testConnection retourne success=true quand verify passe', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -224,7 +226,7 @@ describe('server/email-service.js (iteration 39)', () => {
 
     const initError = new Error('forced async init rejection');
     const initializeTransporterSpy = vi
-      .spyOn(emailService as unknown as { initializeTransporter: () => Promise<void> }, 'initializeTransporter')
+      .spyOn(emailService, 'initializeTransporter')
       .mockRejectedValueOnce(initError);
 
     emailService.setStorage(storage);
@@ -239,8 +241,8 @@ describe('server/email-service.js (iteration 39)', () => {
   });
 
   it('initializeTransporter capture les exceptions createTransport', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     createTransportMock.mockImplementationOnce(() => {
       throw new Error('createTransport boom');
@@ -254,7 +256,7 @@ describe('server/email-service.js (iteration 39)', () => {
 
     expect(loggerMock.error).toHaveBeenCalledWith(
       '[Email] Erreur lors de l\'initialisation',
-      expect.objectContaining({ error: expect.any(Error) }),
+      expectObjectContaining({ error: expectAny(Error) }),
     );
   });
 });

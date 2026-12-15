@@ -38,25 +38,25 @@ export default function Header() {
   ];
 
   return (
-    <header className="bg-primary text-white shadow-lg">
+    <header className="bg-primary text-primary-foreground shadow-lg">
       <div className="container mx-auto px-3 sm:px-4 py-3 sm:py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3 sm:space-x-4 min-w-0 flex-1">
             <Link
               href="/"
-              className="hover:opacity-80 transition-opacity duration-200 focus:outline-none focus:ring-2 focus:ring-white focus:ring-opacity-50 rounded flex items-center space-x-3"
+              className="hover:opacity-90 transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground rounded flex items-center space-x-3"
               aria-label="Retour à la page d'accueil - Voter pour des idées"
             >
               {(branding?.app?.showLogo ?? true) && (
                 <img
                   src={branding.assets?.logo || '/logo-cjd.png'}
-                  alt={branding?.app?.shortName ? `Logo ${branding.app.shortName}` : ""}
+                  alt={branding?.app?.shortName ? `Logo ${String(branding.app.shortName)}` : ""}
                   className="h-8 sm:h-10 lg:h-12 w-auto rounded-[60px]"
                 />
               )}
-              <h1 className="text-lg sm:text-xl lg:text-2xl font-bold text-white">
+              <span className="text-lg sm:text-xl lg:text-2xl font-bold text-primary-foreground">
                 {branding?.app?.ideaBoxName || 'Boîte à Kiffs'}
-              </h1>
+              </span>
             </Link>
           </div>
 
@@ -65,8 +65,8 @@ export default function Header() {
               <Link
                 key={item.id}
                 href={item.route}
-                className={`hover:text-white/90 transition-colors duration-200 font-medium text-sm xl:text-base whitespace-nowrap ${
-                  activeSection === item.id ? 'border-b-2 border-white pb-1' : ''
+                className={`hover:text-primary-foreground/90 transition-colors duration-200 font-medium text-sm xl:text-base whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-foreground rounded px-1 ${
+                  activeSection === item.id ? 'border-b-2 border-primary-foreground pb-1' : ''
                 }`}
               >
                 {item.label}
@@ -78,8 +78,9 @@ export default function Header() {
             <Button
               variant="ghost"
               size="sm"
-              className="text-white hover:text-white/90 hover:bg-primary flex-shrink-0"
+              className="min-h-[40px] min-w-[40px] text-primary-foreground hover:text-primary-foreground/90 hover:bg-primary/80 flex-shrink-0"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="Ouvrir le menu de navigation"
             >
               {mobileMenuOpen ? (
                 <X className="h-5 w-5 sm:h-6 sm:w-6" />

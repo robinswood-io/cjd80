@@ -1,15 +1,48 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { DATABASE } from '../common/database/database.providers';
-import { DrizzleDb } from '../common/database/types';
-import { notifications, Notification, InsertNotification, UpdateNotification, NotificationMetadata } from '../../../shared/schema';
+import type { DrizzleDb } from '../common/database/types';
+import {
+  notifications,
+  type Notification,
+  type InsertNotification,
+  type UpdateNotification,
+} from '../../../shared/schema';
 import { eq, and, desc, sql } from 'drizzle-orm';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function scalarString(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return null;
+}
+
+function formatError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  try {
+    return JSON.stringify(error) ?? 'Erreur inconnue';
+  } catch {
+    return 'Erreur inconnue';
+  }
+}
 
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
   constructor(@Inject(DATABASE) private db: DrizzleDb) {}
+
+  private requireRow(rows: Notification[], message: string): Notification {
+    const row = rows[0];
+    if (!row) {
+      throw new NotFoundException(message);
+    }
+    return row;
+  }
 
   /**
    * Create a new notification
@@ -25,10 +58,11 @@ export class NotificationsService {
         })
         .returning();
 
-      this.logger.debug(`Notification créée: ${result[0]?.id}`);
-      return result[0];
+      const created = this.requireRow(result, 'Notification non créée');
+      this.logger.debug(`Notification créée: ${created.id}`);
+      return created;
     } catch (error) {
-      this.logger.error(`Erreur création notification: ${error}`);
+      this.logger.error(`Erreur création notification: ${formatError(error)}`);
       throw error;
     }
   }
@@ -101,20 +135,21 @@ export class NotificationsService {
 
     for (const notif of userNotifications) {
       let groupKey = 'ungrouped';
-      const metadata = (notif.metadata as Record<string, unknown>) ?? {};
+      const metadata = isPlainRecord(notif.metadata) ? notif.metadata : {};
+      const projectId = scalarString(metadata['projectId']);
+      const offerId = scalarString(metadata['offerId']);
 
-      if (groupBy === 'project' && metadata.projectId) {
-        groupKey = String(metadata.projectId);
-      } else if (groupBy === 'offer' && metadata.offerId) {
-        groupKey = String(metadata.offerId);
+      if (groupBy === 'project' && projectId) {
+        groupKey = projectId;
+      } else if (groupBy === 'offer' && offerId) {
+        groupKey = offerId;
       } else if (groupBy === 'entity' && notif.entityId) {
         groupKey = `${notif.entityType}:${notif.entityId}`;
       }
 
-      if (!grouped[groupKey]) {
-        grouped[groupKey] = [];
-      }
-      grouped[groupKey].push(notif);
+      const bucket = grouped[groupKey] ?? [];
+      bucket.push(notif);
+      grouped[groupKey] = bucket;
     }
 
     return grouped;
@@ -189,7 +224,7 @@ export class NotificationsService {
       .where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId)))
       .returning();
 
-    return result[0];
+    return this.requireRow(result, `Notification ${notificationId} introuvable`);
   }
 
   async markAsRead(notificationId: string): Promise<Notification> {
@@ -199,7 +234,7 @@ export class NotificationsService {
       .where(eq(notifications.id, notificationId))
       .returning();
 
-    return result[0];
+    return this.requireRow(result, `Notification ${notificationId} introuvable`);
   }
 
   /**
@@ -290,7 +325,7 @@ export class NotificationsService {
       .where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId)))
       .returning();
 
-    return result[0];
+    return this.requireRow(result, `Notification ${notificationId} introuvable`);
   }
 
   async updateNotification(
@@ -313,7 +348,7 @@ export class NotificationsService {
       .where(eq(notifications.id, notificationId))
       .returning();
 
-    return result[0];
+    return this.requireRow(result, `Notification ${notificationId} introuvable`);
   }
 
   /**
@@ -481,7 +516,7 @@ export class NotificationsService {
         byDay,
       };
     } catch (error) {
-      this.logger.error(`Erreur récupération statistiques: ${error}`);
+      this.logger.error(`Erreur récupération statistiques: ${formatError(error)}`);
       throw error;
     }
   }

@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Détecter l'OS
@@ -133,38 +136,36 @@ create_tunnel() {
   fi
   
   # Vérifier si le port local est déjà utilisé
-  if lsof -Pi :$local_port -sTCP:LISTEN -t >/dev/null 2>&1; then
+  if lsof -Pi :"$local_port" -sTCP:LISTEN -t >/dev/null 2>&1; then
     echo "⚠️  Le port local $local_port est déjà utilisé"
-    read -p "Continuer quand même? (y/N): " confirm
+    read -r -p "Continuer quand même? (y/N): " confirm
     if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
       exit 1
     fi
   fi
-  
-  local ssh_opts="-L $local_port:$remote_host:$remote_port"
-  ssh_opts="$ssh_opts -p $ssh_port"
-  ssh_opts="$ssh_opts -o ServerAliveInterval=60"
-  ssh_opts="$ssh_opts -o ServerAliveCountMax=3"
-  
+
+  local -a ssh_opts=(-L "$local_port:$remote_host:$remote_port" -p "$ssh_port" -o ServerAliveInterval=60 -o ServerAliveCountMax=3)
+
   if [ "$no_exec" = true ]; then
-    ssh_opts="$ssh_opts -N"
+    ssh_opts+=(-N)
   fi
-  
+
   echo "🔗 Création du tunnel SSH..."
   echo "   Serveur: $user@$server:$ssh_port"
   echo "   Local: localhost:$local_port"
   echo "   Distant: $remote_host:$remote_port"
   echo "   OS: $OS → Linux (serveur)"
-  
+
   if [ "$background" = true ]; then
     echo "   Mode: arrière-plan"
-    ssh $ssh_opts -f "$user@$server" sleep 3600
+    ssh "${ssh_opts[@]}" -f "$user@$server" sleep 3600
     echo "✅ Tunnel créé en arrière-plan"
     echo "💡 Pour le tuer: $0 kill $local_port"
   else
     echo "   Mode: interactif (Ctrl+C pour arrêter)"
     echo ""
-    ssh $ssh_opts "$user@$server"
+    ssh_opts+=("$user@$server")
+    ssh "${ssh_opts[@]}"
   fi
 }
 
@@ -174,15 +175,18 @@ list_tunnels() {
   echo ""
   
   # Chercher les processus SSH avec port forwarding
-  local tunnels=$(ps aux | grep "ssh.*-L" | grep -v grep || true)
-  
+  local tunnels
+  tunnels=$(pgrep -af "ssh.*-L" || true)
+
   if [ -z "$tunnels" ]; then
     echo "  Aucun tunnel actif"
   else
-    echo "$tunnels" | while read line; do
+    echo "$tunnels" | while read -r line; do
       # Extraire les informations du tunnel
-      local pid=$(echo "$line" | awk '{print $2}')
-      local ports=$(echo "$line" | grep -oE '-L [0-9]+:[^:]+:[0-9]+' || echo "")
+      local pid
+      pid=$(echo "$line" | awk '{print $1}')
+      local ports
+      ports=$(echo "$line" | grep -oE '-L [0-9]+:[^:]+:[0-9]+' || echo "")
       
       if [ -n "$ports" ]; then
         echo "  PID $pid: $ports"
@@ -212,12 +216,13 @@ kill_tunnel() {
   fi
   
   # Trouver le processus utilisant le port
+  local pid=""
   case "$OS" in
     macos)
-      local pid=$(lsof -ti:$port)
+      pid=$(lsof -ti:"$port")
       ;;
     linux)
-      local pid=$(fuser $port/tcp 2>/dev/null | awk '{print $1}' || echo "")
+      pid=$(fuser "$port/tcp" 2>/dev/null | awk '{print $1}' || echo "")
       ;;
   esac
   
@@ -227,9 +232,12 @@ kill_tunnel() {
   fi
   
   echo "🛑 Arrêt du tunnel sur le port $port (PID: $pid)..."
-  kill $pid
-  
-  if [ $? -eq 0 ]; then
+  local -a pid_arr=()
+  while IFS= read -r line; do
+    [ -n "$line" ] && pid_arr+=("$line")
+  done <<< "$pid"
+
+  if kill "${pid_arr[@]}"; then
     echo "✅ Tunnel arrêté"
   else
     echo "❌ Échec de l'arrêt"
@@ -240,21 +248,22 @@ kill_tunnel() {
 # Tuer tous les tunnels
 kill_all_tunnels() {
   echo "🛑 Arrêt de tous les tunnels SSH..."
-  
+
   # Trouver tous les processus SSH avec port forwarding
-  local pids=$(ps aux | grep "ssh.*-L" | grep -v grep | awk '{print $2}' || echo "")
-  
+  local pids
+  pids=$(pgrep -f "ssh.*-L" || true)
+
   if [ -z "$pids" ]; then
     echo "  Aucun tunnel à arrêter"
     return
   fi
-  
-  echo "$pids" | while read pid; do
+
+  while IFS= read -r pid; do
     if [ -n "$pid" ]; then
       echo "  Arrêt du PID $pid..."
-      kill $pid 2>/dev/null || true
+      kill "$pid" 2>/dev/null || true
     fi
-  done
+  done <<< "$pids"
   
   echo "✅ Tous les tunnels ont été arrêtés"
 }

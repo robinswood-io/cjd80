@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave29 Leibniz - MembersService.deleteTag unknown error fallback', () => {
   let service: MembersService;
@@ -10,17 +10,15 @@ describe('Wave29 Leibniz - MembersService.deleteTag unknown error fallback', () 
   beforeEach(() => {
     deleteTagMock = vi.fn().mockResolvedValue({ success: false });
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         deleteTag: deleteTagMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
 
   it('throws BadRequestException when deleteTag fails without explicit error', async () => {
-    await expect(service.deleteTag('tag-001')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.deleteTag('tag-001'), BadRequestException);
     expect(deleteTagMock).toHaveBeenCalledWith('tag-001');
   });
 });

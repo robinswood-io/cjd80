@@ -203,9 +203,9 @@ setup_keys() {
   # Vérifier les clés existantes
   if [ -f "$SSH_DIR/id_ed25519" ] || [ -f "$SSH_DIR/id_rsa" ]; then
     echo "✅ Clés SSH trouvées:"
-    ls -la "$SSH_DIR"/id_* 2>/dev/null | awk '{print "   "$9" ("$5")"}'
+    find "$SSH_DIR" -maxdepth 1 -name 'id_*' -exec ls -la {} + 2>/dev/null | awk '{print "   "$9" ("$5")"}'
     echo ""
-    read -p "Générer une nouvelle clé? (y/N): " answer
+    read -r -p "Générer une nouvelle clé? (y/N): " answer
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
       echo "Configuration terminée"
       return
@@ -214,7 +214,7 @@ setup_keys() {
   
   # Générer une nouvelle clé
   echo "Génération d'une nouvelle clé SSH..."
-  read -p "Email pour la clé (optionnel): " email
+  read -r -p "Email pour la clé (optionnel): " email
   
   key_type="ed25519"
   key_path="$SSH_DIR/id_$key_type"
@@ -239,7 +239,7 @@ test_connection() {
   echo "🧪 Test de connexion SSH..."
   echo ""
   
-  read -p "Serveur (user@host): " server
+  read -r -p "Serveur (user@host): " server
   
   if [ -z "$server" ]; then
     echo "❌ Serveur requis"

@@ -31,7 +31,7 @@ export class FormsController {
   @ApiOperation({ summary: 'Lister les formulaires / sondages' })
   @ApiQuery({ name: 'status', required: false })
   async listForms(@Query('status') status?: string) {
-    return await this.formsService.listForms({ status });
+    return await this.formsService.listForms(status !== undefined ? { status } : {});
   }
 
   @Post()

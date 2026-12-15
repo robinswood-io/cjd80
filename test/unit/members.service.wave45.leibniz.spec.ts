@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('Wave45 Leibniz - MembersService.deleteRelation success path', () => {
   let service: MembersService;
@@ -8,12 +8,12 @@ describe('Wave45 Leibniz - MembersService.deleteRelation success path', () => {
 
   beforeEach(() => {
     deleteRelationMock = vi.fn().mockResolvedValue({ success: true });
-    const mockedStorage = { instance: { deleteRelation: deleteRelationMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ deleteRelation: deleteRelationMock });
     service = new MembersService(mockedStorage);
   });
 
   it('resolves when relation deletion succeeds', async () => {
-    await expect(service.deleteRelation('rel-1')).resolves.toBeUndefined();
+    expect(await service.deleteRelation('rel-1')).toBeUndefined();
     expect(deleteRelationMock).toHaveBeenCalledWith('rel-1');
   });
 });

@@ -3,10 +3,9 @@
 // Ce script crée uniquement les entrées dans la base de données locale
 // Les utilisateurs doivent être créés dans Authentik séparément
 import 'dotenv/config';
-import { db } from '../server/db.js';
-import { admins, members } from '../shared/schema.js';
+import { db } from '../server/db';
+import { admins, members } from '../shared/schema';
 import { eq } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
 
 async function createTestData() {
   try {
@@ -84,11 +83,11 @@ async function createTestData() {
     console.error('❌ Erreur:', error);
     throw error;
   } finally {
-    const { pool } = await import('../server/db.js');
+    const { pool } = await import('../server/db');
     await pool.end();
     process.exit(0);
   }
 }
 
-createTestData();
+void createTestData();
 

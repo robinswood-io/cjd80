@@ -1,8 +1,8 @@
-import { ArgumentsHost } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,16 +22,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 100', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('conserve les valeurs primitives/null dans les logs', () => {
@@ -46,10 +40,10 @@ describe('http-exception.filter iteration 100', () => {
       body: null,
     };
 
-    filter.catch(new Error('primitive branches'), createHost(request, response));
+    filter.catch(new Error('primitive branches'), createMockArgumentsHost(request, response));
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(metadata.query).toBe('page=1&limit=10');
-    expect(metadata.body).toBeNull();
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    expect(metadata['query']).toBe('page=1&limit=10');
+    expect(metadata['body']).toBeNull();
   });
 });

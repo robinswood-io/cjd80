@@ -90,9 +90,9 @@ export default function EventDetailModal({
       await apiRequest("DELETE", `/api/admin/events/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/events"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/events"] });
       toast({
         title: "Événement supprimé",
         description: "L'événement a été définitivement supprimé",
@@ -113,9 +113,9 @@ export default function EventDetailModal({
       await apiRequest("DELETE", `/api/admin/inscriptions/${inscriptionId}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/inscriptions`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/events"] });
+      void queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/inscriptions`] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/events"] });
       toast({ title: "Inscription supprimée" });
     },
     onError: (error: Error) => {
@@ -128,9 +128,9 @@ export default function EventDetailModal({
       await apiRequest("POST", "/api/admin/inscriptions", data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/inscriptions`] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/events"] });
+      void queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/inscriptions`] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/events"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/events"] });
       setShowAddForm(false);
       setNewName("");
       setNewEmail("");
@@ -147,7 +147,7 @@ export default function EventDetailModal({
       await apiRequest("DELETE", `/api/admin/unsubscriptions/${unsubscriptionId}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/unsubscriptions`] });
+      void queryClient.invalidateQueries({ queryKey: [`/api/admin/events/${event?.id}/unsubscriptions`] });
       toast({ title: "Désinscription supprimée" });
     },
     onError: (error: Error) => {
@@ -161,9 +161,11 @@ export default function EventDetailModal({
       eventId: event.id,
       name: newName.trim(),
       email: newEmail.trim(),
-      company: newCompany.trim() || undefined,
+      ...(newCompany.trim() ? { company: newCompany.trim() } : {}),
     });
   };
+
+  const [nowMs] = useState(() => Date.now());
 
   if (!event) return null;
 
@@ -179,7 +181,7 @@ export default function EventDetailModal({
     });
   };
 
-  const isUpcoming = new Date(event.date) > new Date();
+  const isUpcoming = new Date(event.date).getTime() > nowMs;
 
   const handleEdit = () => {
     if (onEdit) {

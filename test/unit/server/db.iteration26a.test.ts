@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
 
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
 type PoolStats = {
   totalCount: number;
@@ -11,14 +11,6 @@ type PoolStats = {
   waitingCount: number;
 };
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 type DrizzleConfig = {
   client: unknown;
@@ -44,7 +36,7 @@ class MockPool {
   public end = vi.fn(async () => undefined);
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -68,7 +60,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -78,7 +70,7 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function loadDbJsModule(params: {
@@ -96,8 +88,8 @@ function loadDbJsModule(params: {
     fetchEndpoint?: (host: string) => string;
   };
 } {
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const neonConfigMock: {
     webSocketConstructor?: unknown;
@@ -146,7 +138,7 @@ function loadDbJsModule(params: {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = cjsRequire(dbModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
 
   return {
     module,
@@ -162,8 +154,7 @@ describe('server/db.js iteration26a import helper branches', () => {
     injectedPaths.forEach((modulePath) => {
       delete cjsRequire.cache[modulePath];
     });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('uses __importStar bindings for named schema exports passed to drizzle config', () => {

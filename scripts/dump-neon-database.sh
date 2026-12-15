@@ -95,42 +95,44 @@ echo ""
 export PGPASSWORD="$DB_PASS"
 
 # Exécuter pg_dump avec options optimisées
-if [ "$USE_DOCKER" = true ]; then
-    echo "🐳 Utilisation de Docker pour pg_dump..."
-    docker run --rm -i \
-        -e PGPASSWORD="$DB_PASS" \
-        -e PGSSLMODE=require \
-        postgres:19.0-alpine \
+run_pg_dump() {
+    if [ "$USE_DOCKER" = true ]; then
+        echo "🐳 Utilisation de Docker pour pg_dump..."
+        docker run --rm -i \
+            -e PGPASSWORD="$DB_PASS" \
+            -e PGSSLMODE=require \
+            postgres:19.0-alpine \
+            pg_dump \
+            --host="$DB_HOST" \
+            --port="$DB_PORT" \
+            --username="$DB_USER" \
+            --dbname="$DB_NAME" \
+            --format=plain \
+            --no-owner \
+            --no-privileges \
+            --clean \
+            --if-exists \
+            --verbose \
+            > "$DUMP_FILE"
+    else
+        export PGSSLMODE=require
         pg_dump \
-        --host="$DB_HOST" \
-        --port="$DB_PORT" \
-        --username="$DB_USER" \
-        --dbname="$DB_NAME" \
-        --format=plain \
-        --no-owner \
-        --no-privileges \
-        --clean \
-        --if-exists \
-        --verbose \
-        > "$DUMP_FILE"
-else
-    export PGSSLMODE=require
-    pg_dump \
-        --host="$DB_HOST" \
-        --port="$DB_PORT" \
-        --username="$DB_USER" \
-        --dbname="$DB_NAME" \
-        --format=plain \
-        --no-owner \
-        --no-privileges \
-        --clean \
-        --if-exists \
-        --verbose \
-        --file="$DUMP_FILE"
-fi
+            --host="$DB_HOST" \
+            --port="$DB_PORT" \
+            --username="$DB_USER" \
+            --dbname="$DB_NAME" \
+            --format=plain \
+            --no-owner \
+            --no-privileges \
+            --clean \
+            --if-exists \
+            --verbose \
+            --file="$DUMP_FILE"
+    fi
+}
 
 # Vérifier le succès du dump
-if [ $? -eq 0 ] && [ -f "$DUMP_FILE" ]; then
+if run_pg_dump && [ -f "$DUMP_FILE" ]; then
     DUMP_SIZE=$(du -h "$DUMP_FILE" | cut -f1)
     echo ""
     echo "✅ Dump réussi!"

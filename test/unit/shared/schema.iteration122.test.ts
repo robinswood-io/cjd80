@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type ForeignKeyReferenceResult = {
   name?: string;
@@ -13,12 +13,16 @@ type InlineForeignKey = {
   reference: () => ForeignKeyReferenceResult;
 };
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 function extractInlineForeignKeys(table: object): InlineForeignKey[] {
@@ -30,13 +34,13 @@ function extractInlineForeignKeys(table: object): InlineForeignKey[] {
     return [];
   }
 
-  const value = (table as Record<symbol, unknown>)[symbol];
+  const value: unknown = Reflect.get(table, symbol);
   if (!Array.isArray(value)) {
     return [];
   }
 
   return value.filter(
-    (entry): entry is InlineForeignKey =>
+    (entry: unknown): entry is InlineForeignKey =>
       typeof entry === 'object' && entry !== null && 'reference' in entry,
   );
 }

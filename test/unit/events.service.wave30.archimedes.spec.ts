@@ -1,14 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
-import { EventsService } from '../../server/src/events/events.service';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { db } from '../../server/db';
-
-vi.mock('../../server/db', () => ({
-  db: {
-    select: vi.fn(),
-  },
-}));
+import { EventsService } from '../../server/src/events/events.service';
+import { FederationService } from '../../server/src/federation/federation.service';
+import { createStubbedStorageService, patchMethod, restorePatchedMethods } from '../utils/bun-test-compat';
 
 describe('EventsService wave30 archimedes', () => {
+  afterEach(() => {
+    restorePatchedMethods();
+    vi.restoreAllMocks();
+  });
+
   it('returns computed stats with rounded averageInscriptions when stats queries succeed', async () => {
     const firstFrom = vi.fn(async () => [
       {
@@ -24,11 +25,12 @@ describe('EventsService wave30 archimedes', () => {
       },
     ]);
 
-    vi.mocked(db.select)
-      .mockReturnValueOnce({ from: firstFrom } as never)
-      .mockReturnValueOnce({ from: secondFrom } as never);
+    const selectMock = vi.fn()
+      .mockReturnValueOnce({ from: firstFrom })
+      .mockReturnValueOnce({ from: secondFrom });
+    patchMethod(db, 'select', selectMock);
 
-    const service = new EventsService({ instance: {} } as never);
+    const service = new EventsService(createStubbedStorageService({}), new FederationService());
 
     const result = await service.getEventsStats();
 

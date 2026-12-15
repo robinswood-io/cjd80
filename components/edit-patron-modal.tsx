@@ -51,31 +51,33 @@ export default function EditPatronModal({ open, onOpenChange, patron }: EditPatr
 
   // Mettre a jour les etats quand le patron change ou le modal s'ouvre
   useEffect(() => {
-    if (open && patron) {
-      setFirstName(patron.firstName || '');
-      setLastName(patron.lastName || '');
-      setEmail(patron.email || '');
-      setCompany(patron.company || '');
-      setPhone(patron.phone || '');
-      setRole(patron.role || '');
-      setNotes(patron.notes || '');
-      setCity(patron.city || '');
-      setPostalCode(patron.postalCode || '');
-      setDepartment(patron.department || '');
-      setSector(patron.sector || '');
-    } else if (!open) {
-      setFirstName('');
-      setLastName('');
-      setEmail('');
-      setCompany('');
-      setPhone('');
-      setRole('');
-      setNotes('');
-      setCity('');
-      setPostalCode('');
-      setDepartment('');
-      setSector('');
-    }
+    queueMicrotask(() => {
+      if (open && patron) {
+        setFirstName(patron.firstName || '');
+        setLastName(patron.lastName || '');
+        setEmail(patron.email || '');
+        setCompany(patron.company || '');
+        setPhone(patron.phone || '');
+        setRole(patron.role || '');
+        setNotes(patron.notes || '');
+        setCity(patron.city || '');
+        setPostalCode(patron.postalCode || '');
+        setDepartment(patron.department || '');
+        setSector(patron.sector || '');
+      } else if (!open) {
+        setFirstName('');
+        setLastName('');
+        setEmail('');
+        setCompany('');
+        setPhone('');
+        setRole('');
+        setNotes('');
+        setCity('');
+        setPostalCode('');
+        setDepartment('');
+        setSector('');
+      }
+    });
   }, [open, patron]);
 
   const handleSiretSelect = (data: SiretCompanyData) => {
@@ -104,7 +106,7 @@ export default function EditPatronModal({ open, onOpenChange, patron }: EditPatr
       return api.patch(`/api/patrons/${patron.id}`, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
       toast({
         title: 'Sponsor modifie',
         description: 'Le sponsor a ete mis a jour avec succes',
@@ -154,14 +156,14 @@ export default function EditPatronModal({ open, onOpenChange, patron }: EditPatr
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim(),
-      company: company.trim() || undefined,
-      phone: phone.trim() || undefined,
-      role: role.trim() || undefined,
-      notes: notes.trim() || undefined,
-      city: city.trim() || undefined,
-      postalCode: postalCode.trim() || undefined,
-      department: department.trim() || undefined,
-      sector: sector.trim() || undefined,
+      ...(company.trim() ? { company: company.trim() } : {}),
+      ...(phone.trim() ? { phone: phone.trim() } : {}),
+      ...(role.trim() ? { role: role.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(city.trim() ? { city: city.trim() } : {}),
+      ...(postalCode.trim() ? { postalCode: postalCode.trim() } : {}),
+      ...(department.trim() ? { department: department.trim() } : {}),
+      ...(sector.trim() ? { sector: sector.trim() } : {}),
     });
   };
 

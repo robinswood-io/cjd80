@@ -34,7 +34,7 @@ fi
 # Lister les routes non migrées (exemples)
 echo ""
 echo "🔍 Exemples de routes dans server/routes.ts (premières 10):"
-grep -n "router\.\(get\|post\|put\|patch\|delete\)" server/routes.ts | head -10 | while read line; do
+grep -n "router\.\(get\|post\|put\|patch\|delete\)" server/routes.ts | head -10 | while read -r line; do
   echo "   $line"
 done
 

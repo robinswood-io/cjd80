@@ -1,0 +1,280 @@
+diff --git a/gel-core/policies.d.ts b/gel-core/policies.d.ts
+index 7687c590c5828ae0842ca59830f8d42251f4054c..d070188cdb2a1fbbbdef1f4f16982c1bd157fcec 100644
+--- a/gel-core/policies.d.ts
++++ b/gel-core/policies.d.ts
+@@ -4,11 +4,11 @@ import type { GelRole } from "./roles.js";
+ import type { GelTable } from "./table.js";
+ export type GelPolicyToOption = 'public' | 'current_role' | 'current_user' | 'session_user' | (string & {}) | GelPolicyToOption[] | GelRole;
+ export interface GelPolicyConfig {
+-    as?: 'permissive' | 'restrictive';
+-    for?: 'all' | 'select' | 'insert' | 'update' | 'delete';
+-    to?: GelPolicyToOption;
+-    using?: SQL;
+-    withCheck?: SQL;
++    as?: 'permissive' | 'restrictive' | undefined;
++    for?: 'all' | 'select' | 'insert' | 'update' | 'delete' | undefined;
++    to?: GelPolicyToOption | undefined;
++    using?: SQL | undefined;
++    withCheck?: SQL | undefined;
+ }
+ export declare class GelPolicy implements GelPolicyConfig {
+     readonly name: string;
+diff --git a/gel-core/query-builders/query.d.ts b/gel-core/query-builders/query.d.ts
+index 48db533ee4ef73fbeced3676bc2debab009a4886..d1a49acc6c212f0b7fd4dfce0623a53ee25842b6 100644
+--- a/gel-core/query-builders/query.d.ts
++++ b/gel-core/query-builders/query.d.ts
+@@ -2,7 +2,7 @@ import { entityKind } from "../../entity.js";
+ import { QueryPromise } from "../../query-promise.js";
+ import { type BuildQueryResult, type DBQueryConfig, type TableRelationalConfig, type TablesRelationalConfig } from "../../relations.js";
+ import type { RunnableQuery } from "../../runnable-query.js";
+-import type { Query, SQLWrapper } from "../../sql/sql.js";
++import type { Query, SQL, SQLWrapper } from "../../sql/sql.js";
+ import type { KnownKeysOnly } from "../../utils.js";
+ import type { GelDialect } from "../dialect.js";
+ import type { GelPreparedQuery, GelSession, PreparedQueryConfig } from "../session.js";
+@@ -42,5 +42,6 @@ export declare class GelRelationalQuery<TResult> extends QueryPromise<TResult> i
+     private _getQuery;
+     private _toSQL;
+     toSQL(): Query;
++    getSQL(): SQL;
+     execute(): Promise<TResult>;
+ }
+diff --git a/gel-core/roles.d.ts b/gel-core/roles.d.ts
+index fcb1dd24c8b45d4c444dbe11f39921b00c3c5930..d1983f1859d9a4474f259e3ecc788a18bfa24d7f 100644
+--- a/gel-core/roles.d.ts
++++ b/gel-core/roles.d.ts
+@@ -6,6 +6,9 @@ export interface GelRoleConfig {
+ }
+ export declare class GelRole implements GelRoleConfig {
+     readonly name: string;
++    readonly createDb?: boolean;
++    readonly createRole?: boolean;
++    readonly inherit?: boolean;
+     static readonly [entityKind]: string;
+     constructor(name: string, config?: GelRoleConfig);
+     existing(): this;
+diff --git a/mysql-core/query-builders/delete.d.ts b/mysql-core/query-builders/delete.d.ts
+index 9149eb1118e376a0174f8d003f4dde4d0d4d9b26..b6a64e033df6619fb011105650d6454e4b3de7f5 100644
+--- a/mysql-core/query-builders/delete.d.ts
++++ b/mysql-core/query-builders/delete.d.ts
+@@ -74,6 +74,7 @@ export declare class MySqlDeleteBase<TTable extends MySqlTable, TQueryResult ext
+     orderBy(...columns: (MySqlColumn | SQL | SQL.Aliased)[]): MySqlDeleteWithout<this, TDynamic, 'orderBy'>;
+     limit(limit: number | Placeholder): MySqlDeleteWithout<this, TDynamic, 'limit'>;
+     toSQL(): Query;
++    getSQL(): SQL;
+     prepare(): MySqlDeletePrepare<this>;
+     execute: ReturnType<this['prepare']>['execute'];
+     private createIterator;
+diff --git a/mysql-core/query-builders/select.d.ts b/mysql-core/query-builders/select.d.ts
+index d435ba4d96b440d423d5b2e490496800999193dd..4ebb99dee101c70feaddd8961db934e567d0fb3b 100644
+--- a/mysql-core/query-builders/select.d.ts
++++ b/mysql-core/query-builders/select.d.ts
+@@ -610,6 +610,7 @@ export interface MySqlSelectBase<TTableName extends string | undefined, TSelecti
+ }
+ export declare class MySqlSelectBase<TTableName extends string | undefined, TSelection, TSelectMode extends SelectMode, TPreparedQueryHKT extends PreparedQueryHKTBase, TNullabilityMap extends Record<string, JoinNullability> = TTableName extends string ? Record<TTableName, 'not-null'> : {}, TDynamic extends boolean = false, TExcludedMethods extends string = never, TResult = SelectResult<TSelection, TSelectMode, TNullabilityMap>[], TSelectedFields = BuildSubquerySelection<TSelection, TNullabilityMap>> extends MySqlSelectQueryBuilderBase<MySqlSelectHKT, TTableName, TSelection, TSelectMode, TPreparedQueryHKT, TNullabilityMap, TDynamic, TExcludedMethods, TResult, TSelectedFields> {
+     static readonly [entityKind]: string;
++    getSQL(): SQL;
+     prepare(): MySqlSelectPrepare<this>;
+     execute: ReturnType<this["prepare"]>["execute"];
+     private createIterator;
+diff --git a/mysql-core/query-builders/select.types.d.ts b/mysql-core/query-builders/select.types.d.ts
+index 5b2e70168c7aa5bc3098700a9018f8ecdd6a82d6..0805f01dd9ae8a0d5e6c49496ed8f358e386162d 100644
+--- a/mysql-core/query-builders/select.types.d.ts
++++ b/mysql-core/query-builders/select.types.d.ts
+@@ -102,7 +102,7 @@ export interface MySqlSelectHKT extends MySqlSelectHKTBase {
+     _type: MySqlSelectBase<this['tableName'], Assume<this['selection'], ColumnsSelection>, this['selectMode'], Assume<this['preparedQueryHKT'], PreparedQueryHKTBase>, Assume<this['nullabilityMap'], Record<string, JoinNullability>>, this['dynamic'], this['excludedMethods'], Assume<this['result'], any[]>, Assume<this['selectedFields'], ColumnsSelection>>;
+ }
+ export type MySqlSetOperatorExcludedMethods = 'where' | 'having' | 'groupBy' | 'session' | 'leftJoin' | 'rightJoin' | 'innerJoin' | 'for';
+-export type MySqlSelectWithout<T extends AnyMySqlSelectQueryBuilder, TDynamic extends boolean, K extends keyof T & string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<MySqlSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['selection'], T['_']['selectMode'], T['_']['preparedQueryHKT'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
++export type MySqlSelectWithout<T extends AnyMySqlSelectQueryBuilder, TDynamic extends boolean, K extends string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<MySqlSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['selection'], T['_']['selectMode'], T['_']['preparedQueryHKT'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
+ export type MySqlSelectPrepare<T extends AnyMySqlSelect> = PreparedQueryKind<T['_']['preparedQueryHKT'], MySqlPreparedQueryConfig & {
+     execute: T['_']['result'];
+     iterator: T['_']['result'][number];
+diff --git a/pg-core/policies.d.ts b/pg-core/policies.d.ts
+index 9f4339c6bcd2850330e98c059e59db2fa60f73dc..2d5ecb092b6288d29a0e2209d8b9aa182a6c537f 100644
+--- a/pg-core/policies.d.ts
++++ b/pg-core/policies.d.ts
+@@ -4,11 +4,11 @@ import type { PgRole } from "./roles.js";
+ import type { PgTable } from "./table.js";
+ export type PgPolicyToOption = 'public' | 'current_role' | 'current_user' | 'session_user' | (string & {}) | PgPolicyToOption[] | PgRole;
+ export interface PgPolicyConfig {
+-    as?: 'permissive' | 'restrictive';
+-    for?: 'all' | 'select' | 'insert' | 'update' | 'delete';
+-    to?: PgPolicyToOption;
+-    using?: SQL;
+-    withCheck?: SQL;
++    as?: 'permissive' | 'restrictive' | undefined;
++    for?: 'all' | 'select' | 'insert' | 'update' | 'delete' | undefined;
++    to?: PgPolicyToOption | undefined;
++    using?: SQL | undefined;
++    withCheck?: SQL | undefined;
+ }
+ export declare class PgPolicy implements PgPolicyConfig {
+     readonly name: string;
+diff --git a/pg-core/query-builders/query.d.ts b/pg-core/query-builders/query.d.ts
+index 94e995bb97bdd824abb0e3384f5a68f0ce3aeb6a..27a9f9142add1a5f9dffb80e216fad26bd06bcb7 100644
+--- a/pg-core/query-builders/query.d.ts
++++ b/pg-core/query-builders/query.d.ts
+@@ -2,7 +2,7 @@ import { entityKind } from "../../entity.js";
+ import { QueryPromise } from "../../query-promise.js";
+ import { type BuildQueryResult, type DBQueryConfig, type TableRelationalConfig, type TablesRelationalConfig } from "../../relations.js";
+ import type { RunnableQuery } from "../../runnable-query.js";
+-import type { Query, SQLWrapper } from "../../sql/sql.js";
++import type { Query, SQL, SQLWrapper } from "../../sql/sql.js";
+ import type { KnownKeysOnly } from "../../utils.js";
+ import type { PgDialect } from "../dialect.js";
+ import type { PgPreparedQuery, PgSession, PreparedQueryConfig } from "../session.js";
+@@ -42,6 +42,7 @@ export declare class PgRelationalQuery<TResult> extends QueryPromise<TResult> im
+     private _getQuery;
+     private _toSQL;
+     toSQL(): Query;
++    getSQL(): SQL;
+     private authToken?;
+     execute(): Promise<TResult>;
+ }
+diff --git a/pg-core/roles.d.ts b/pg-core/roles.d.ts
+index 443d397a775cfc70ef6b41e9763a223d2055611f..686a263d6312f403dc1633a0a52f69c87f054ec3 100644
+--- a/pg-core/roles.d.ts
++++ b/pg-core/roles.d.ts
+@@ -6,6 +6,9 @@ export interface PgRoleConfig {
+ }
+ export declare class PgRole implements PgRoleConfig {
+     readonly name: string;
++    readonly createDb?: boolean;
++    readonly createRole?: boolean;
++    readonly inherit?: boolean;
+     static readonly [entityKind]: string;
+     constructor(name: string, config?: PgRoleConfig);
+     existing(): this;
+diff --git a/postgres-js/session.d.ts b/postgres-js/session.d.ts
+index 96d7004824aa9cd2839fa732ffd3c992d02be6da..4453bcb2934df6a9fb8f5ca5a17147dd06ebaa96 100644
+--- a/postgres-js/session.d.ts
++++ b/postgres-js/session.d.ts
+@@ -32,7 +32,7 @@ export interface PostgresJsSessionOptions {
+     logger?: Logger;
+     cache?: Cache;
+ }
+-export declare class PostgresJsSession<TSQL extends Sql, TFullSchema extends Record<string, unknown>, TSchema extends TablesRelationalConfig> extends PgSession<PostgresJsQueryResultHKT, TFullSchema, TSchema> {
++export declare class PostgresJsSession<TSQL extends Sql | TransactionSql, TFullSchema extends Record<string, unknown>, TSchema extends TablesRelationalConfig> extends PgSession<PostgresJsQueryResultHKT, TFullSchema, TSchema> {
+     client: TSQL;
+     private schema;
+     static readonly [entityKind]: string;
+diff --git a/singlestore-core/columns/common.d.ts b/singlestore-core/columns/common.d.ts
+index 7d53fe47556ddbdb32d32d6d67799c5f2fc8d8e9..0345575d5cfbf674f7daf021c305b64be55993ec 100644
+--- a/singlestore-core/columns/common.d.ts
++++ b/singlestore-core/columns/common.d.ts
+@@ -1,4 +1,5 @@
+-import type { ColumnBuilderBase, ColumnBuilderBaseConfig, ColumnBuilderExtraConfig, ColumnBuilderRuntimeConfig, ColumnDataType, HasDefault, IsAutoincrement } from "../../column-builder.js";
++import type { ColumnBuilderBase, ColumnBuilderBaseConfig, ColumnBuilderExtraConfig, ColumnBuilderRuntimeConfig, ColumnDataType, GeneratedColumnConfig, HasDefault, HasGenerated, IsAutoincrement } from "../../column-builder.js";
++import type { SQL } from "../../sql/sql.js";
+ import { ColumnBuilder } from "../../column-builder.js";
+ import type { ColumnBaseConfig } from "../../column.js";
+ import { Column } from "../../column.js";
+@@ -19,6 +20,9 @@ export declare abstract class SingleStoreColumnBuilder<T extends ColumnBuilderBa
+ }, TExtraConfig> implements SingleStoreColumnBuilderBase<T, TTypeConfig> {
+     static readonly [entityKind]: string;
+     unique(name?: string): this;
++    generatedAlwaysAs(as: SQL<unknown> | (() => SQL) | T['data'], config?: Partial<GeneratedColumnConfig<unknown>>): HasGenerated<this, {
++        type: 'always';
++    }>;
+ }
+ export declare abstract class SingleStoreColumn<T extends ColumnBaseConfig<ColumnDataType, string> = ColumnBaseConfig<ColumnDataType, string>, TRuntimeConfig extends object = {}, TTypeConfig extends object = {}> extends Column<T, TRuntimeConfig, TTypeConfig & {
+     dialect: 'singlestore';
+diff --git a/singlestore-core/columns/enum.d.ts b/singlestore-core/columns/enum.d.ts
+index a44d79da1e5fa8db2c20cd75e332bfc6204193ed..ba8553d140161c031e7c6807fe56e6af721d78be 100644
+--- a/singlestore-core/columns/enum.d.ts
++++ b/singlestore-core/columns/enum.d.ts
+@@ -16,7 +16,9 @@ export type SingleStoreEnumColumnBuilderInitial<TName extends string, TEnum exte
+ export declare class SingleStoreEnumColumnBuilder<T extends ColumnBuilderBaseConfig<'string', 'SingleStoreEnumColumn'>> extends SingleStoreColumnBuilder<T, {
+     enumValues: T['enumValues'];
+ }> {
+-    generatedAlwaysAs(as: SQL<unknown> | (() => SQL) | T['data'], config?: Partial<GeneratedColumnConfig<unknown>>): HasGenerated<this, {}>;
++    generatedAlwaysAs(as: SQL<unknown> | (() => SQL) | T['data'], config?: Partial<GeneratedColumnConfig<unknown>>): HasGenerated<this, {
++        type: 'always';
++    }>;
+     static readonly [entityKind]: string;
+     constructor(name: T['name'], values: T['enumValues']);
+ }
+diff --git a/singlestore-core/query-builders/delete.d.ts b/singlestore-core/query-builders/delete.d.ts
+index 64c862cc6f973e18bd86ac7c1fe342422f6466b6..37f2fa72298385d8f909dbfa720d61dc8172176b 100644
+--- a/singlestore-core/query-builders/delete.d.ts
++++ b/singlestore-core/query-builders/delete.d.ts
+@@ -74,6 +74,7 @@ export declare class SingleStoreDeleteBase<TTable extends SingleStoreTable, TQue
+     orderBy(...columns: (SingleStoreColumn | SQL | SQL.Aliased)[]): SingleStoreDeleteWithout<this, TDynamic, 'orderBy'>;
+     limit(limit: number | Placeholder): SingleStoreDeleteWithout<this, TDynamic, 'limit'>;
+     toSQL(): Query;
++    getSQL(): SQL;
+     prepare(): SingleStoreDeletePrepare<this>;
+     execute: ReturnType<this['prepare']>['execute'];
+     private createIterator;
+diff --git a/singlestore-core/query-builders/select.d.ts b/singlestore-core/query-builders/select.d.ts
+index a015f4bd16d42dc9a89ceceb2fd809aed829a530..9f2ea3e430ce172fa2e149e6ee18f914143d1976 100644
+--- a/singlestore-core/query-builders/select.d.ts
++++ b/singlestore-core/query-builders/select.d.ts
+@@ -519,6 +519,7 @@ export interface SingleStoreSelectBase<TTableName extends string | undefined, TS
+ }
+ export declare class SingleStoreSelectBase<TTableName extends string | undefined, TSelection, TSelectMode extends SelectMode, TPreparedQueryHKT extends PreparedQueryHKTBase, TNullabilityMap extends Record<string, JoinNullability> = TTableName extends string ? Record<TTableName, 'not-null'> : {}, TDynamic extends boolean = false, TExcludedMethods extends string = never, TResult = SelectResult<TSelection, TSelectMode, TNullabilityMap>[], TSelectedFields = BuildSubquerySelection<TSelection, TNullabilityMap>> extends SingleStoreSelectQueryBuilderBase<SingleStoreSelectHKT, TTableName, TSelection, TSelectMode, TPreparedQueryHKT, TNullabilityMap, TDynamic, TExcludedMethods, TResult, TSelectedFields> {
+     static readonly [entityKind]: string;
++    getSQL(): SQL;
+     prepare(): SingleStoreSelectPrepare<this>;
+     $withCache(config?: {
+         config?: CacheConfig;
+diff --git a/singlestore-core/query-builders/select.types.d.ts b/singlestore-core/query-builders/select.types.d.ts
+index 761fa022a741230f0a2c661b30bbf209d5cd78d8..83b5f36640c6fbe004defebb9eb68e85704a3613 100644
+--- a/singlestore-core/query-builders/select.types.d.ts
++++ b/singlestore-core/query-builders/select.types.d.ts
+@@ -94,7 +94,7 @@ export interface SingleStoreSelectHKT extends SingleStoreSelectHKTBase {
+     _type: SingleStoreSelectBase<this['tableName'], Assume<this['selection'], ColumnsSelection>, this['selectMode'], Assume<this['preparedQueryHKT'], PreparedQueryHKTBase>, Assume<this['nullabilityMap'], Record<string, JoinNullability>>, this['dynamic'], this['excludedMethods'], Assume<this['result'], any[]>, Assume<this['selectedFields'], ColumnsSelection>>;
+ }
+ export type SingleStoreSetOperatorExcludedMethods = 'where' | 'having' | 'groupBy' | 'session' | 'leftJoin' | 'rightJoin' | 'innerJoin' | 'fullJoin' | 'for';
+-export type SingleStoreSelectWithout<T extends AnySingleStoreSelectQueryBuilder, TDynamic extends boolean, K extends keyof T & string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<SingleStoreSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['selection'], T['_']['selectMode'], T['_']['preparedQueryHKT'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
++export type SingleStoreSelectWithout<T extends AnySingleStoreSelectQueryBuilder, TDynamic extends boolean, K extends string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<SingleStoreSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['selection'], T['_']['selectMode'], T['_']['preparedQueryHKT'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
+ export type SingleStoreSelectPrepare<T extends AnySingleStoreSelect> = PreparedQueryKind<T['_']['preparedQueryHKT'], SingleStorePreparedQueryConfig & {
+     execute: T['_']['result'];
+     iterator: T['_']['result'][number];
+diff --git a/sqlite-core/query-builders/query.d.ts b/sqlite-core/query-builders/query.d.ts
+index 06ea6c09d9d65a4bc7e3114208cc1e3b27fbc39a..6a52d8af20c839e262f9980dcfdb81b47ca13254 100644
+--- a/sqlite-core/query-builders/query.d.ts
++++ b/sqlite-core/query-builders/query.d.ts
+@@ -2,7 +2,7 @@ import { entityKind } from "../../entity.js";
+ import { QueryPromise } from "../../query-promise.js";
+ import { type BuildQueryResult, type DBQueryConfig, type TableRelationalConfig, type TablesRelationalConfig } from "../../relations.js";
+ import type { RunnableQuery } from "../../runnable-query.js";
+-import type { Query, SQLWrapper } from "../../sql/sql.js";
++import type { Query, SQL, SQLWrapper } from "../../sql/sql.js";
+ import type { KnownKeysOnly } from "../../utils.js";
+ import type { SQLiteDialect } from "../dialect.js";
+ import type { PreparedQueryConfig, SQLitePreparedQuery, SQLiteSession } from "../session.js";
+@@ -47,6 +47,7 @@ export declare class SQLiteRelationalQuery<TType extends 'sync' | 'async', TResu
+     }>;
+     private _toSQL;
+     toSQL(): Query;
++    getSQL(): SQL;
+     execute(): Promise<TResult>;
+ }
+ export declare class SQLiteSyncRelationalQuery<TResult> extends SQLiteRelationalQuery<'sync', TResult> {
+diff --git a/sqlite-core/query-builders/select.d.ts b/sqlite-core/query-builders/select.d.ts
+index 44561dbefb3fbdfdb0c788c83d0a622b21e1e4ea..25930f1e37a017eb501b1175ca7da355baa7acaa 100644
+--- a/sqlite-core/query-builders/select.d.ts
++++ b/sqlite-core/query-builders/select.d.ts
+@@ -456,6 +456,7 @@ export declare class SQLiteSelectBase<TTableName extends string | undefined, TRe
+         tag?: string;
+         autoInvalidate?: boolean;
+     } | false): this;
++    getSQL(): SQL;
+     prepare(): SQLiteSelectPrepare<this>;
+     run: ReturnType<this['prepare']>['run'];
+     all: ReturnType<this['prepare']>['all'];
+diff --git a/sqlite-core/query-builders/select.types.d.ts b/sqlite-core/query-builders/select.types.d.ts
+index b0030b7d51d76bad1c122ddc3b1496d684519d9c..d1a889c11343b1df13720f4138d64ca6b662ccef 100644
+--- a/sqlite-core/query-builders/select.types.d.ts
++++ b/sqlite-core/query-builders/select.types.d.ts
+@@ -82,7 +82,7 @@ export interface SQLiteSelectHKT extends SQLiteSelectHKTBase {
+ }
+ export type SQLiteSetOperatorExcludedMethods = 'config' | 'leftJoin' | 'rightJoin' | 'innerJoin' | 'fullJoin' | 'where' | 'having' | 'groupBy';
+ export type CreateSQLiteSelectFromBuilderMode<TBuilderMode extends 'db' | 'qb', TTableName extends string | undefined, TResultType extends 'sync' | 'async', TRunResult, TSelection extends ColumnsSelection, TSelectMode extends SelectMode> = TBuilderMode extends 'db' ? SQLiteSelectBase<TTableName, TResultType, TRunResult, TSelection, TSelectMode> : SQLiteSelectQueryBuilderBase<SQLiteSelectQueryBuilderHKT, TTableName, TResultType, TRunResult, TSelection, TSelectMode>;
+-export type SQLiteSelectWithout<T extends AnySQLiteSelectQueryBuilder, TDynamic extends boolean, K extends keyof T & string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<SQLiteSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['resultType'], T['_']['runResult'], T['_']['selection'], T['_']['selectMode'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
++export type SQLiteSelectWithout<T extends AnySQLiteSelectQueryBuilder, TDynamic extends boolean, K extends string, TResetExcluded extends boolean = false> = TDynamic extends true ? T : Omit<SQLiteSelectKind<T['_']['hkt'], T['_']['tableName'], T['_']['resultType'], T['_']['runResult'], T['_']['selection'], T['_']['selectMode'], T['_']['nullabilityMap'], TDynamic, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K, T['_']['result'], T['_']['selectedFields']>, TResetExcluded extends true ? K : T['_']['excludedMethods'] | K>;
+ export type SQLiteSelectExecute<T extends AnySQLiteSelect> = T['_']['result'];
+ export type SQLiteSelectPrepare<T extends AnySQLiteSelect> = SQLitePreparedQuery<{
+     type: T['_']['resultType'];

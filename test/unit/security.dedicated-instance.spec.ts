@@ -1,23 +1,38 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, spyOn, vi } from 'bun:test';
 import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
-import type { Reflector } from '@nestjs/core';
+import { Reflector } from '@nestjs/core';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
 import { PermissionGuard } from '../../server/src/auth/guards/permission.guard';
 import { ADMIN_ROLES, members, memberGroups } from '../../shared/schema';
 
-function context(request: unknown): ExecutionContext {
-  return { getHandler: () => function handler() {}, switchToHttp: () => ({ getRequest: () => request }) } as unknown as ExecutionContext;
+const handler = function handler(): void {};
+
+function createHttpExecutionContext(request: Record<string, unknown>): ExecutionContext {
+  const context = new ExecutionContextHost([request, undefined, undefined], undefined, handler);
+  context.setType('http');
+  return context;
 }
-const guard = () => new PermissionGuard({ get: () => 'admin.view' } as unknown as Reflector);
+
+const guard = (): PermissionGuard => {
+  const reflector = new Reflector();
+  spyOn(reflector, 'get').mockReturnValue('admin.view');
+  return new PermissionGuard(reflector);
+};
+
 describe('Dedicated instance authorization contract', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('retains existing role access without requiring or injecting an organization', () => {
     const request = { user: { role: ADMIN_ROLES.EVENTS_MANAGER }, path: '/api/admin/members', query: {}, body: {} };
-    expect(guard().canActivate(context(request))).toBe(true);
+    expect(guard().canActivate(createHttpExecutionContext(request))).toBe(true);
     expect(request.query).toEqual({});
     expect(request.body).toEqual({});
   });
   it('still rejects missing authentication', () => {
-    expect(() => guard().canActivate(context({}))).toThrow(ForbiddenException);
+    expect(() => guard().canActivate(createHttpExecutionContext({}))).toThrow(ForbiddenException);
   });
 
   it('documents the dedicated instance and database deployment contract in README', () => {

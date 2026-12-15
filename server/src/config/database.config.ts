@@ -17,10 +17,10 @@ export default registerAs('database', () => {
   // Configuration de base commune à tous les environnements
   const baseConfig = {
     // Valeur obligatoire
-    databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5433/cjd80',
+    databaseUrl: process.env['DATABASE_URL'] || 'postgresql://postgres:postgres@localhost:5433/cjd80',
 
     // Détection du provider
-    provider: (process.env.DATABASE_URL || '').includes('neon.tech') ? 'neon' : 'standard',
+    provider: (process.env['DATABASE_URL'] || '').includes('neon.tech') ? 'neon' : 'standard',
 
     // Timeouts
     connectionTimeoutMillis: isProduction ? 30000 : 10000, // 30s en prod, 10s en dev

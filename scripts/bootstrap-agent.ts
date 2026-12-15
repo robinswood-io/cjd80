@@ -9,9 +9,9 @@ interface CliOptions {
   installCron?: boolean;
 }
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(path.join(__dirname, ".."));
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const repoRoot = path.resolve(path.join(currentDirname, ".."));
 
 function parseArgs(): CliOptions {
   const opts: CliOptions = {};
@@ -23,9 +23,10 @@ function parseArgs(): CliOptions {
   return opts;
 }
 
-function runStep(label: string, command: string[], cwd: string = repoRoot) {
+function runStep(label: string, command: [string, ...string[]], cwd: string = repoRoot) {
   console.log(`➡️  ${label}`);
-  const result = spawnSync(command[0], command.slice(1), { cwd, stdio: "inherit" });
+  const [executable, ...args] = command;
+  const result = spawnSync(executable, args, { cwd, stdio: "inherit" });
   if (result.status !== 0) {
     throw new Error(`Échec étape: ${label}`);
   }

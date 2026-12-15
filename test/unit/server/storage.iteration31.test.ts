@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, expectObjectContaining, expectStringContaining, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -17,14 +17,6 @@ type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 type LoanItemRow = {
   id: string;
@@ -36,14 +28,14 @@ type LoanItemRow = {
 
 type SqlTag = (strings: TemplateStringsArray, ...values: unknown[]) => string;
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const drizzleOrmModulePath = cjsRequire.resolve('drizzle-orm');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
-const actualDrizzleOrm = cjsRequire('drizzle-orm') as Record<string, unknown>;
+const actualDrizzleOrm = asRecord(cjsRequire('drizzle-orm'));
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -59,7 +51,7 @@ const loggerMock: LoggerMock = {
   debug: vi.fn(),
 };
 
-const runDbQueryMock = vi.fn();
+const runDbQueryMock = vi.fn<(queryFn: () => Promise<unknown>, profile: string) => Promise<unknown>>();
 const eqMock = vi.fn((left: unknown, right: unknown) => ({ op: 'eq', left, right }));
 const neMock = vi.fn((left: unknown, right: unknown) => ({ op: 'ne', left, right }));
 const andMock = vi.fn((...conditions: unknown[]) => ({ op: 'and', conditions }));
@@ -71,7 +63,7 @@ const sqlMock = vi.fn<SqlTag>((strings, ...values) =>
 );
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -81,7 +73,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -121,24 +113,22 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration31 getLoanItems uncovered branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -191,7 +181,8 @@ describe('server/storage.js - iteration31 getLoanItems uncovered branches', () =
       expect(result.data.total).toBe(7);
       expect(result.data.page).toBe(2);
       expect(result.data.limit).toBe(5);
-      expect(result.data.data).toEqual(rows);
+      const actualRows: unknown = result.data.data;
+      expect(actualRows).toEqual(rows);
     }
 
     expect(eqMock).toHaveBeenCalled();
@@ -251,7 +242,8 @@ describe('server/storage.js - iteration31 getLoanItems uncovered branches', () =
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({
         data: [],
         total: 0,
         page: 3,
@@ -261,7 +253,7 @@ describe('server/storage.js - iteration31 getLoanItems uncovered branches', () =
 
     expect(loggerMock.warn).toHaveBeenCalledWith(
       'Loan items table does not exist yet, returning empty list',
-      expect.objectContaining({ error: expect.stringContaining('loan_items') }),
+      expectObjectContaining({ error: expectStringContaining('loan_items') }),
     );
   });
 

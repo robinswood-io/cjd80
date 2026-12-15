@@ -101,11 +101,15 @@ export default function LoanItemsSection({ onNavigateToPropose: _onNavigateToPro
 
   // REST API + React Query
   const { data: response, isLoading, error } = useQuery({
-    queryKey: queryKeys.loans.list({ page, limit, search: debouncedSearchQuery.trim() || undefined }),
+    queryKey: queryKeys.loans.list({
+      page,
+      limit,
+      ...(debouncedSearchQuery.trim() ? { search: debouncedSearchQuery.trim() } : {}),
+    }),
     queryFn: () => api.get<PaginatedResponse<LoanItem>>('/api/loan-items', {
       page,
       limit,
-      search: debouncedSearchQuery.trim() || undefined,
+      ...(debouncedSearchQuery.trim() ? { search: debouncedSearchQuery.trim() } : {}),
     }),
   });
 
@@ -131,11 +135,11 @@ export default function LoanItemsSection({ onNavigateToPropose: _onNavigateToPro
       form.reset();
       setFormOpen(false);
       // Invalider les queries pour rafraîchir les données
-      queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       // Extraire le message d'erreur plus clairement
-      let errorMessage = error.message;
+      let errorMessage = err.message;
 
       // Si c'est une erreur de rate limiting
       if (errorMessage.includes('rate limit') || errorMessage.includes('trop de requêtes') || errorMessage.includes('Too many requests')) {
@@ -171,23 +175,23 @@ export default function LoanItemsSection({ onNavigateToPropose: _onNavigateToPro
 
   // Mémoriser les fonctions de formatage pour éviter les recréations
   const getStatusBadge = useCallback((status: string) => {
-    const badges = {
-      [LOAN_STATUS.AVAILABLE]: "bg-success text-white",
-      [LOAN_STATUS.BORROWED]: "bg-warning text-white",
-      [LOAN_STATUS.UNAVAILABLE]: "bg-error text-white",
-      [LOAN_STATUS.PENDING]: "bg-muted text-muted-foreground",
-    };
-    return badges[status as keyof typeof badges] || "bg-muted text-muted-foreground";
+    const badges = new Map<string, string>([
+      [LOAN_STATUS.AVAILABLE, "bg-success text-white"],
+      [LOAN_STATUS.BORROWED, "bg-warning text-white"],
+      [LOAN_STATUS.UNAVAILABLE, "bg-error text-white"],
+      [LOAN_STATUS.PENDING, "bg-muted text-muted-foreground"],
+    ]);
+    return badges.get(status) || "bg-muted text-muted-foreground";
   }, []);
 
   const getStatusLabel = useCallback((status: string) => {
-    const labels = {
-      [LOAN_STATUS.AVAILABLE]: "Disponible",
-      [LOAN_STATUS.BORROWED]: "Emprunté",
-      [LOAN_STATUS.UNAVAILABLE]: "Indisponible",
-      [LOAN_STATUS.PENDING]: "En attente",
-    };
-    return labels[status as keyof typeof labels] || status;
+    const labels = new Map<string, string>([
+      [LOAN_STATUS.AVAILABLE, "Disponible"],
+      [LOAN_STATUS.BORROWED, "Emprunté"],
+      [LOAN_STATUS.UNAVAILABLE, "Indisponible"],
+      [LOAN_STATUS.PENDING, "En attente"],
+    ]);
+    return labels.get(status) || status;
   }, []);
 
   return (

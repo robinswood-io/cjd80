@@ -23,7 +23,7 @@ jobs:
           bun-version: 1.4.4
       - name: Install frozen Bun dependencies
         if: hashFiles('bun.lock') != ''
-        run: bun install --frozen-lockfile --backend=copyfile
+        run: bun install --frozen-lockfile --backend=copyfile --ignore-scripts
       - name: Run canonical commands from bmad/quality-policy.json
         run: |
           bun -e '

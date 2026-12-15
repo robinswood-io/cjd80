@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { chromium } from 'playwright';
 
 async function takeVerifiedScreenshot() {
@@ -78,7 +79,6 @@ async function takeVerifiedScreenshot() {
     console.log('✅ Capture viewport sauvegardée : /tmp/relations-viewport-verified.png');
 
     // Vérifier la taille des captures
-    const fs = require('fs');
     const fullSize = fs.statSync('/tmp/relations-full-verified.png').size;
     const viewportSize = fs.statSync('/tmp/relations-viewport-verified.png').size;
 
@@ -105,7 +105,7 @@ async function takeVerifiedScreenshot() {
   }
 }
 
-takeVerifiedScreenshot().catch(err => {
+takeVerifiedScreenshot().catch((err: unknown) => {
   console.error('Script failed:', err);
   process.exit(1);
 });

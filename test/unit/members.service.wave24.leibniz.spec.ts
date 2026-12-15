@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave24 Leibniz - MembersService.getMemberByEmail storage failure fallback', () => {
   let service: MembersService;
@@ -10,16 +10,14 @@ describe('Wave24 Leibniz - MembersService.getMemberByEmail storage failure fallb
   beforeEach(() => {
     getMemberByEmailMock = vi.fn().mockResolvedValue({ success: false });
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getMemberByEmail: getMemberByEmailMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
 
   it('throws NotFoundException when storage returns success=false without error', async () => {
-    await expect(service.getMemberByEmail('ghost@example.com')).rejects.toThrow(NotFoundException);
+    await expectRejection(service.getMemberByEmail('ghost@example.com'), NotFoundException);
   });
 });

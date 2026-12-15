@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type StorageMock = {
-  updateRevenue: ReturnType<typeof vi.fn<[string, unknown], Promise<{ success: true; data: { id: string } }>>>;
+  updateRevenue: ReturnType<typeof vi.fn<(arg0: string, arg1: unknown) => Promise<{ success: true; data: { id: string } }>>>;
 };
 
 describe('FinancialService wave39 lorentz - updateRevenue zod-validation branch', () => {
@@ -12,12 +12,12 @@ describe('FinancialService wave39 lorentz - updateRevenue zod-validation branch'
 
   beforeEach(() => {
     storageMock = { updateRevenue: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws BadRequestException and does not call storage when payload is invalid', async () => {
-    await expect(service.updateRevenue('rev-7', undefined)).rejects.toThrow('Validation error');
+    await expectRejection(service.updateRevenue('rev-7', undefined), 'Validation error');
     expect(storageMock.updateRevenue).not.toHaveBeenCalled();
   });
 });

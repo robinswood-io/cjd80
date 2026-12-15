@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type PoolStats = {
   waitingCount: number;
@@ -16,7 +21,7 @@ type PoolStats = {
   critical: { threshold: number; current: number; breached: boolean };
 };
 
-type DbHealthJsModule = typeof import('../../../server/utils/db-health.js');
+type DbHealthJsModule = typeof import('../../../server/utils/db-health');
 
 type LoadModuleParams = {
   poolStats: PoolStats;
@@ -27,16 +32,7 @@ type LoadModuleResult = {
   getPoolStatsMock: ReturnType<typeof vi.fn<() => PoolStats>>;
 };
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
-
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
 const dbHealthModulePath = cjsRequire.resolve('../../../server/utils/db-health.js');
@@ -56,38 +52,27 @@ const basePoolStats: PoolStats = {
   critical: { threshold: 18, current: 2, breached: false },
 };
 
-function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
-  cjsRequire.cache[modulePath] = {
-    ...(previous ?? {
-      id: modulePath,
-      filename: modulePath,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: moduleExports,
-  } as CjsModule;
-}
-
 async function loadDbHealthJsModule(params: LoadModuleParams): Promise<LoadModuleResult> {
   const dbSelectMock = vi.fn(() => ({ from: vi.fn(() => ({ limit: vi.fn(async () => [{ id: 1 }]) })) }));
   const getPoolStatsMock = vi.fn<() => PoolStats>(() => params.poolStats);
 
-  setCjsMock(dbModulePath, {
+  cjsRequire.resetModules();
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     db: {
       select: dbSelectMock,
     },
     getPoolStats: getPoolStatsMock,
-  });
-
-  setCjsMock(schemaModulePath, {
+  }));
+  cjsRequire.mockModule(schemaModulePath, () => ({
     admins: { table: 'admins' },
-  });
+  }));
 
-  delete cjsRequire.cache[dbHealthModulePath];
-  const module = cjsRequire(dbHealthModulePath) as DbHealthJsModule;
+  const module = loadIsolatedModule<DbHealthJsModule>(
+    cjsRequire,
+    dbHealthModulePath,
+    ['checkDatabaseHealth', 'optimizePoolUsage'],
+  );
 
   return {
     module,
@@ -98,10 +83,8 @@ async function loadDbHealthJsModule(params: LoadModuleParams): Promise<LoadModul
 describe('server/utils/db-health.js iteration34 boundary branch coverage', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
-    delete cjsRequire.cache[dbHealthModulePath];
-    delete cjsRequire.cache[dbModulePath];
-    delete cjsRequire.cache[schemaModulePath];
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('marks status degraded when response time is exactly 500ms', async () => {
@@ -144,7 +127,7 @@ describe('server/utils/db-health.js iteration34 boundary branch coverage', () =>
   });
 
   it('does not early-return in production when random is exactly 0.05', async () => {
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
 
     const setup = await loadDbHealthJsModule({ poolStats: basePoolStats });
     const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.05);
@@ -162,7 +145,7 @@ describe('server/utils/db-health.js iteration34 boundary branch coverage', () =>
   });
 
   it('emits warning and info logs at exact development thresholds', async () => {
-    process.env.NODE_ENV = 'development';
+    stubEnv('NODE_ENV', 'development');
 
     const statsAtThreshold: PoolStats = {
       ...basePoolStats,

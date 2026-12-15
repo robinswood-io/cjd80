@@ -1,6 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asArray, asRecord, expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-const mockStorage = {
+type FinancialStorageStub = {
+  getBudgets: ReturnType<typeof vi.fn>;
+  createBudget: ReturnType<typeof vi.fn>;
+  updateBudget: ReturnType<typeof vi.fn>;
+  deleteBudget: ReturnType<typeof vi.fn>;
+  getExpenses: ReturnType<typeof vi.fn>;
+  createExpense: ReturnType<typeof vi.fn>;
+  updateExpense: ReturnType<typeof vi.fn>;
+  deleteExpense: ReturnType<typeof vi.fn>;
+  getCategories: ReturnType<typeof vi.fn>;
+  createCategory: ReturnType<typeof vi.fn>;
+  getForecasts: ReturnType<typeof vi.fn>;
+  createForecast: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: FinancialStorageStub = {
   getBudgets: vi.fn(),
   createBudget: vi.fn(),
   updateBudget: vi.fn(),
@@ -17,30 +33,46 @@ const mockStorage = {
 
 const mockStorageService = { storage: mockStorage };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageResponse = {
+  success: boolean;
+  data?: unknown;
+};
+
+function requireStorageResponse(value: unknown): StorageResponse {
+  if (!hasObjectKeys<StorageResponse>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
+
+function sumAmounts(data: unknown): number {
+  if (!data) return 0;
+  return asArray(data).reduce<number>((sum, entry) => {
+    const amount = asRecord(entry)['amount'];
+    return sum + (typeof amount === 'number' ? amount : 0);
+  }, 0);
+}
 
 class FinancialService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { storage: FinancialStorageStub }) {}
 
-  async getBudgets(options: { period?: string; year?: number; category?: string } = {}) {
-    return this.storageService.storage.getBudgets(options);
+  async getBudgets(options: { period?: string; year?: number; category?: string } = {}): Promise<StorageResponse> {
+    return requireStorageResponse(await this.storageService.storage.getBudgets(options));
   }
 
-  async createBudget(data: unknown) {
+  async createBudget(data: { name?: string; amount?: number; period?: string; year?: number }): Promise<StorageResponse> {
     if (!data.name || !data.amount || data.amount <= 0) {
       throw new Error('Name and positive amount are required');
     }
-    return this.storageService.storage.createBudget(data);
+    return requireStorageResponse(await this.storageService.storage.createBudget(data));
   }
 
   async getBudgetStats(period?: string, year?: number) {
-    const budgets = await this.storageService.storage.getBudgets({ period, year });
-    const expenses = await this.storageService.storage.getExpenses({ period, year });
-    
-    const totalBudget = budgets.data?.reduce((sum: number, b: unknown) => sum + b.amount, 0) || 0;
-    const totalExpenses = expenses.data?.reduce((sum: number, e: unknown) => sum + e.amount, 0) || 0;
+    const budgets = requireStorageResponse(await this.storageService.storage.getBudgets({ period, year }));
+    const expenses = requireStorageResponse(await this.storageService.storage.getExpenses({ period, year }));
+
+    const totalBudget = sumAmounts(budgets.data);
+    const totalExpenses = sumAmounts(expenses.data);
 
     return {
       success: true,
@@ -53,22 +85,22 @@ class FinancialService {
     };
   }
 
-  async createExpense(data: unknown) {
+  async createExpense(data: { budgetId?: string; amount?: number; description?: string }): Promise<StorageResponse> {
     if (!data.budgetId || !data.amount || data.amount <= 0) {
       throw new Error('Budget ID and positive amount are required');
     }
-    return this.storageService.storage.createExpense(data);
+    return requireStorageResponse(await this.storageService.storage.createExpense(data));
   }
 
-  async getCategories() {
-    return this.storageService.storage.getCategories();
+  async getCategories(): Promise<StorageResponse> {
+    return requireStorageResponse(await this.storageService.storage.getCategories());
   }
 
-  async createForecast(data: unknown) {
+  async createForecast(data: { budgetId?: string; projectedAmount?: number; period?: string }): Promise<StorageResponse> {
     if (!data.budgetId || !data.projectedAmount) {
       throw new Error('Budget ID and projected amount are required');
     }
-    return this.storageService.storage.createForecast(data);
+    return requireStorageResponse(await this.storageService.storage.createForecast(data));
   }
 }
 
@@ -106,18 +138,24 @@ describe('FinancialService', () => {
     });
 
     it('should reject budget without name', async () => {
-      await expect(financialService.createBudget({ amount: 5000 }))
-        .rejects.toThrow('Name and positive amount are required');
+      await expectRejection(
+        financialService.createBudget({ amount: 5000 }),
+        'Name and positive amount are required',
+      );
     });
 
     it('should reject budget with zero amount', async () => {
-      await expect(financialService.createBudget({ name: 'Budget', amount: 0 }))
-        .rejects.toThrow('Name and positive amount are required');
+      await expectRejection(
+        financialService.createBudget({ name: 'Budget', amount: 0 }),
+        'Name and positive amount are required',
+      );
     });
 
     it('should reject budget with negative amount', async () => {
-      await expect(financialService.createBudget({ name: 'Budget', amount: -100 }))
-        .rejects.toThrow('Name and positive amount are required');
+      await expectRejection(
+        financialService.createBudget({ name: 'Budget', amount: -100 }),
+        'Name and positive amount are required',
+      );
     });
   });
 
@@ -162,13 +200,17 @@ describe('FinancialService', () => {
     });
 
     it('should reject expense without budget ID', async () => {
-      await expect(financialService.createExpense({ amount: 500 }))
-        .rejects.toThrow('Budget ID and positive amount are required');
+      await expectRejection(
+        financialService.createExpense({ amount: 500 }),
+        'Budget ID and positive amount are required',
+      );
     });
 
     it('should reject expense with zero amount', async () => {
-      await expect(financialService.createExpense({ budgetId: '1', amount: 0 }))
-        .rejects.toThrow('Budget ID and positive amount are required');
+      await expectRejection(
+        financialService.createExpense({ budgetId: '1', amount: 0 }),
+        'Budget ID and positive amount are required',
+      );
     });
   });
 
@@ -197,8 +239,10 @@ describe('FinancialService', () => {
     });
 
     it('should reject forecast without budget ID', async () => {
-      await expect(financialService.createForecast({ projectedAmount: 15000 }))
-        .rejects.toThrow('Budget ID and projected amount are required');
+      await expectRejection(
+        financialService.createForecast({ projectedAmount: 15000 }),
+        'Budget ID and projected amount are required',
+      );
     });
   });
 });

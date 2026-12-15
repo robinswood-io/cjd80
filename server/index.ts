@@ -8,15 +8,11 @@ import { MinIOService } from './src/integrations/minio/minio.service';
 import { startPoolMonitoring } from './utils/db-health';
 import { startAutoSync } from './utils/auto-sync';
 import { startTrackingAlertsGeneration } from './utils/tracking-scheduler';
-import { AuthService } from './src/auth/auth.service';
 import { validateEnvironment, checkExternalDependencies } from './src/config/env-validation';
-import { setupGracefulShutdown, rejectDuringShutdown } from './src/config/graceful-shutdown';
+import { setupGracefulShutdown } from './src/config/graceful-shutdown';
 import { getHelmetConfig } from './src/config/security-middleware';
 import session from 'express-session';
 import passport from 'passport';
-import type { Express, RequestHandler } from 'express';
-// Import types for Express.User extension
-import type { Admin } from '@shared/schema';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 
 async function bootstrap() {
@@ -33,7 +29,7 @@ async function bootstrap() {
   }
 
   try {
-    checkExternalDependencies();
+    await checkExternalDependencies();
   } catch (error) {
     logger.error('❌ Erreur lors de la vérification des dépendances externes', { error });
     process.exit(1);
@@ -41,21 +37,19 @@ async function bootstrap() {
 
   // 2. Créer l'app NestJS
   const app = await NestFactory.create(AppModule);
-  const expressApp = app.getHttpAdapter().getInstance() as Express;
 
   // 3. Configurer la sécurité (helmet)
   const helmetConfig = getHelmetConfig();
   if (helmetConfig) {
-    const helmet = require('helmet').default;
-    expressApp.use(helmet(helmetConfig));
+    app.use(helmetConfig);
   }
 
   // 4. Configurer session + Passport
-  const sessionSecret = process.env.SESSION_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'test-secret-dev-only');
+  const sessionSecret = process.env['SESSION_SECRET'] || (process.env.NODE_ENV === 'production' ? '' : 'test-secret-dev-only');
   if (!sessionSecret) {
     throw new Error('SESSION_SECRET est requis en production');
   }
-  expressApp.use(
+  app.use(
     session({
       secret: sessionSecret,
       resave: false,
@@ -67,18 +61,18 @@ async function bootstrap() {
         sameSite: 'lax',
         maxAge: 24 * 60 * 60 * 1000,
       }
-    }) as unknown as RequestHandler
+    })
   );
-  expressApp.use(passport.initialize() as unknown as RequestHandler);
-  expressApp.use(passport.session() as unknown as RequestHandler);
+  app.use(passport.initialize());
+  app.use(passport.session());
 
   // 5. Configurer Swagger — désactivé par défaut en production
-  const swaggerEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true';
+  const swaggerEnabled = process.env.NODE_ENV !== 'production' || process.env['ENABLE_SWAGGER'] === 'true';
   if (swaggerEnabled) {
     const config = new DocumentBuilder()
       .setTitle('Komuno API')
       .setDescription('API Komuno')
-      .setVersion(process.env.npm_package_version || '1.0')
+      .setVersion(process.env['npm_package_version'] || '1.0')
       .addBearerAuth()
       .build();
     const document = SwaggerModule.createDocument(app, config);
@@ -100,9 +94,9 @@ async function bootstrap() {
   console.log('[DEBUG] MinIO initialization completed');
 
   // 6. Démarrer le serveur HTTP
-  console.log('[DEBUG] Starting HTTP server on port', process.env.PORT || '5000');
-  const port = parseInt(process.env.PORT || '5000', 10);
-  const httpServer = await app.listen(port, '0.0.0.0');
+  console.log('[DEBUG] Starting HTTP server on port', process.env['PORT'] || '5000');
+  const port = parseInt(process.env['PORT'] || '5000', 10);
+  await app.listen(port, '0.0.0.0');
   console.log('[DEBUG] HTTP server started successfully');
 
   logger.info('======================================');
@@ -141,7 +135,7 @@ async function bootstrap() {
   setupGracefulShutdown(app);
 }
 
-bootstrap().catch((error) => {
+bootstrap().catch((error: unknown) => {
   logger.error('❌ Erreur fatale lors du démarrage de l\'application', { error });
   process.exit(1);
 });

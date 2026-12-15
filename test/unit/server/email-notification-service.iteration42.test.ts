@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectAny, expectObjectContaining, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = {
   success: boolean;
@@ -43,7 +43,7 @@ type EmailNotificationServiceModule = {
   emailNotificationService: EmailNotificationServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
@@ -151,13 +151,13 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js - iteration 42 business fallback branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('loadBranding uses app.name and organization.name fallbacks when short/full names are empty', async () => {
@@ -199,7 +199,7 @@ describe('server/email-notification-service.js - iteration 42 business fallback 
 
     expect(deps.loggerMock.warn).toHaveBeenCalledWith(
       '[Email Notifications] Impossible de charger le branding depuis la base, fallback par défaut',
-      expect.objectContaining({ error: expect.any(String) }),
+      expectObjectContaining({ error: expectAny(String) }),
     );
   });
 

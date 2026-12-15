@@ -60,16 +60,27 @@ interface MemberFormData {
   department: string;
   city: string;
   postalCode: string;
-  firstContactDate?: Date;
-  meetingDate?: Date;
+  firstContactDate?: Date | undefined;
+  meetingDate?: Date | undefined;
   sector: string;
   phone: string;
   role: string;
   notes: string;
-  soncasProfile?: 'Sécurité' | 'Orgueil' | 'Nouveauté' | 'Confort' | 'Argent' | 'Sympathie';
-  assignedTo?: string;
+  soncasProfile?: 'Sécurité' | 'Orgueil' | 'Nouveauté' | 'Confort' | 'Argent' | 'Sympathie' | undefined;
+  assignedTo?: string | undefined;
   status: 'active' | 'proposed' | 'inactive';
-  prospectionStatus?: ProspectionStatus;
+  prospectionStatus?: ProspectionStatus | undefined;
+}
+
+type SoncasProfile = NonNullable<MemberFormData['soncasProfile']>;
+const SONCAS_SET = new Set<string>(['Sécurité', 'Orgueil', 'Nouveauté', 'Confort', 'Argent', 'Sympathie']);
+
+function isSoncasProfile(value: string): value is SoncasProfile {
+  return SONCAS_SET.has(value);
+}
+
+function isMemberStatus(value: string): value is MemberFormData['status'] {
+  return value === 'active' || value === 'proposed' || value === 'inactive';
 }
 
 interface Administrator {
@@ -79,10 +90,19 @@ interface Administrator {
   role: string;
 }
 
-const PIPELINE_STATUSES: ProspectionStatus[] = ['Qualification', 'R1', 'R2', 'Contractualisation', 'Hors cible', 'En réflexion', 'Refusé', 'Signé'];
+const PIPELINE_STATUS_MAP = new Map<string, ProspectionStatus>([
+  ['Qualification', 'Qualification'],
+  ['R1', 'R1'],
+  ['R2', 'R2'],
+  ['Contractualisation', 'Contractualisation'],
+  ['Hors cible', 'Hors cible'],
+  ['En réflexion', 'En réflexion'],
+  ['Refusé', 'Refusé'],
+  ['Signé', 'Signé'],
+]);
 
-function isPipelineStatus(s: string | undefined): s is ProspectionStatus {
-  return PIPELINE_STATUSES.includes(s as ProspectionStatus);
+function getPipelineStatus(s: string | undefined): ProspectionStatus | undefined {
+  return typeof s === 'string' ? PIPELINE_STATUS_MAP.get(s) : undefined;
 }
 
 export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMemberDialogProps) {
@@ -96,8 +116,11 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
     staleTime: 5 * 60 * 1000,
   });
 
-  const resolvedStatus: MemberFormData['status'] = isPipelineStatus(defaultStatus) ? 'proposed' : (defaultStatus ?? 'active');
-  const resolvedProspectionStatus: ProspectionStatus | undefined = isPipelineStatus(defaultStatus) ? defaultStatus : undefined;
+  const pipelineStatusFromDefault = getPipelineStatus(defaultStatus);
+  const resolvedStatus: MemberFormData['status'] = pipelineStatusFromDefault
+    ? 'proposed'
+    : (defaultStatus && isMemberStatus(defaultStatus) ? defaultStatus : 'active');
+  const resolvedProspectionStatus: ProspectionStatus | undefined = pipelineStatusFromDefault;
   const isProspectMode = Boolean(resolvedProspectionStatus);
 
   // Form state
@@ -130,7 +153,7 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
       await Promise.allSettled(
         pendingConnections.map((conn) =>
           api.post('/api/network', {
-            ownerEmail: variables.email,
+            ownerEmail: variables['email'],
             ownerType: 'member',
             connectedEmail: conn.email,
             connectedType: conn.type,
@@ -141,7 +164,7 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
         title: 'Membre ajouté',
         description: 'Le membre a été créé avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.members.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members.all });
       resetForm();
       onOpenChange(false);
     },
@@ -530,7 +553,12 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
               <Label htmlFor="soncasProfile">Profil SONCAS</Label>
               <Select
                 value={formData.soncasProfile ?? ''}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, soncasProfile: value as MemberFormData['soncasProfile'] || undefined }))}
+                onValueChange={(value) =>
+                  setFormData(prev => ({
+                    ...prev,
+                    soncasProfile: isSoncasProfile(value) ? value : undefined,
+                  }))
+                }
                 disabled={createMutation.isPending}
               >
                 <SelectTrigger id="soncasProfile">
@@ -576,7 +604,11 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
               <Label htmlFor="status">Statut membre</Label>
               <Select
                 value={formData.status}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, status: value as MemberFormData['status'] }))}
+                onValueChange={(value) => {
+                  if (isMemberStatus(value)) {
+                    setFormData(prev => ({ ...prev, status: value }));
+                  }
+                }}
                 disabled={createMutation.isPending}
               >
                 <SelectTrigger id="status">
@@ -594,7 +626,12 @@ export function AddMemberDialog({ open, onOpenChange, defaultStatus }: AddMember
               <Label htmlFor="prospectionStatus">Étape pipeline</Label>
               <Select
                 value={formData.prospectionStatus ?? '__none__'}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, prospectionStatus: value === '__none__' ? undefined : value as ProspectionStatus }))}
+                onValueChange={(value) =>
+                  setFormData(prev => ({
+                    ...prev,
+                    prospectionStatus: value === '__none__' ? undefined : getPipelineStatus(value),
+                  }))
+                }
                 disabled={createMutation.isPending}
               >
                 <SelectTrigger id="prospectionStatus">

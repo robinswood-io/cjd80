@@ -53,7 +53,7 @@ clean_system() {
       if [ "$force" = true ]; then
         npm run docker clean
       else
-        read -p "Nettoyer Docker? (y/N): " confirm
+        read -r -p "Nettoyer Docker? (y/N): " confirm
         if [[ "$confirm" =~ ^[Yy]$ ]]; then
           npm run docker clean
         fi
@@ -68,7 +68,7 @@ clean_system() {
   echo "📦 Nettoyage node_modules..."
   if [ "$dry_run" = false ]; then
     if [ "$force" = true ] || [ -d "node_modules" ]; then
-      read -p "Supprimer node_modules et réinstaller? (y/N): " confirm
+      read -r -p "Supprimer node_modules et réinstaller? (y/N): " confirm
       if [[ "$confirm" =~ ^[Yy]$ ]]; then
         rm -rf node_modules package-lock.json
         npm install
@@ -204,7 +204,7 @@ update_dependencies() {
   echo ""
   
   if [ "$force" = true ]; then
-    read -p "Mettre à jour toutes les dépendances? (y/N): " confirm
+    read -r -p "Mettre à jour toutes les dépendances? (y/N): " confirm
     if [[ "$confirm" =~ ^[Yy]$ ]]; then
       npm update
       echo "✅ Dépendances mises à jour"

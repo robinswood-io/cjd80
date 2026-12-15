@@ -1,15 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { ApiError } from '../../../shared/errors.js';
+import { describe, expect, it } from 'bun:test';
+import { ApiError } from '../../../shared/errors';
+import { patchMethod } from '../../utils/bun-test-compat';
 
 describe('shared/errors.js - iteration 21 captureStackTrace fallback branch', () => {
   it('constructs ApiError when Error.captureStackTrace is unavailable', () => {
     const originalDescriptor = Object.getOwnPropertyDescriptor(Error, 'captureStackTrace');
 
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
+    patchMethod(Error, 'captureStackTrace', undefined);
 
     try {
       const error = new ApiError(400, 'fallback branch', 'FALLBACK_BRANCH');

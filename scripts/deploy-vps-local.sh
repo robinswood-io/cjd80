@@ -43,11 +43,11 @@ print_info() { echo -e "${BLUE}ℹ️  $1${NC}"; }
 
 # Fonction pour exécuter des commandes SSH
 ssh_exec() {
-    local ssh_opts="-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+    local -a ssh_opts=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
     
     # Utiliser la clé SSH si spécifiée, sinon utiliser sshpass
     if [ -n "$SSH_KEY" ]; then
-        ssh $ssh_opts -i "$SSH_KEY" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$@"
+        ssh "${ssh_opts[@]}" -i "$SSH_KEY" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$@"
     else
         # Utiliser sshpass avec mot de passe fourni par l’environnement
         require_vps_password
@@ -56,7 +56,7 @@ ssh_exec() {
             print_info "Installation: brew install hudochenkov/sshpass/sshpass (Mac) ou apt-get install sshpass (Linux)"
             exit 1
         fi
-        sshpass -p "$VPS_PASS" ssh $ssh_opts -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$@"
+        sshpass -p "$VPS_PASS" ssh "${ssh_opts[@]}" -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "$@"
     fi
 }
 

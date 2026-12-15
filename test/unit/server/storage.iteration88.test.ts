@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createStorage, mockDb, resetStorageTestState, schema } from './storage.test-helpers';
 
 describe('server/storage.js iteration 88', () => {
@@ -16,6 +16,7 @@ describe('server/storage.js iteration 88', () => {
     const storage = createStorage();
     const result = await storage.createExpense({
       category: 'ops',
+      description: 'Dépense 88',
       amountInCents: 8888,
       expenseDate: '2034-05-10',
       createdBy: 'admin-88',

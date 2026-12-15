@@ -4,9 +4,9 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DOCS_DIR = path.join(__dirname, "..", "docs");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const DOCS_DIR = path.join(currentDirname, "..", "docs");
 const STATE_FILE = path.join(DOCS_DIR, "AGENT_COORDINATION_STATE.json");
 const EVENTS_FILE = path.join(DOCS_DIR, "AGENT_EVENTS.json");
 const TASKS_FILE = path.join(DOCS_DIR, "AGENT_TASKS_QUEUE.json");
@@ -41,9 +41,100 @@ function ensureFile(filePath: string) {
   }
 }
 
-function loadJson<T>(filePath: string): T {
+interface StateFile {
+  state?: { status?: string | undefined } | undefined;
+  metadata?: { startTime?: string | undefined; lastActivity?: string | undefined; sessionId?: string | undefined } | undefined;
+  historyIntelligence?: { syncedConversations?: number | undefined; lastSync?: string | undefined } | undefined;
+}
+
+interface TasksFile {
+  metadata?: unknown;
+}
+
+interface PreviousMetricsFile {
+  summary?: { sessionId?: string | undefined } | undefined;
+  history?: { totalRuns: number; successRuns: number; lastSessionId: string | null } | undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readJsonObj(filePath: string): Record<string, unknown> {
   ensureFile(filePath);
-  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
+  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return isRecord(raw) ? raw : {};
+}
+
+function optStr(obj: Record<string, unknown>, key: string): string | undefined {
+  const val = obj[key];
+  return typeof val === "string" ? val : undefined;
+}
+
+function optNum(obj: Record<string, unknown>, key: string): number | undefined {
+  const val = obj[key];
+  return typeof val === "number" && Number.isFinite(val) ? val : undefined;
+}
+
+function parseStateFile(filePath: string): StateFile {
+  const raw = readJsonObj(filePath);
+  const st = isRecord(raw["state"]) ? raw["state"] : {};
+  const meta = isRecord(raw["metadata"]) ? raw["metadata"] : {};
+  const hist = isRecord(raw["historyIntelligence"]) ? raw["historyIntelligence"] : {};
+  return {
+    state: { status: optStr(st, "status") },
+    metadata: {
+      startTime: optStr(meta, "startTime"),
+      lastActivity: optStr(meta, "lastActivity"),
+      sessionId: optStr(meta, "sessionId"),
+    },
+    historyIntelligence: {
+      syncedConversations: optNum(hist, "syncedConversations"),
+      lastSync: optStr(hist, "lastSync"),
+    },
+  };
+}
+
+function parseEventsFile(filePath: string): { events: EventEntry[] } {
+  const raw = readJsonObj(filePath);
+  const list: unknown[] = Array.isArray(raw["events"]) ? raw["events"] : [];
+  const events: EventEntry[] = [];
+  for (const item of list) {
+    if (!isRecord(item)) continue;
+    const phaseRaw = optStr(item, "phase");
+    const phase = AUTO_PHASES.find((p) => p === phaseRaw);
+    const entry: EventEntry = {
+      type: optStr(item, "type") ?? "",
+      timestamp: optStr(item, "timestamp") ?? "",
+    };
+    const id = optStr(item, "id");
+    const role = optStr(item, "role");
+    const detail = optStr(item, "detail");
+    if (id !== undefined) entry.id = id;
+    if (role !== undefined) entry.role = role;
+    if (phase !== undefined) entry.phase = phase;
+    if (detail !== undefined) entry.detail = detail;
+    events.push(entry);
+  }
+  return { events };
+}
+
+function parsePreviousMetrics(filePath: string): PreviousMetricsFile {
+  if (!fs.existsSync(filePath)) {
+    return { history: { totalRuns: 0, successRuns: 0, lastSessionId: null } };
+  }
+  const raw = readJsonObj(filePath);
+  const summary = isRecord(raw["summary"]) ? raw["summary"] : {};
+  const hist = isRecord(raw["history"]) ? raw["history"] : {};
+  const lastSess = hist["lastSessionId"];
+  return {
+    summary: { sessionId: optStr(summary, "sessionId") },
+    history: {
+      totalRuns: optNum(hist, "totalRuns") ?? 0,
+      successRuns: optNum(hist, "successRuns") ?? 0,
+      lastSessionId: typeof lastSess === "string" ? lastSess : null,
+    },
+  };
 }
 
 function saveJson(filePath: string, data: unknown) {
@@ -73,12 +164,10 @@ function humanize(ms: number) {
 }
 
 export async function updateMetrics() {
-  const state = loadJson<unknown>(STATE_FILE);
-  const eventsData = loadJson<{ events: EventEntry[] }>(EVENTS_FILE);
-  const tasksData = fs.existsSync(TASKS_FILE) ? loadJson<unknown>(TASKS_FILE) : null;
-  const previousMetrics = fs.existsSync(METRICS_FILE)
-    ? loadJson<unknown>(METRICS_FILE)
-    : { history: { totalRuns: 0, successRuns: 0, lastSessionId: null } };
+  const state = parseStateFile(STATE_FILE);
+  const eventsData = parseEventsFile(EVENTS_FILE);
+  const tasksData: TasksFile | null = fs.existsSync(TASKS_FILE) ? { metadata: readJsonObj(TASKS_FILE)["metadata"] } : null;
+  const previousMetrics = parsePreviousMetrics(METRICS_FILE);
 
   const now = new Date().toISOString();
   const events = (eventsData.events ?? []).slice().sort((a, b) => {
@@ -105,6 +194,7 @@ export async function updateMetrics() {
   const phaseDurations: Record<string, { durationMs: number; durationHuman: string }> = {};
   for (let i = 0; i < timeline.length; i += 1) {
     const current = timeline[i];
+    if (!current) continue;
     const next = timeline[i + 1];
     const end = next?.timestamp ?? lastActivity;
     const duration = toMs(current.timestamp, end);
@@ -115,44 +205,44 @@ export async function updateMetrics() {
   }
 
   // Role stats
-  const roleStats: Record<string, { events: number; completed: number; failed: number; totalDurationMs: number; averageLatencyMs: number; successRate: number }> =
-    roles.reduce((acc, role) => {
-      acc[role] = {
-        events: 0,
-        completed: 0,
-        failed: 0,
-        totalDurationMs: 0,
-        averageLatencyMs: 0,
-        successRate: 0,
-      };
-      return acc;
-    }, {} as Record<string, { events: number; completed: number; failed: number; totalDurationMs: number; averageLatencyMs: number; successRate: number }>);
+  const roleStats: Record<string, { events: number; completed: number; failed: number; totalDurationMs: number; averageLatencyMs: number; successRate: number }> = {
+    architect: { events: 0, completed: 0, failed: 0, totalDurationMs: 0, averageLatencyMs: 0, successRate: 0 },
+    developer: { events: 0, completed: 0, failed: 0, totalDurationMs: 0, averageLatencyMs: 0, successRate: 0 },
+    tester: { events: 0, completed: 0, failed: 0, totalDurationMs: 0, averageLatencyMs: 0, successRate: 0 },
+    analyst: { events: 0, completed: 0, failed: 0, totalDurationMs: 0, averageLatencyMs: 0, successRate: 0 },
+    coordinator: { events: 0, completed: 0, failed: 0, totalDurationMs: 0, averageLatencyMs: 0, successRate: 0 },
+  };
 
   const eventCounts: Record<string, number> = {};
   for (const evt of events) {
     eventCounts[evt.type] = (eventCounts[evt.type] ?? 0) + 1;
-    if (evt.role && roleStats[evt.role]) {
-      roleStats[evt.role].events += 1;
+    const targetRole = evt.role ? roleStats[evt.role] : undefined;
+    if (targetRole) {
+      targetRole.events += 1;
       if (evt.type.includes("error") || evt.type.includes("failure")) {
-        roleStats[evt.role].failed += 1;
+        targetRole.failed += 1;
       }
     }
   }
 
   for (const [phase, entry] of Object.entries(phaseDurations)) {
-    const role = PHASE_ROLE_MAP[phase as PhaseName];
-    if (!role || !roleStats[role]) continue;
-    roleStats[role].completed += 1;
-    roleStats[role].totalDurationMs += entry.durationMs;
+    const role = PHASE_ROLE_MAP[phase];
+    const targetRole = role ? roleStats[role] : undefined;
+    if (!targetRole) continue;
+    targetRole.completed += 1;
+    targetRole.totalDurationMs += entry.durationMs;
   }
 
   if (hasSessionComplete) {
-    roleStats.architect.completed += 1;
-    roleStats.coordinator.completed += 1;
+    const arch = roleStats["architect"];
+    const coord = roleStats["coordinator"];
+    if (arch) arch.completed += 1;
+    if (coord) coord.completed += 1;
   }
 
   for (const role of roles) {
     const stats = roleStats[role];
+    if (!stats) continue;
     const total = Math.max(stats.completed + stats.failed, 1);
     stats.averageLatencyMs = stats.completed ? Math.round(stats.totalDurationMs / stats.completed) : 0;
     stats.successRate = Number(((stats.completed / total) * 100).toFixed(2));
@@ -209,7 +299,7 @@ export async function updateMetrics() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  updateMetrics().catch((err) => {
+  updateMetrics().catch((err: unknown) => {
     console.error("❌ Erreur lors de la mise à jour des métriques:", err);
     process.exit(1);
   });

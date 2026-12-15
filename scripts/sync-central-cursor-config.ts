@@ -12,8 +12,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { resolveProjectTargets } from "./utils/projectTargets";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
 
 const args = process.argv.slice(2);
 let cliTargets: string[] | undefined;
@@ -28,7 +28,7 @@ for (const arg of args) {
   }
 }
 
-const repoRoot = path.resolve(__dirname, "..");
+const repoRoot = path.resolve(currentDirname, "..");
 const targets = resolveProjectTargets({ cliTargets });
 
 if (targets.length === 0) {

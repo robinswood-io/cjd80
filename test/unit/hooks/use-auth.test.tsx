@@ -1,15 +1,26 @@
-/** @vitest-environment jsdom */
-import React, { type ReactElement } from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { type ReactElement } from 'react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
-import { AuthProvider, useAuth } from '@/hooks/use-auth';
+import type * as UseAuthModule from '@/hooks/use-auth';
+import {
+  asRecord,
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
-const mockUseQuery = vi.fn();
-const mockUseMutation = vi.fn();
-const mockSetQueryData = vi.fn();
-const mockInvalidateQueries = vi.fn();
-const mockApiRequest = vi.fn();
-const mockToast = vi.fn();
+const mockUseQuery = vi.fn<(...args: unknown[]) => { data: unknown; error: unknown; isLoading: boolean }>();
+const mockUseMutation = vi.fn<
+  (config: MutationConfig<unknown, unknown>) => {
+    mutateAsync: (variables: unknown) => Promise<unknown>;
+  }
+>();
+const mockSetQueryData = vi.fn<(...args: unknown[]) => void>();
+const mockInvalidateQueries = vi.fn<(...args: unknown[]) => void>();
+const mockApiRequest = vi.fn<(...args: unknown[]) => Promise<{ json: () => Promise<unknown> }>>();
+const mockToast = vi.fn<(...args: unknown[]) => void>();
 
 type MutationConfig<TData, TVariables> = {
   mutationFn: (variables: TVariables) => Promise<TData>;
@@ -17,27 +28,30 @@ type MutationConfig<TData, TVariables> = {
   onError?: (error: Error) => void;
 };
 
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
-  return {
-    ...actual,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQuery: (...args: unknown[]) => mockUseQuery(...args),
-    useMutation: (...args: unknown[]) => mockUseMutation(...args),
-  };
+    useMutation: (config: MutationConfig<unknown, unknown>) => mockUseMutation(config),
+  }),
+  '@/lib/queryClient': () => ({
+    getQueryFn: vi.fn<() => () => void>(() => vi.fn<() => void>()),
+    apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+    queryClient: {
+      setQueryData: (...args: unknown[]) => mockSetQueryData(...args),
+      invalidateQueries: (...args: unknown[]) => mockInvalidateQueries(...args),
+    },
+  }),
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: (...args: unknown[]) => mockToast(...args) }),
+  }),
 });
 
-vi.mock('@/lib/queryClient', () => ({
-  getQueryFn: vi.fn(() => vi.fn()),
-  apiRequest: (...args: unknown[]) => mockApiRequest(...args),
-  queryClient: {
-    setQueryData: (...args: unknown[]) => mockSetQueryData(...args),
-    invalidateQueries: (...args: unknown[]) => mockInvalidateQueries(...args),
-  },
-}));
-
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: (...args: unknown[]) => mockToast(...args) }),
-}));
+const { AuthProvider, useAuth } = loadIsolatedModule<typeof UseAuthModule>(
+  cjsRequire,
+  '@/hooks/use-auth',
+  ['AuthProvider', 'useAuth'],
+);
 
 function TestConsumer(): ReactElement {
   const auth = useAuth();
@@ -79,7 +93,7 @@ describe('AuthProvider', () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    vi.stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'false');
+    stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'false');
     window.localStorage.clear();
 
     mockUseQuery.mockReturnValue({
@@ -88,8 +102,8 @@ describe('AuthProvider', () => {
       isLoading: false,
     });
 
-    mockUseMutation.mockImplementation(<TData, TVariables>(config: MutationConfig<TData, TVariables>) => ({
-      mutateAsync: async (variables: TVariables) => {
+    mockUseMutation.mockImplementation((config: MutationConfig<unknown, unknown>) => ({
+      mutateAsync: async (variables: unknown) => {
         try {
           const result = await config.mutationFn(variables);
           config.onSuccess?.(result);
@@ -110,6 +124,10 @@ describe('AuthProvider', () => {
     });
   });
 
+  afterEach(() => {
+    unstubAllEnvs();
+  });
+
   it('uses authenticated user query and exposes user state', () => {
     mockUseQuery.mockReturnValueOnce({
       data: { email: 'member@test.dev', role: 'member' },
@@ -122,19 +140,21 @@ describe('AuthProvider', () => {
     expect(screen.getByTestId('loading').textContent).toBe('true');
     expect(screen.getByTestId('user').textContent).toBe('member@test.dev');
 
-    const queryArgs = mockUseQuery.mock.calls[0]?.[0] as { enabled: boolean; queryKey: string[] };
-    expect(queryArgs.queryKey).toEqual(['/api/auth/user']);
-    expect(queryArgs.enabled).toBe(true);
+    const queryArgs = asRecord(mockUseQuery.mock.calls[0]?.[0]);
+    expect(queryArgs['queryKey']).toEqual(['/api/auth/user']);
+    expect(queryArgs['enabled']).toBe(true);
   });
 
-  it('disables auth user query when dev login is enabled and admin-user exists', () => {
-    vi.stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'true');
+  it('disables auth user query when dev login is enabled and admin-user exists', async () => {
+    stubEnv('NEXT_PUBLIC_ENABLE_DEV_LOGIN', 'true');
     window.localStorage.setItem('admin-user', '{"email":"admin@test.dev"}');
 
     mountProvider();
 
-    const queryArgs = mockUseQuery.mock.calls[0]?.[0] as { enabled: boolean };
-    expect(queryArgs.enabled).toBe(false);
+    await waitFor(() => {
+      const latestArgs = asRecord(mockUseQuery.mock.calls.at(-1)?.[0]);
+      expect(latestArgs['enabled']).toBe(false);
+    });
   });
 
   it('handles login success branch with cache updates and redirect', async () => {

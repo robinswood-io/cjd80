@@ -5,22 +5,22 @@ import { FirebaseImporter } from './firebase-import';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const currentFilePath = fileURLToPath(import.meta.url);
+const currentDir = dirname(currentFilePath);
 
 async function main() {
   try {
     console.log('🚀 Démarrage de l\'import des données Firebase');
     
     // Chemin vers le fichier dump
-    const dumpPath = join(__dirname, '..', 'attached_assets', 'dump_1756459471671.sql');
+    const dumpPath = join(currentDir, '..', 'attached_assets', 'dump_1756459471671.sql');
     
     console.log('\n1️⃣ Phase 1: Parsing du dump Firebase');
     const firebaseData = FirebaseDumpParser.parseFirebaseDump(dumpPath);
     
     console.log('\n2️⃣ Phase 2: Import vers PostgreSQL');
     const importer = new FirebaseImporter();
-    const results = await importer.importAll(firebaseData);
+    await importer.importAll(firebaseData);
     
     console.log('\n✅ Import terminé avec succès !');
     console.log('\n📋 Actions recommandées:');
@@ -37,7 +37,7 @@ async function main() {
 
 // Exécution seulement si appelé directement
 if (import.meta.url === `file://${process.argv[1]}`) {
-  main();
+  void main();
 }
 
 export { main as importFirebaseData };

@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import webPush from 'web-push';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  runAllTimersAsync,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type SubscriptionInput = {
   endpoint: string;
@@ -23,50 +31,73 @@ type NotificationServiceInternal = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternal;
 };
 
-const asInternal = (service: NotificationServiceLike): NotificationServiceInternal => {
-  return service as unknown as NotificationServiceInternal;
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+const asInternal = (service: NotificationServiceInternal): NotificationServiceInternal => {
+  return service;
 };
 
-const configureVapidEnv = async (): Promise<void> => {
-  const webPushModule = await import('web-push');
-  const vapidKeys = webPushModule.default.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  process.env.VAPID_SUBJECT = 'mailto:iteration8@example.com';
+const configureVapidEnv = (): void => {
+  const vapidKeys = webPush.generateVAPIDKeys();
+  stubEnv('VAPID_PUBLIC_KEY', vapidKeys.publicKey);
+  stubEnv('VAPID_PRIVATE_KEY', vapidKeys.privateKey);
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration8@example.com');
 };
 
 const prepareModules = async (): Promise<NotificationServiceModule> => {
-  vi.resetModules();
-  await configureVapidEnv();
+  cjsRequire.resetModules();
+  configureVapidEnv();
 
-  const loggerModule = await import('../../../server/lib/logger.js');
-  const webPushModule = await import('web-push');
+  cjsRequire.mockModule('../../../server/db.js', () => ({
+    runDbQuery: vi.fn(async () => []),
+    db: {
+      select: vi.fn(() => ({ from: vi.fn(() => []) })),
+      insert: vi.fn(() => ({ values: vi.fn(async () => undefined) })),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
+      delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+    },
+  }));
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
+    logger: {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    },
+  }));
+  cjsRequire.mockModule('web-push', () => ({
+    default: {
+      setVapidDetails: vi.fn(),
+      sendNotification: vi.fn(async () => undefined),
+      generateVAPIDKeys: webPush.generateVAPIDKeys,
+    },
+  }));
 
-  vi.spyOn(loggerModule.logger, 'info').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'warn').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'error').mockImplementation(() => undefined);
-  vi.spyOn(webPushModule.default, 'setVapidDetails').mockImplementation(() => undefined);
-  vi.spyOn(webPushModule.default, 'sendNotification').mockResolvedValue(undefined);
-
-  const serviceModule = (await import('../../../server/notification-service.js')) as NotificationServiceModule;
-  return serviceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    '../../../server/notification-service.js',
+    ['NotificationService'],
+  );
 };
 
 describe('server/notification-service.js - iteration 8 targeted branches', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    unstubAllEnvs();
   });
 
   afterEach(async () => {
     try {
-      await vi.runAllTimersAsync();
+      await runAllTimersAsync();
     } catch {
       // No fake timers active for this test; nothing to flush.
     }
     vi.useRealTimers();
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('ensureLoaded triggers loadSubscriptions when service is not loaded', async () => {
@@ -118,7 +149,7 @@ describe('server/notification-service.js - iteration 8 targeted branches', () =>
     vi.spyOn(service, 'loadSubscriptions').mockRejectedValue(new Error('background-load-failed'));
 
     expect(() => service.startBackgroundLoad()).not.toThrow();
-    await vi.runAllTimersAsync();
+    await runAllTimersAsync();
     await Promise.resolve();
   });
 

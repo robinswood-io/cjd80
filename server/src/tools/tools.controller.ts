@@ -19,10 +19,6 @@ import {
   updateToolCategorySchema,
   insertToolSchema,
   updateToolSchema,
-  InsertToolCategory,
-  UpdateToolCategory,
-  InsertTool,
-  UpdateTool,
 } from '../../../shared/schema';
 
 // =====================

@@ -1,19 +1,13 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ForbiddenException } from '@nestjs/common';
-import type { ExecutionContext } from '@nestjs/common';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi, type Mock } from 'bun:test';
+import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { hasPermission as schemaHasPermission } from '../../../../shared/schema';
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../../test/utils/bun-test-compat';
 import { PERMISSION_KEY } from '../decorators/permissions.decorator';
-import { PermissionGuard } from './permission.guard';
+import type { PermissionGuard as PermissionGuardType } from './permission.guard';
 
-vi.mock('../../../../shared/schema', () => ({
-  hasPermission: vi.fn(),
-  ADMIN_ROLES: {
-    SUPER_ADMIN: 'super_admin',
-  },
-}));
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
-// Rôles d'administration
 const ADMIN_ROLES = {
   SUPER_ADMIN: 'super_admin',
   IDEAS_READER: 'ideas_reader',
@@ -22,9 +16,10 @@ const ADMIN_ROLES = {
   EVENTS_MANAGER: 'events_manager',
 };
 
-// Logique de permission testée
-const hasPermission = (userRole: string, permission: string): boolean => {
+const hasPermission = (userRole: unknown, permission: unknown): boolean => {
+  if (typeof userRole !== 'string') return false;
   if (userRole === ADMIN_ROLES.SUPER_ADMIN) return true;
+  if (typeof permission !== 'string') return false;
 
   switch (permission) {
     case 'ideas.read':
@@ -53,75 +48,61 @@ const hasPermission = (userRole: string, permission: string): boolean => {
 describe('PermissionGuard', () => {
   describe('Ideas permissions', () => {
     it('should allow ideas.read for IDEAS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.read');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.read')).toBe(true);
     });
 
     it('should allow ideas.read for IDEAS_MANAGER', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.read');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.read')).toBe(true);
     });
 
     it('should allow ideas.write for IDEAS_MANAGER only', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.write');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.write')).toBe(true);
     });
 
     it('should reject ideas.write for IDEAS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.write');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.write')).toBe(false);
     });
 
     it('should allow ideas.delete for IDEAS_MANAGER only', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.delete');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.delete')).toBe(true);
     });
 
     it('should reject ideas.delete for IDEAS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.delete');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_READER, 'ideas.delete')).toBe(false);
     });
 
     it('should allow ideas.manage for IDEAS_MANAGER', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.manage');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'ideas.manage')).toBe(true);
     });
   });
 
   describe('Events permissions', () => {
     it('should allow events.read for EVENTS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.read');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.read')).toBe(true);
     });
 
     it('should allow events.read for EVENTS_MANAGER', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.read');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.read')).toBe(true);
     });
 
     it('should allow events.write for EVENTS_MANAGER only', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.write');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.write')).toBe(true);
     });
 
     it('should reject events.write for EVENTS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.write');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.write')).toBe(false);
     });
 
     it('should allow events.delete for EVENTS_MANAGER only', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.delete');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.delete')).toBe(true);
     });
 
     it('should reject events.delete for EVENTS_READER', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.delete');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_READER, 'events.delete')).toBe(false);
     });
 
     it('should allow events.manage for EVENTS_MANAGER', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.manage');
-      expect(result).toBe(true);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'events.manage')).toBe(true);
     });
   });
 
@@ -136,8 +117,7 @@ describe('PermissionGuard', () => {
       ];
 
       roles.forEach((role) => {
-        const result = hasPermission(role, 'admin.view');
-        expect(result).toBe(true);
+        expect(hasPermission(role, 'admin.view')).toBe(true);
       });
     });
 
@@ -145,8 +125,7 @@ describe('PermissionGuard', () => {
       const managerRoles = [ADMIN_ROLES.IDEAS_MANAGER, ADMIN_ROLES.EVENTS_MANAGER];
 
       managerRoles.forEach((role) => {
-        const result = hasPermission(role, 'admin.edit');
-        expect(result).toBe(true);
+        expect(hasPermission(role, 'admin.edit')).toBe(true);
       });
     });
 
@@ -154,8 +133,7 @@ describe('PermissionGuard', () => {
       const readerRoles = [ADMIN_ROLES.IDEAS_READER, ADMIN_ROLES.EVENTS_READER];
 
       readerRoles.forEach((role) => {
-        const result = hasPermission(role, 'admin.edit');
-        expect(result).toBe(false);
+        expect(hasPermission(role, 'admin.edit')).toBe(false);
       });
     });
 
@@ -168,8 +146,7 @@ describe('PermissionGuard', () => {
       ];
 
       nonSuperAdminRoles.forEach((role) => {
-        const result = hasPermission(role, 'admin.manage');
-        expect(result).toBe(false);
+        expect(hasPermission(role, 'admin.manage')).toBe(false);
       });
     });
   });
@@ -191,73 +168,62 @@ describe('PermissionGuard', () => {
       ];
 
       permissions.forEach((permission) => {
-        const result = hasPermission(ADMIN_ROLES.SUPER_ADMIN, permission);
-        expect(result).toBe(true);
+        expect(hasPermission(ADMIN_ROLES.SUPER_ADMIN, permission)).toBe(true);
       });
     });
   });
 
   describe('Unknown permissions', () => {
     it('should allow SUPER_ADMIN unknown permissions', () => {
-      const result = hasPermission(ADMIN_ROLES.SUPER_ADMIN, 'unknown.permission');
-      expect(result).toBe(true); // Super admin has all permissions
+      expect(hasPermission(ADMIN_ROLES.SUPER_ADMIN, 'unknown.permission')).toBe(true);
     });
 
     it('should reject unknown permissions for other roles', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'unknown.permission');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'unknown.permission')).toBe(false);
     });
 
     it('should reject invalid permission strings', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'invalid');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'invalid')).toBe(false);
     });
   });
 
   describe('Edge cases', () => {
     it('should handle empty role string', () => {
-      const result = hasPermission('', 'ideas.read');
-      expect(result).toBe(false);
+      expect(hasPermission('', 'ideas.read')).toBe(false);
     });
 
     it('should handle null-like role', () => {
-      const result = hasPermission(null as unknown, 'ideas.read');
-      expect(result).toBe(false);
+      expect(hasPermission(null, 'ideas.read')).toBe(false);
     });
 
     it('should handle undefined permission', () => {
-      const result = hasPermission(ADMIN_ROLES.SUPER_ADMIN, undefined as unknown);
-      expect(result).toBe(true); // Super admin has access to anything
+      expect(hasPermission(ADMIN_ROLES.SUPER_ADMIN, undefined)).toBe(true);
     });
   });
 
   describe('Cross-domain permission restrictions', () => {
     it('should not allow IDEAS_MANAGER to access events.write', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'events.write');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_MANAGER, 'events.write')).toBe(false);
     });
 
     it('should not allow EVENTS_MANAGER to access ideas.write', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'ideas.write');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_MANAGER, 'ideas.write')).toBe(false);
     });
 
     it('should not allow IDEAS_READER to access events permissions', () => {
-      const result = hasPermission(ADMIN_ROLES.IDEAS_READER, 'events.read');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.IDEAS_READER, 'events.read')).toBe(false);
     });
 
     it('should not allow EVENTS_READER to access ideas permissions', () => {
-      const result = hasPermission(ADMIN_ROLES.EVENTS_READER, 'ideas.read');
-      expect(result).toBe(false);
+      expect(hasPermission(ADMIN_ROLES.EVENTS_READER, 'ideas.read')).toBe(false);
     });
   });
 
   describe('Permission matrix validation', () => {
     it('should enforce ideas read-only for IDEAS_READER', () => {
       const ideasPermissions = ['ideas.read', 'ideas.write', 'ideas.delete', 'ideas.manage'];
-      const readablePermissions = ideasPermissions.filter(
-        (p) => hasPermission(ADMIN_ROLES.IDEAS_READER, p)
+      const readablePermissions = ideasPermissions.filter((p) =>
+        hasPermission(ADMIN_ROLES.IDEAS_READER, p),
       );
 
       expect(readablePermissions).toEqual(['ideas.read']);
@@ -265,8 +231,8 @@ describe('PermissionGuard', () => {
 
     it('should enforce ideas full access for IDEAS_MANAGER', () => {
       const ideasPermissions = ['ideas.read', 'ideas.write', 'ideas.delete', 'ideas.manage'];
-      const accessiblePermissions = ideasPermissions.filter(
-        (p) => hasPermission(ADMIN_ROLES.IDEAS_MANAGER, p)
+      const accessiblePermissions = ideasPermissions.filter((p) =>
+        hasPermission(ADMIN_ROLES.IDEAS_MANAGER, p),
       );
 
       expect(accessiblePermissions).toEqual(ideasPermissions);
@@ -274,8 +240,8 @@ describe('PermissionGuard', () => {
 
     it('should enforce events read-only for EVENTS_READER', () => {
       const eventsPermissions = ['events.read', 'events.write', 'events.delete', 'events.manage'];
-      const readablePermissions = eventsPermissions.filter(
-        (p) => hasPermission(ADMIN_ROLES.EVENTS_READER, p)
+      const readablePermissions = eventsPermissions.filter((p) =>
+        hasPermission(ADMIN_ROLES.EVENTS_READER, p),
       );
 
       expect(readablePermissions).toEqual(['events.read']);
@@ -283,8 +249,8 @@ describe('PermissionGuard', () => {
 
     it('should enforce events full access for EVENTS_MANAGER', () => {
       const eventsPermissions = ['events.read', 'events.write', 'events.delete', 'events.manage'];
-      const accessiblePermissions = eventsPermissions.filter(
-        (p) => hasPermission(ADMIN_ROLES.EVENTS_MANAGER, p)
+      const accessiblePermissions = eventsPermissions.filter((p) =>
+        hasPermission(ADMIN_ROLES.EVENTS_MANAGER, p),
       );
 
       expect(accessiblePermissions).toEqual(eventsPermissions);
@@ -293,56 +259,74 @@ describe('PermissionGuard', () => {
 });
 
 describe('PermissionGuard canActivate', () => {
-  let guard: PermissionGuard;
+  let guard: PermissionGuardType;
   let reflector: Reflector;
+  let reflectorGetSpy: Mock<Reflector['get']>;
+  let schemaHasPermissionMock: ReturnType<typeof vi.fn>;
 
   const buildContext = (
     handler: () => void,
     user?: { role: string },
   ): ExecutionContext => {
-    const getRequest = vi.fn(() => ({ user }));
-    const switchToHttp = vi.fn(() => ({ getRequest }));
-
-    return {
-      getHandler: vi.fn(() => handler),
-      switchToHttp,
-    } as unknown as ExecutionContext;
+    const context = new ExecutionContextHost([{ user }, {}, undefined], undefined, handler);
+    context.setType('http');
+    return context;
   };
 
   beforeEach(() => {
-    reflector = {
-      get: vi.fn(),
-    } as unknown as Reflector;
+    vi.clearAllMocks();
+    cjsRequire.resetModules();
+
+    schemaHasPermissionMock = vi.fn();
+    cjsRequire.mockModule('../../../../shared/schema', () => ({
+      hasPermission: schemaHasPermissionMock,
+      ADMIN_ROLES: {
+        SUPER_ADMIN: 'super_admin',
+      },
+    }));
+
+    const { PermissionGuard } = loadIsolatedModule<{ PermissionGuard: typeof PermissionGuardType }>(
+      cjsRequire,
+      './permission.guard',
+      ['PermissionGuard'],
+    );
+
+    reflector = new Reflector();
+    reflectorGetSpy = spyOn(reflector, 'get');
     guard = new PermissionGuard(reflector);
-    vi.mocked(schemaHasPermission).mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    cjsRequire.resetModules();
   });
 
   it('should allow access when no permission metadata is defined', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue(undefined);
+    reflectorGetSpy.mockReturnValue(undefined);
     const context = buildContext(handler, { role: 'ideas_reader' });
 
     const result = guard.canActivate(context);
 
     expect(result).toBe(true);
-    expect(reflector.get).toHaveBeenCalledWith(PERMISSION_KEY, handler);
-    expect(schemaHasPermission).not.toHaveBeenCalled();
+    expect(reflectorGetSpy).toHaveBeenCalledWith(PERMISSION_KEY, handler);
+    expect(schemaHasPermissionMock).not.toHaveBeenCalled();
   });
 
   it('should allow access when permission metadata is empty string', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('');
+    reflectorGetSpy.mockReturnValue('');
     const context = buildContext(handler, { role: 'events_reader' });
 
     const result = guard.canActivate(context);
 
     expect(result).toBe(true);
-    expect(schemaHasPermission).not.toHaveBeenCalled();
+    expect(schemaHasPermissionMock).not.toHaveBeenCalled();
   });
 
   it('should throw ForbiddenException when permission is required but user is missing', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('admin.view');
+    reflectorGetSpy.mockReturnValue('admin.view');
     const context = buildContext(handler);
 
     expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
@@ -351,59 +335,57 @@ describe('PermissionGuard canActivate', () => {
 
   it('should call hasPermission with user role and required permission', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('ideas.read');
-    vi.mocked(schemaHasPermission).mockReturnValue(true);
+    reflectorGetSpy.mockReturnValue('ideas.read');
+    schemaHasPermissionMock.mockReturnValue(true);
     const context = buildContext(handler, { role: 'ideas_reader' });
 
     const result = guard.canActivate(context);
 
     expect(result).toBe(true);
-    expect(schemaHasPermission).toHaveBeenCalledWith('ideas_reader', 'ideas.read');
+    expect(schemaHasPermissionMock).toHaveBeenCalledWith('ideas_reader', 'ideas.read');
   });
 
   it('should allow super_admin when permission helper grants access', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('admin.manage');
-    vi.mocked(schemaHasPermission).mockReturnValue(true);
+    reflectorGetSpy.mockReturnValue('admin.manage');
+    schemaHasPermissionMock.mockReturnValue(true);
     const context = buildContext(handler, { role: 'super_admin' });
 
     const result = guard.canActivate(context);
 
     expect(result).toBe(true);
-    expect(schemaHasPermission).toHaveBeenCalledWith('super_admin', 'admin.manage');
+    expect(schemaHasPermissionMock).toHaveBeenCalledWith('super_admin', 'admin.manage');
   });
 
   it('should throw ForbiddenException when helper denies access', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('events.write');
-    vi.mocked(schemaHasPermission).mockReturnValue(false);
+    reflectorGetSpy.mockReturnValue('events.write');
+    schemaHasPermissionMock.mockReturnValue(false);
     const context = buildContext(handler, { role: 'events_reader' });
 
     expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
-    expect(() => guard.canActivate(context)).toThrow(
-      "Permission 'events.write' required",
-    );
+    expect(() => guard.canActivate(context)).toThrow("Permission 'events.write' required");
   });
 
   it('should deny a user without requested admin permission', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('admin.manage');
-    vi.mocked(schemaHasPermission).mockReturnValue(false);
+    reflectorGetSpy.mockReturnValue('admin.manage');
+    schemaHasPermissionMock.mockReturnValue(false);
     const context = buildContext(handler, { role: 'ideas_manager' });
 
     expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
-    expect(schemaHasPermission).toHaveBeenCalledWith('ideas_manager', 'admin.manage');
+    expect(schemaHasPermissionMock).toHaveBeenCalledWith('ideas_manager', 'admin.manage');
   });
 
   it('should evaluate metadata from the current handler branch', () => {
     const handler = () => {};
-    vi.mocked(reflector.get).mockReturnValue('ideas.delete');
-    vi.mocked(schemaHasPermission).mockReturnValue(true);
+    reflectorGetSpy.mockReturnValue('ideas.delete');
+    schemaHasPermissionMock.mockReturnValue(true);
     const context = buildContext(handler, { role: 'ideas_manager' });
 
     const result = guard.canActivate(context);
 
     expect(result).toBe(true);
-    expect(reflector.get).toHaveBeenCalledWith(PERMISSION_KEY, handler);
+    expect(reflectorGetSpy).toHaveBeenCalledWith(PERMISSION_KEY, handler);
   });
 });

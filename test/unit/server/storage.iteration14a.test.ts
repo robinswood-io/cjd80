@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeIdeaRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -18,15 +19,6 @@ type IdeaListRow = {
   voteCount: number | string;
 };
 
-type IdeaResult = {
-  id: string;
-  title: string;
-  description?: string | null;
-  proposedBy?: string;
-  status: string;
-  featured?: boolean;
-};
-
 type EventRow = {
   id: string;
   title: string;
@@ -34,16 +26,20 @@ type EventRow = {
 };
 
 type SelectCountChain = {
-  from: (_table: unknown) => Promise<Array<{ count: number }>>;
+  from: (_table: unknown) => {
+    where: (_clause: unknown) => Promise<Array<{ count: number }>>;
+  };
 };
 
 type SelectAllIdeasChain = {
   from: (_table: unknown) => {
     leftJoin: (_table: unknown, _condition: unknown) => {
-      groupBy: (_value: unknown) => {
-        orderBy: (_orderingA: unknown, _orderingB: unknown) => {
-          limit: (_value: number) => {
-            offset: (_value: number) => Promise<IdeaListRow[]>;
+      where: (_clause: unknown) => {
+        groupBy: (_value: unknown) => {
+          orderBy: (_orderingA: unknown, _orderingB: unknown) => {
+            limit: (_value: number) => {
+              offset: (_value: number) => Promise<IdeaListRow[]>;
+            };
           };
         };
       };
@@ -77,7 +73,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -134,23 +130,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 14a uncovered ideas transformation/feature branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -174,15 +168,19 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     mockDb.select
       .mockImplementationOnce((): SelectCountChain => ({
-        from: async (_table: unknown) => [{ count: 1 }],
+        from: (_table: unknown) => ({
+          where: async (_clause: unknown) => [{ count: 1 }],
+        }),
       }))
       .mockImplementationOnce((): SelectAllIdeasChain => ({
         from: (_table: unknown) => ({
           leftJoin: (_joinTable: unknown, _condition: unknown) => ({
-            groupBy: (_value: unknown) => ({
-              orderBy: (_orderingA: unknown, _orderingB: unknown) => ({
-                limit: (_limit: number) => ({
-                  offset: async (_offset: number) => rows,
+            where: (_clause: unknown) => ({
+              groupBy: (_value: unknown) => ({
+                orderBy: (_orderingA: unknown, _orderingB: unknown) => ({
+                  limit: (_limit: number) => ({
+                    offset: async (_offset: number) => rows,
+                  }),
                 }),
               }),
             }),
@@ -206,9 +204,11 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
   it('getAllIdeas wraps select failure into DatabaseError', async () => {
     mockDb.select.mockImplementation((): SelectCountChain => ({
-      from: async (_table: unknown) => {
-        throw new Error('ideas admin read failed');
-      },
+      from: (_table: unknown) => ({
+        where: async (_clause: unknown) => {
+          throw new Error('ideas admin read failed');
+        },
+      }),
     }));
 
     const { DatabaseStorage } = loadStorageModule();
@@ -280,12 +280,12 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-100',
         title: 'Idée',
         status: 'approved',
         featured: false,
-      },
+      }),
     });
 
     const result = await storage.toggleIdeaFeatured('idea-100');
@@ -310,12 +310,12 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-101',
         title: 'Idée',
         status: 'approved',
         featured: true,
-      },
+      }),
     });
 
     const result = await storage.toggleIdeaFeatured('idea-101');
@@ -333,12 +333,12 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-200',
         title: 'Idée en attente',
         status: 'pending',
         proposedBy: 'Alice',
-      } as IdeaResult,
+      }),
     });
 
     const result = await storage.transformIdeaToEvent('idea-200');
@@ -384,20 +384,21 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-201',
         title: 'Idée validée',
         description: 'Description source',
         proposedBy: 'Bob',
         status: 'approved',
-      } as IdeaResult,
+      }),
     });
 
     const result = await storage.transformIdeaToEvent('idea-201');
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(eventCreated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(eventCreated);
     }
     expect(insertValuesSpy).toHaveBeenCalledTimes(1);
     expect(updateSetSpy).toHaveBeenCalledTimes(1);
@@ -435,13 +436,13 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-202',
         title: 'Idée terminée',
         description: null,
         proposedBy: 'Claire',
         status: 'completed',
-      } as IdeaResult,
+      }),
     });
 
     const result = await storage.transformIdeaToEvent('idea-202');
@@ -458,12 +459,12 @@ describe('server/storage.js - iteration 14a uncovered ideas transformation/featu
 
     vi.spyOn(storage, 'getIdea').mockResolvedValue({
       success: true,
-      data: {
+      data: makeIdeaRow({
         id: 'idea-203',
         title: 'Idée à transformer',
         status: 'approved',
         proposedBy: 'David',
-      } as IdeaResult,
+      }),
     });
 
     const result = await storage.transformIdeaToEvent('idea-203');

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertMemberTaskInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -17,15 +18,6 @@ type MemberTaskRow = {
   title: string;
   status: string;
   dueDate?: Date | null;
-};
-
-type CreateTaskInput = {
-  memberEmail: string;
-  title: string;
-  description?: string;
-  status?: string;
-  assignedTo?: string;
-  dueDate?: string;
 };
 
 type SelectTagsChain<T> = {
@@ -62,7 +54,7 @@ type DbMock = {
   delete: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -121,23 +113,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -164,7 +154,8 @@ describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(tags);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(tags);
     }
   });
 
@@ -216,23 +207,24 @@ describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: CreateTaskInput = {
+    const input = makeInsertMemberTaskInput({
       memberEmail: 'member@example.com',
       title: 'Préparer présentation',
       dueDate: '2027-01-10T00:00:00.000Z',
       status: 'todo',
-    };
+    });
 
     const result = await storage.createTask(input);
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(created);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(created);
     }
 
-    const payload = capturedPayload as { dueDate?: unknown; memberEmail?: string };
-    expect(payload.memberEmail).toBe('member@example.com');
-    expect(payload.dueDate instanceof Date).toBe(true);
+    const payload = asRecord(capturedPayload);
+    expect(payload['memberEmail']).toBe('member@example.com');
+    expect(payload['dueDate'] instanceof Date).toBe(true);
 
     expect(loggerMock.info).toHaveBeenCalledWith('Tâche créée', {
       taskId: 'task-1',
@@ -263,14 +255,14 @@ describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createTask({
+    const result = await storage.createTask(makeInsertMemberTaskInput({
       memberEmail: 'member@example.com',
       title: 'Relancer partenaire',
-    });
+    }));
 
     expect(result.success).toBe(true);
-    const payload = capturedPayload as { dueDate?: unknown };
-    expect(payload.dueDate).toBeUndefined();
+    const payload = asRecord(capturedPayload);
+    expect(payload['dueDate']).toBeUndefined();
   });
 
   it('createTask returns DatabaseError when insertion fails', async () => {
@@ -285,10 +277,10 @@ describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.createTask({
+    const result = await storage.createTask(makeInsertMemberTaskInput({
       memberEmail: 'member@example.com',
       title: 'Task fail',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -322,7 +314,8 @@ describe('server/storage.js - iteration 16a member tasks/tags branches', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(tasks);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(tasks);
     }
   });
 

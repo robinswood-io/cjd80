@@ -1,22 +1,22 @@
-import { describe, expect, it } from 'vitest';
-
+import { describe, expect, it } from 'bun:test';
 import {
   createNewEventEmailTemplate,
   createNewIdeaEmailTemplate,
   createNewLoanItemEmailTemplate,
   createNewMemberProposalEmailTemplate,
-} from '../../../server/email-templates.js';
+} from '../../../server/email-templates';
+import { makeEventRow, makeIdeaRow, makeLoanItemRow } from '../../utils/schema-fixtures';
 
 describe('server/email-templates.js - iteration 17 remaining branches', () => {
   it('idea template keeps custom status and omits description/deadline blocks when absent', () => {
     const template = createNewIdeaEmailTemplate(
-      {
+      makeIdeaRow({
         title: 'Idée sans détails',
         proposedByEmail: 'nouvelle-idee@example.com',
         status: 'archived',
-      },
+      }),
       'Camille',
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(template.subject).toBe('Nouvelle idée : Idée sans détails');
@@ -29,14 +29,14 @@ describe('server/email-templates.js - iteration 17 remaining branches', () => {
 
   it('event template omits optional rows when location is empty and maxParticipants is zero', () => {
     const template = createNewEventEmailTemplate(
-      {
+      makeEventRow({
         title: 'Atelier minimal',
-        date: '2026-07-14T09:15:00.000Z',
+        date: new Date('2026-07-14T09:15:00.000Z'),
         location: '',
         maxParticipants: 0,
-      },
+      }),
       'Morgan',
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(template.subject).toBe('Nouvel événement : Atelier minimal');
@@ -54,7 +54,7 @@ describe('server/email-templates.js - iteration 17 remaining branches', () => {
         email: 'ines@example.com',
         proposedBy: 'Nora',
       },
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(template.subject).toBe('Nouveau membre proposé : Inès Durand');
@@ -66,13 +66,13 @@ describe('server/email-templates.js - iteration 17 remaining branches', () => {
 
   it('loan item template omits description card when description is missing', () => {
     const template = createNewLoanItemEmailTemplate(
-      {
+      makeLoanItemRow({
         title: 'Micro HF',
         lenderName: 'Sami',
         proposedBy: 'Léa',
         proposedByEmail: 'lea@example.com',
-      },
-      { adminDashboardUrl: 'https://admin.example.com' },
+      }),
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(template.subject).toBe('Nouveau matériel proposé au prêt : Micro HF');

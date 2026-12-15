@@ -30,25 +30,25 @@ import {
   questionCatalogWithSnapshots,
   resolveUniqueSurveySlug,
   slugifySurveyValue,
-  snapshotSurveyQuestions,
   summarizeSurveyQuestion,
   validateSurveyAnswer,
-  type AnswerMap,
   type QuestionOption,
   type SurveyQuestionInput,
-  type SurveyQuestionSnapshot,
 } from './forms.utils';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
 function hasDatabaseCode(error: unknown, code: string): boolean {
   if (!error || typeof error !== 'object') return false;
-  return 'code' in error && (error as { code?: unknown }).code === code;
+  return 'code' in error && error.code === code;
 }
 
 function rowCountFromResult(result: unknown): number {
-  if (!result || typeof result !== 'object' || !('rowCount' in result)) return 0;
-  return typeof (result as { rowCount?: unknown }).rowCount === 'number'
-    ? (result as { rowCount: number }).rowCount
-    : 0;
+  if (!isPlainRecord(result)) return 0;
+  const countValue = result['rowCount'];
+  return typeof countValue === 'number' ? countValue : 0;
 }
 
 @Injectable()
@@ -62,13 +62,13 @@ export class FormsService {
   ) {}
 
   private emitOutboundEventBestEffort(eventType: string, data: Record<string, unknown>) {
-    void this.integrationsService?.emitOutboundEvent(eventType, data).catch((error) => {
+    void this.integrationsService?.emitOutboundEvent(eventType, data).catch((error: unknown) => {
       this.logger.warn(`Outbound webhook emission failed for ${eventType}: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
   private emitAutomationEventBestEffort(eventType: string, data: Record<string, unknown>) {
-    void this.automationsService?.emitEvent(eventType, data).catch((error) => {
+    void this.automationsService?.emitEvent(eventType, data).catch((error: unknown) => {
       this.logger.warn(`Automation event emission failed for ${eventType}: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
@@ -133,10 +133,6 @@ export class FormsService {
 
   private isExpired(form: Pick<typeof surveyForms.$inferSelect, 'expiresAt'>): boolean {
     return isSurveyFormExpired(form);
-  }
-
-  private snapshotQuestions(questions: SurveyQuestion[]): SurveyQuestionSnapshot[] {
-    return snapshotSurveyQuestions(questions);
   }
 
   private buildFormSnapshot(form: Pick<typeof surveyForms.$inferSelect, 'id' | 'slug' | 'title' | 'version'>, questions: SurveyQuestion[]) {
@@ -210,6 +206,10 @@ export class FormsService {
           closedAt: validated.status === SURVEY_FORM_STATUS.CLOSED ? now : null,
         }).returning();
 
+        if (!form) {
+          throw new ConflictException('Impossible de créer le formulaire');
+        }
+
         if (validated.questions.length > 0) {
           await tx.insert(surveyQuestions).values(this.questionValues(form.id, validated.questions));
         }
@@ -264,29 +264,29 @@ export class FormsService {
       this.assertQuestionsCanBeSaved(validated.status ?? current.status, validated.questions);
       const patch: Record<string, unknown> = { updatedAt: sql`NOW()` };
 
-      if (validated.title !== undefined) patch.title = validated.title;
-      if (validated.description !== undefined) patch.description = validated.description ?? null;
-      if (validated.organizationId !== undefined) patch.organizationId = validated.organizationId ?? null;
-      if (validated.originOrganizationId !== undefined) patch.originOrganizationId = validated.originOrganizationId ?? null;
-      if (validated.sourceFormId !== undefined) patch.sourceFormId = validated.sourceFormId ?? null;
-      if (validated.sourceInstanceUrl !== undefined) patch.sourceInstanceUrl = validated.sourceInstanceUrl ?? null;
-      if (validated.federationVisibility !== undefined) patch.federationVisibility = validated.federationVisibility;
-      if (validated.federationStatus !== undefined) patch.federationStatus = validated.federationStatus;
-      if (validated.isFederatedCopy !== undefined) patch.isFederatedCopy = validated.isFederatedCopy;
-      if (validated.canonicalFormId !== undefined) patch.canonicalFormId = validated.canonicalFormId ?? null;
-      if (validated.collectRespondentInfo !== undefined) patch.collectRespondentInfo = validated.collectRespondentInfo;
-      if (validated.allowMultipleSubmissions !== undefined) patch.allowMultipleSubmissions = validated.allowMultipleSubmissions;
-      if (validated.successMessage !== undefined) patch.successMessage = validated.successMessage ?? null;
-      if (validated.requireConsent !== undefined) patch.requireConsent = validated.requireConsent;
-      if (validated.consentText !== undefined) patch.consentText = validated.consentText ?? null;
-      if (validated.retentionDays !== undefined) patch.retentionDays = validated.retentionDays ?? null;
-      if (validated.expiresAt !== undefined) patch.expiresAt = this.normalizeDate(validated.expiresAt);
-      if (validated.questions !== undefined) patch.version = sql`${surveyForms.version} + 1`;
-      if (validated.slug !== undefined) patch.slug = await this.ensureUniqueSlug(validated.slug, id);
+      if (validated.title !== undefined) patch['title'] = validated.title;
+      if (validated.description !== undefined) patch['description'] = validated.description ?? null;
+      if (validated.organizationId !== undefined) patch['organizationId'] = validated.organizationId ?? null;
+      if (validated.originOrganizationId !== undefined) patch['originOrganizationId'] = validated.originOrganizationId ?? null;
+      if (validated.sourceFormId !== undefined) patch['sourceFormId'] = validated.sourceFormId ?? null;
+      if (validated.sourceInstanceUrl !== undefined) patch['sourceInstanceUrl'] = validated.sourceInstanceUrl ?? null;
+      if (validated.federationVisibility !== undefined) patch['federationVisibility'] = validated.federationVisibility;
+      if (validated.federationStatus !== undefined) patch['federationStatus'] = validated.federationStatus;
+      if (validated.isFederatedCopy !== undefined) patch['isFederatedCopy'] = validated.isFederatedCopy;
+      if (validated.canonicalFormId !== undefined) patch['canonicalFormId'] = validated.canonicalFormId ?? null;
+      if (validated.collectRespondentInfo !== undefined) patch['collectRespondentInfo'] = validated.collectRespondentInfo;
+      if (validated.allowMultipleSubmissions !== undefined) patch['allowMultipleSubmissions'] = validated.allowMultipleSubmissions;
+      if (validated.successMessage !== undefined) patch['successMessage'] = validated.successMessage ?? null;
+      if (validated.requireConsent !== undefined) patch['requireConsent'] = validated.requireConsent;
+      if (validated.consentText !== undefined) patch['consentText'] = validated.consentText ?? null;
+      if (validated.retentionDays !== undefined) patch['retentionDays'] = validated.retentionDays ?? null;
+      if (validated.expiresAt !== undefined) patch['expiresAt'] = this.normalizeDate(validated.expiresAt);
+      if (validated.questions !== undefined) patch['version'] = sql`${surveyForms.version} + 1`;
+      if (validated.slug !== undefined) patch['slug'] = await this.ensureUniqueSlug(validated.slug, id);
       if (validated.status !== undefined) {
-        patch.status = validated.status;
-        if (validated.status === SURVEY_FORM_STATUS.PUBLISHED && !current.publishedAt) patch.publishedAt = new Date();
-        if (validated.status === SURVEY_FORM_STATUS.CLOSED && !current.closedAt) patch.closedAt = new Date();
+        patch['status'] = validated.status;
+        if (validated.status === SURVEY_FORM_STATUS.PUBLISHED && !current.publishedAt) patch['publishedAt'] = new Date();
+        if (validated.status === SURVEY_FORM_STATUS.CLOSED && !current.closedAt) patch['closedAt'] = new Date();
       }
 
       await db.transaction(async (tx) => {
@@ -361,6 +361,10 @@ export class FormsService {
         createdBy: userEmail ?? form.createdBy,
       }).returning();
 
+      if (!copy) {
+        throw new ConflictException('Impossible de dupliquer le formulaire');
+      }
+
       if (questions.length > 0) {
         await tx.insert(surveyQuestions).values(questions.map((question, index) => ({
           formId: copy.id,
@@ -425,11 +429,11 @@ export class FormsService {
       const formResponse = await this.getPublicForm(slug);
       const form = formResponse.data;
       const validated = submitSurveyResponseSchema.parse(data);
-      const questions = form.questions as SurveyQuestion[];
-      const sanitizedAnswers: AnswerMap = {};
+      const questions = form.questions;
+      const sanitizedAnswers: Record<string, unknown> = {};
 
       for (const question of questions) {
-        const value = (validated.answers as AnswerMap)[question.id];
+        const value = validated.answers[question.id];
         const sanitized = this.validateAnswer(question, value);
         if (sanitized !== undefined) sanitizedAnswers[question.id] = sanitized;
       }
@@ -465,8 +469,12 @@ export class FormsService {
         respondentEmail: validated.respondentEmail ?? null,
         answers: sanitizedAnswers,
         formSnapshot: this.buildFormSnapshot(form, questions),
-        consentAccepted: Boolean(validated.consentAccepted),
+        consentAccepted: validated.consentAccepted,
       }).returning();
+
+      if (!response) {
+        throw new BadRequestException('Impossible d’enregistrer la réponse');
+      }
 
       const minimalResponsePayload = {
         id: response.id,
@@ -476,7 +484,7 @@ export class FormsService {
         formVersion: form.version,
         submittedAt: response.submittedAt,
         respondentEmail: validated.respondentEmail ?? null,
-        consentAccepted: Boolean(validated.consentAccepted),
+        consentAccepted: validated.consentAccepted,
       };
       this.emitOutboundEventBestEffort('form.response.created', minimalResponsePayload);
       this.emitAutomationEventBestEffort('form.response.created', {
@@ -515,7 +523,7 @@ export class FormsService {
     ];
 
     const rows = responses.map((response) => {
-      const answers = response.answers as AnswerMap;
+      const answers = isPlainRecord(response.answers) ? response.answers : {};
       return {
         id: response.id,
         submittedAt: response.submittedAt,
@@ -619,7 +627,7 @@ export class FormsService {
       const result = await this.runMaintenance();
       this.logger.log(`Maintenance formulaires terminée: ${JSON.stringify(result.data)}`);
     } catch (error) {
-      this.logger.error('Maintenance formulaires échouée', error as Error);
+      this.logger.error('Maintenance formulaires échouée', error instanceof Error ? error.stack : undefined);
     }
   }
 

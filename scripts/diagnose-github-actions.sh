@@ -217,7 +217,7 @@ check_workflow_syntax() {
         fi
         
         # Vérifier les secrets référencés
-        SECRETS=$(grep -o '\${{ secrets\.[^}]* }}' .github/workflows/deploy.yml | sort -u)
+        SECRETS=$(grep -o '[$]{{ secrets\.[^}]* }}' .github/workflows/deploy.yml | sort -u)
         print_info "Secrets référencés dans le workflow:"
         echo "$SECRETS" | sed 's/\${{ secrets\./  - /' | sed 's/ }}//'
     else

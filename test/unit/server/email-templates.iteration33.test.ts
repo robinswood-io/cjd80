@@ -1,13 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { brandingCore, getShortAppName } from '../../../lib/config/branding-core';
 import {
   createNewEventEmailTemplate,
   createNewIdeaEmailTemplate,
   createNewLoanItemEmailTemplate,
   createNewMemberProposalEmailTemplate,
   createTestEmailTemplate,
-} from '../../../server/email-templates.js';
-import { brandingCore, getShortAppName } from '../../../lib/config/branding-core';
+} from '../../../server/email-templates';
+import { makeEventRow, makeIdeaRow, makeLoanItemRow } from '../../utils/schema-fixtures';
 
 describe('server/email-templates.js - iteration 33 strict rendering checks', () => {
   afterEach(() => {
@@ -20,12 +20,12 @@ describe('server/email-templates.js - iteration 33 strict rendering checks', () 
       .mockReturnValue('mardi 14 juillet 2026 à 09:15');
 
     const template = createNewEventEmailTemplate(
-      {
+      makeEventRow({
         title: 'Petit-déjeuner réseau',
-        date: '2026-07-14T09:15:00.000Z',
-      },
+        date: new Date('2026-07-14T09:15:00.000Z'),
+      }),
       'Romain',
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(template.subject).toBe('Nouvel événement : Petit-déjeuner réseau');
@@ -42,14 +42,14 @@ describe('server/email-templates.js - iteration 33 strict rendering checks', () 
 
   it('replaces all newline occurrences in idea and member notes blocks', () => {
     const ideaTemplate = createNewIdeaEmailTemplate(
-      {
+      makeIdeaRow({
         title: 'Idée en 3 lignes',
         description: 'L1\nL2\nL3',
         proposedByEmail: 'idee@example.com',
         status: 'pending',
-      },
+      }),
       'Aurore',
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     const memberTemplate = createNewMemberProposalEmailTemplate(
@@ -60,7 +60,7 @@ describe('server/email-templates.js - iteration 33 strict rendering checks', () 
         proposedBy: 'Yanis',
         notes: 'Note A\nNote B\nNote C',
       },
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(ideaTemplate.html).toContain('L1<br>L2<br>L3');
@@ -91,17 +91,17 @@ describe('server/email-templates.js - iteration 33 strict rendering checks', () 
         email: 'lina@example.com',
         proposedBy: 'Sacha',
       },
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     const loanTemplate = createNewLoanItemEmailTemplate(
-      {
+      makeLoanItemRow({
         title: 'Enceinte mobile',
         lenderName: 'Mathis',
         proposedBy: 'Ines',
         proposedByEmail: 'ines@example.com',
-      },
-      { adminDashboardUrl: 'https://admin.komuno.test' },
+      }),
+      { baseUrl: 'https://komuno.test', adminDashboardUrl: 'https://admin.komuno.test' },
     );
 
     expect(memberTemplate.html).toContain('href="https://admin.komuno.test/members"');

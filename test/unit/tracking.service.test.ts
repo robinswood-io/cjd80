@@ -1,6 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asArray, expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-const mockStorage = {
+type TrackingStorageStub = {
+  getTrackingMetrics: ReturnType<typeof vi.fn>;
+  createTrackingMetric: ReturnType<typeof vi.fn>;
+  getTrackingAlerts: ReturnType<typeof vi.fn>;
+  createTrackingAlert: ReturnType<typeof vi.fn>;
+  updateTrackingAlert: ReturnType<typeof vi.fn>;
+  deleteTrackingAlert: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: TrackingStorageStub = {
   getTrackingMetrics: vi.fn(),
   createTrackingMetric: vi.fn(),
   getTrackingAlerts: vi.fn(),
@@ -11,47 +21,72 @@ const mockStorage = {
 
 const mockStorageService = { storage: mockStorage };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageListResponse = {
+  success: boolean;
+  data?: unknown[];
+};
+
+type StorageEntityResponse<T> = {
+  success: boolean;
+  data: T;
+};
+
+function requireListResponse(value: unknown): StorageListResponse {
+  if (!hasObjectKeys<StorageListResponse>(value, ['success'])) {
+    throw new Error('Unexpected tracking list response');
+  }
+  return value;
+}
 
 class TrackingService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { storage: TrackingStorageStub }) {}
 
   async getTrackingDashboard() {
-    const metrics = await this.storageService.storage.getTrackingMetrics({ limit: 100 });
-    const alerts = await this.storageService.storage.getTrackingAlerts({ isResolved: false, limit: 10 });
-    
+    const metrics = requireListResponse(await this.storageService.storage.getTrackingMetrics({ limit: 100 }));
+    const alerts = requireListResponse(await this.storageService.storage.getTrackingAlerts({ isResolved: false, limit: 10 }));
+
+    const metricsData = metrics.data ? asArray(metrics.data) : [];
+    const alertsData = alerts.data ? asArray(alerts.data) : [];
+
     return {
       success: true,
       data: {
-        totalMetrics: metrics.data?.length || 0,
-        unresolvedAlerts: alerts.data?.length || 0,
-        recentActivity: metrics.data?.slice(0, 10) || [],
+        totalMetrics: metricsData.length,
+        unresolvedAlerts: alertsData.length,
+        recentActivity: metricsData.slice(0, 10),
       },
     };
   }
 
-  async getTrackingMetrics(options: unknown) {
-    return this.storageService.storage.getTrackingMetrics(options);
+  async getTrackingMetrics(options: unknown): Promise<StorageListResponse> {
+    return requireListResponse(await this.storageService.storage.getTrackingMetrics(options));
   }
 
-  async createTrackingMetric(data: unknown, userEmail: string) {
+  async createTrackingMetric(
+    data: { entityType?: string; entityId?: string; metricType?: string; value?: number },
+    userEmail: string,
+  ): Promise<StorageListResponse> {
     if (!data.entityType || !data.metricType) {
       throw new Error('Entity type and metric type are required');
     }
-    return this.storageService.storage.createTrackingMetric({ ...data, createdBy: userEmail });
+    return requireListResponse(
+      await this.storageService.storage.createTrackingMetric({ ...data, createdBy: userEmail }),
+    );
   }
 
-  async getTrackingAlerts(options: unknown) {
-    return this.storageService.storage.getTrackingAlerts(options);
+  async getTrackingAlerts(options: unknown): Promise<StorageListResponse> {
+    return requireListResponse(await this.storageService.storage.getTrackingAlerts(options));
   }
 
-  async updateTrackingAlert(id: string, data: unknown) {
-    return this.storageService.storage.updateTrackingAlert(id, data);
+  async updateTrackingAlert(id: string, data: unknown): Promise<StorageEntityResponse<{ id: string; isResolved: boolean }>> {
+    const raw: unknown = await this.storageService.storage.updateTrackingAlert(id, data);
+    if (!hasObjectKeys<StorageEntityResponse<{ id: string; isResolved: boolean }>>(raw, ['success', 'data'])) {
+      throw new Error('Unexpected tracking alert response');
+    }
+    return raw;
   }
 
-  async deleteTrackingAlert(id: string) {
+  async deleteTrackingAlert(id: string): Promise<unknown> {
     return this.storageService.storage.deleteTrackingAlert(id);
   }
 }
@@ -123,13 +158,17 @@ describe('TrackingService', () => {
     });
 
     it('should reject metric without entity type', async () => {
-      await expect(trackingService.createTrackingMetric({ metricType: 'activity' }, 'admin@example.com'))
-        .rejects.toThrow('Entity type and metric type are required');
+      await expectRejection(
+        trackingService.createTrackingMetric({ metricType: 'activity' }, 'admin@example.com'),
+        'Entity type and metric type are required',
+      );
     });
 
     it('should reject metric without metric type', async () => {
-      await expect(trackingService.createTrackingMetric({ entityType: 'member' }, 'admin@example.com'))
-        .rejects.toThrow('Entity type and metric type are required');
+      await expectRejection(
+        trackingService.createTrackingMetric({ entityType: 'member' }, 'admin@example.com'),
+        'Entity type and metric type are required',
+      );
     });
   });
 

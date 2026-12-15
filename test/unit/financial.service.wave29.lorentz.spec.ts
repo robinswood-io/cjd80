@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error: Error };
 
 type StorageMock = {
-  assignSubscriptionToMember: ReturnType<typeof vi.fn<[unknown], Promise<FailureResult>>>;
+  assignSubscriptionToMember: ReturnType<typeof vi.fn<(arg0: unknown) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave29 lorentz - assignSubscriptionToMember explicit-error branch', () => {
@@ -15,14 +15,14 @@ describe('FinancialService wave29 lorentz - assignSubscriptionToMember explicit-
 
   beforeEach(() => {
     storageMock = { assignSubscriptionToMember: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws BadRequestException when assignment fails with explicit error', async () => {
     storageMock.assignSubscriptionToMember.mockResolvedValue({ success: false, error: new Error('Affectation impossible') });
 
-    await expect(service.assignSubscriptionToMember({ memberId: 'm1', typeId: 't1' })).rejects.toThrow(BadRequestException);
-    await expect(service.assignSubscriptionToMember({ memberId: 'm1', typeId: 't1' })).rejects.toThrow('Affectation impossible');
+    await expectRejection(service.assignSubscriptionToMember({ memberId: 'm1', typeId: 't1' }), BadRequestException);
+    await expectRejection(service.assignSubscriptionToMember({ memberId: 'm1', typeId: 't1' }), 'Affectation impossible');
   });
 });

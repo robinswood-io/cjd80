@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -8,14 +9,8 @@ type UnsubscriptionRow = {
   eventId: string;
   email: string;
   name: string;
-  reason?: string;
+  comments?: string;
   createdAt?: Date;
-};
-
-type EventRow = {
-  id: string;
-  title: string;
-  date: Date;
 };
 
 type SelectWhereChain<T> = {
@@ -56,7 +51,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -113,23 +108,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -158,7 +151,8 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
     expect(loggerMock.debug).toHaveBeenCalledWith('Event unsubscriptions retrieved', {
       eventId: 'e-1',
@@ -210,7 +204,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
       eventId: 'e-2',
       email: 'dup@example.com',
       name: 'Déjà là',
-      reason: 'Indisponible',
+      comments: 'Indisponible',
     });
 
     expect(result.success).toBe(false);
@@ -242,7 +236,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
       eventId: 'e-3',
       email: 'err@example.com',
       name: 'Erreur Event',
-      reason: 'Conflit',
+      comments: 'Conflit',
     });
 
     expect(result.success).toBe(false);
@@ -258,7 +252,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
       eventId: 'e-4',
       email: 'new@example.com',
       name: 'Nouveau',
-      reason: 'Empêchement',
+      comments: 'Empêchement',
     };
 
     mockDb.select.mockImplementationOnce((): SelectWhereChain<UnsubscriptionRow> => ({
@@ -272,11 +266,11 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'e-4',
         title: 'Event 4',
         date: new Date('2032-01-10T12:00:00.000Z'),
-      } as EventRow,
+      }),
     });
 
     const txMock: TxMock = {
@@ -304,12 +298,13 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
       eventId: 'e-4',
       email: 'new@example.com',
       name: 'Nouveau',
-      reason: 'Empêchement',
+      comments: 'Empêchement',
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedRow);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedRow);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Event unsubscription created', {
       unsubscriptionId: 'u-new',
@@ -329,7 +324,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
     const storage = new DatabaseStorage();
 
     const result = await storage.updateUnsubscription('u-missing', {
-      reason: 'Nouveau motif',
+      comments: 'Nouveau motif',
     });
 
     expect(result.success).toBe(false);
@@ -345,7 +340,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
       eventId: 'e-6',
       email: 'u6@example.com',
       name: 'User Six',
-      reason: 'Motif mis à jour',
+      comments: 'Motif mis à jour',
     };
 
     mockDb.select.mockImplementationOnce((): SelectWhereChain<UnsubscriptionRow> => ({
@@ -386,16 +381,17 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
     const storage = new DatabaseStorage();
 
     const result = await storage.updateUnsubscription('u-6', {
-      reason: 'Motif mis à jour',
+      comments: 'Motif mis à jour',
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedRow);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedRow);
     }
     expect(loggerMock.info).toHaveBeenCalledWith('Event unsubscription updated', {
       unsubscriptionId: 'u-6',
-      updates: ['reason'],
+      updates: ['comments'],
     });
   });
 
@@ -419,7 +415,7 @@ describe('server/storage.js - iteration 7a unsubscriptions coverage', () => {
     const storage = new DatabaseStorage();
 
     const result = await storage.updateUnsubscription('u-7', {
-      reason: 'Erreur',
+      comments: 'Erreur',
     });
 
     expect(result.success).toBe(false);

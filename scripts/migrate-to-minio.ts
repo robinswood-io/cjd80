@@ -9,8 +9,8 @@
  *   --delete: Supprimer les fichiers locaux après migration réussie
  */
 
-import { getMinIOService } from '../server/services/minio-service.js';
-import { logger } from '../server/lib/logger.js';
+import { MinIOService } from '../server/src/integrations/minio/minio.service';
+import { logger } from '../server/lib/logger';
 
 async function main() {
   const deleteAfterMigration = process.argv.includes('--delete');
@@ -28,7 +28,7 @@ async function main() {
       console.warn('   Utilisation des valeurs par défaut...\n');
     }
 
-    const minioService = getMinIOService();
+    const minioService = new MinIOService();
     
     console.log('🔌 Connexion à MinIO...');
     await minioService.initialize();
@@ -61,14 +61,16 @@ async function main() {
       process.exit(1);
     }
   } catch (error: unknown) {
-    console.error('\n❌ Erreur lors de la migration:', error.message);
-    if (error.stack) {
-      console.error('Stack:', error.stack);
+    const errMessage = error instanceof Error ? error.message : String(error);
+    const errStack = error instanceof Error ? error.stack : undefined;
+    console.error('\n❌ Erreur lors de la migration:', errMessage);
+    if (errStack !== undefined) {
+      console.error('Stack:', errStack);
     }
     logger.error('Migration to MinIO failed', { error });
     process.exit(1);
   }
 }
 
-main();
+void main();
 

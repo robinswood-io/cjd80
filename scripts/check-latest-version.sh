@@ -77,14 +77,12 @@ check_latest_version() {
     print_header "🔍 Vérification de la dernière version"
     
     # Vérifier la dernière version locale
-    LOCAL_COMMIT=$(git rev-parse HEAD)
     LOCAL_SHORT=$(git rev-parse --short HEAD)
     print_info "Dernier commit local: $LOCAL_SHORT"
     
     # Vérifier la dernière version sur origin/main
     print_info "Vérification de origin/main..."
     git fetch origin main 2>/dev/null || true
-    REMOTE_COMMIT=$(git rev-parse origin/main 2>/dev/null || echo "$LOCAL_COMMIT")
     REMOTE_SHORT=$(git rev-parse --short origin/main 2>/dev/null || echo "$LOCAL_SHORT")
     print_info "Dernier commit origin/main: $REMOTE_SHORT"
     
@@ -115,7 +113,7 @@ compare_versions() {
         return 0
     else
         print_warning "Le serveur n'est pas à jour"
-        COMMIT_COUNT=$(git log --oneline ${CURRENT_SHA}..${LATEST_SHA} 2>/dev/null | wc -l | tr -d ' ')
+        COMMIT_COUNT=$(git log --oneline "${CURRENT_SHA}..${LATEST_SHA}" 2>/dev/null | wc -l | tr -d ' ')
         print_info "Différence: $COMMIT_COUNT commits"
         return 0  # Ne pas faire échouer le script, juste informer
     fi

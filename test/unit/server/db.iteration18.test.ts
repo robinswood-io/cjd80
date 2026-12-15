@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
 
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
 type PoolStats = {
   totalCount: number;
@@ -11,14 +11,6 @@ type PoolStats = {
   waitingCount: number;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 class MockPool {
   public totalCount: number;
@@ -38,7 +30,7 @@ class MockPool {
   }
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbJsModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -62,7 +54,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -72,7 +64,7 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsCacheModule;
+  };
 }
 
 function loadDbJsModule(params: {
@@ -83,8 +75,8 @@ function loadDbJsModule(params: {
   endReject?: Error;
   processOnSpy: ReturnType<typeof vi.spyOn<typeof process, 'on'>>;
 }): { module: DbJsModule; poolInstance: MockPool } {
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const poolInstance = new MockPool(
     params.stats,
@@ -95,18 +87,14 @@ function loadDbJsModule(params: {
 
   setCjsMock(neonModulePath, {
     neonConfig: {},
-    Pool: class {
-      public constructor(_options: Record<string, unknown>) {
-        return poolInstance;
-      }
+    Pool: function PoolMock(_options: Record<string, unknown>) {
+      return poolInstance;
     },
   });
 
   setCjsMock(pgModulePath, {
-    Pool: class {
-      public constructor(_options: Record<string, unknown>) {
-        return poolInstance;
-      }
+    Pool: function PoolMock(_options: Record<string, unknown>) {
+      return poolInstance;
     },
   });
 
@@ -122,7 +110,7 @@ function loadDbJsModule(params: {
   });
 
   delete cjsRequire.cache[dbJsModulePath];
-  const module = cjsRequire(dbJsModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbJsModulePath, ['db', 'pool']);
   return { module, poolInstance };
 }
 
@@ -132,8 +120,7 @@ describe('server/db.js iteration18 warning status and closePool catch', () => {
     injectedPaths.forEach((modulePath) => {
       delete cjsRequire.cache[modulePath];
     });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('computes warning utilization status when utilization is between 70 and 90', () => {
@@ -175,7 +162,7 @@ describe('server/db.js iteration18 warning status and closePool catch', () => {
     expect(typeof handler).toBe('function');
 
     if (typeof handler === 'function') {
-      await handler();
+      await Promise.resolve(Reflect.apply(handler, process, []));
     }
 
     expect(setup.poolInstance.end).toHaveBeenCalledTimes(1);
@@ -204,8 +191,8 @@ describe('server/db.js iteration18 warning status and closePool catch', () => {
     expect(typeof handler).toBe('function');
 
     if (typeof handler === 'function') {
-      await handler();
-      await handler();
+      await Promise.resolve(Reflect.apply(handler, process, []));
+      await Promise.resolve(Reflect.apply(handler, process, []));
     }
 
     expect(setup.poolInstance.end).toHaveBeenCalledTimes(1);

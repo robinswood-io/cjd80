@@ -1,32 +1,38 @@
 {
   "compilerOptions": {
-    // Next.js configuration
-    "target": "ES2021",
+    "target": "ES2022",
     "lib": [
       "dom",
       "dom.iterable",
       "esnext"
     ],
-    "allowJs": true,
-    "skipLibCheck": true,
+    "allowJs": false,
+    "skipLibCheck": false,
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "forceConsistentCasingInFileNames": true,
     "noEmit": true,
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
-    "ignoreDeprecations": "6.0",
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    // Plugins Next.js
     "plugins": [
       {
         "name": "next"
       }
     ],
-    // Paths
-    "baseUrl": ".",
     "paths": {
       "@/*": [
         "./*"
@@ -55,31 +61,32 @@
       "@shared/*": [
         "./shared/*"
       ],
-      "@/client/*": [
-        "./client/*"
-      ],
       "@assets/*": [
         "./assets/*"
       ]
     },
-    // Strict checks
-    "forceConsistentCasingInFileNames": true,
-    "noFallthroughCasesInSwitch": true,
-    "noUnusedLocals": false,
-    "noUnusedParameters": false,
-    // Decorator support (pour tRPC context)
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true
   },
   "include": [
     "next-env.d.ts",
-    ".next/types/**/*.ts",
+    "drizzle.config.ts",
+    "playwright.config.ts",
+    "proxy.ts",
+    "tailwind.config.ts",
     "app/**/*",
     "components/**/*",
+    "config/**/*",
     "contexts/**/*",
     "hooks/**/*",
     "lib/**/*",
     "shared/**/*",
+    "scripts/**/*.ts",
+    "test/**/*",
+    "tests/**/*",
+    "types/**/*",
+    "test-setup.ts",
+    ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
@@ -87,15 +94,10 @@
     "dist",
     "build",
     ".next",
+    ".next/**/*",
     "server/**/*",
-    "server/src/**/*",
-    "scripts/**/*",
-    "tests/**/*",
-    "test/**/*",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "client/src/**/*",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "playwright-report",
+    "test-results",
+    "tests/e2e/generated"
   ]
 }

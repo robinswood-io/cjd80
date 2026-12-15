@@ -74,9 +74,9 @@ export default function ManageVotesModal({
       await apiRequest("DELETE", `/api/admin/votes/${voteId}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/votes", idea?.id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/votes", idea?.id] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
       toast({
         title: "Vote supprimé",
         description: "Le vote a été supprimé avec succès",
@@ -98,12 +98,13 @@ export default function ManageVotesModal({
         const errorData = await res.text();
         throw new Error(errorData || "Erreur lors de l'ajout du vote");
       }
-      return await res.json();
+      const payload: unknown = await res.json();
+      return payload;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/votes", idea?.id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/votes", idea?.id] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
       setNewVote({ voterName: "", voterEmail: "" });
       setShowAddForm(false);
       toast({
@@ -122,8 +123,10 @@ export default function ManageVotesModal({
 
   useEffect(() => {
     if (!open) {
-      setShowAddForm(false);
-      setNewVote({ voterName: "", voterEmail: "" });
+      queueMicrotask(() => {
+        setShowAddForm(false);
+        setNewVote({ voterName: "", voterEmail: "" });
+      });
     }
   }, [open]);
 

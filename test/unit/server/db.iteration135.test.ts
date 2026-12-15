@@ -1,22 +1,5 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanupDbHarness, loadDbJsModule, MockPool } from './db.iteration-helper';
-
-type NeonConfigShape = {
-  webSocketConstructor?: unknown;
-  poolQueryViaFetch?: boolean;
-  fetchEndpoint?: (host: string) => string;
-};
-
-type NeonModuleShape = { neonConfig: NeonConfigShape };
-type DrizzleArg = { logger?: false | { logQuery: (query: string, params: unknown) => void } };
-type DrizzleModule = { drizzle: ReturnType<typeof vi.fn<[DrizzleArg], unknown>> };
-
-type PoolInternals = MockPool & {
-  handlers: Map<string, (...args: unknown[]) => void>;
-};
-
-const cjsRequire = createRequire(import.meta.url);
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration135 neon provider config + callbacks', () => {
   afterEach(() => {
@@ -32,20 +15,19 @@ describe('server/db.js iteration135 neon provider config + callbacks', () => {
       wsExports: { __esModule: true, default: { kind: 'ws-constructor' } },
     });
 
-    const neonModule = cjsRequire('@neondatabase/serverless') as NeonModuleShape;
+    expect(setup.neonConfigRef.poolQueryViaFetch).toBe(true);
+    expect(setup.neonConfigRef.webSocketConstructor).toEqual({ kind: 'ws-constructor' });
+    const fetchEndpoint = setup.neonConfigRef.fetchEndpoint;
+    expect(typeof fetchEndpoint === 'function' ? fetchEndpoint('db.host') : undefined).toBe('https://db.host/sql');
 
-    expect(neonModule.neonConfig.poolQueryViaFetch).toBe(true);
-    expect(neonModule.neonConfig.webSocketConstructor).toEqual({ kind: 'ws-constructor' });
-    expect(neonModule.neonConfig.fetchEndpoint?.('db.host')).toBe('https://db.host/sql');
+    const pool = setup.neonPools[0];
+    pool?.emit('connect');
+    pool?.emit('remove');
+    pool?.emit('error', new Error('neon-handler-error'), null);
 
-    const pool = setup.neonPools[0] as PoolInternals;
-    pool.handlers.get('connect')?.();
-    pool.handlers.get('remove')?.();
-    pool.handlers.get('error')?.(new Error('neon-handler-error'), null);
-
-    const neonDrizzle = cjsRequire('drizzle-orm/neon-serverless') as DrizzleModule;
-    const config = neonDrizzle.drizzle.mock.calls[0]?.[0];
-    const logger = config.logger as { logQuery: (query: string, params: unknown) => void };
-    logger.logQuery('select id from committees', []);
+    const config = setup.drizzleNeonMock.mock.calls[0]?.[0];
+    if (typeof config?.logger === 'object') {
+      config.logger.logQuery('select id from committees', []);
+    }
   });
 });

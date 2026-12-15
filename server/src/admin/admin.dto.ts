@@ -4,7 +4,6 @@ import {
   insertEventSchema,
   updateEventStatusSchema,
   insertAdminSchema,
-  updateAdminSchema,
   updateAdminInfoSchema,
   insertInscriptionSchema,
   insertDevelopmentRequestSchema,
@@ -12,6 +11,12 @@ import {
   updateDevelopmentRequestStatusSchema,
   ADMIN_ROLES,
 } from '../../../shared/schema';
+
+const [firstAdminRole, ...otherAdminRoles] = Object.values(ADMIN_ROLES);
+if (!firstAdminRole) {
+  throw new Error('ADMIN_ROLES must define at least one role');
+}
+const ADMIN_ROLE_ENUM: [string, ...string[]] = [firstAdminRole, ...otherAdminRoles];
 
 // ===== Pagination DTOs =====
 
@@ -56,7 +61,7 @@ export const createAdministratorDto = insertAdminSchema;
 export type CreateAdministratorDto = z.infer<typeof createAdministratorDto>;
 
 export const updateAdministratorRoleDto = z.object({
-  role: z.enum(Object.values(ADMIN_ROLES) as [string, ...string[]]),
+  role: z.enum(ADMIN_ROLE_ENUM),
 });
 export type UpdateAdministratorRoleDto = z.infer<typeof updateAdministratorRoleDto>;
 
@@ -69,7 +74,7 @@ export const updateAdministratorInfoDto = updateAdminInfoSchema;
 export type UpdateAdministratorInfoDto = z.infer<typeof updateAdministratorInfoDto>;
 
 export const approveAdministratorDto = z.object({
-  role: z.enum(Object.values(ADMIN_ROLES) as [string, ...string[]]),
+  role: z.enum(ADMIN_ROLE_ENUM),
 });
 export type ApproveAdministratorDto = z.infer<typeof approveAdministratorDto>;
 

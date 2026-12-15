@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
-type DbTsModule = typeof import('../../../server/db.ts');
-type DbJsModule = typeof import('../../../server/db.js');
+type DbTsModule = typeof import('../../../server/db');
+type DbJsModule = typeof import('../../../server/db');
 
 type QueryExecutionOptions = {
   timeout: number;
@@ -19,14 +25,9 @@ type PoolStats = {
   waitingCount: number;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
+function UnusedPool(_options: Record<string, unknown>): void {
+  // noop constructor mock
+}
 
 class MockPool {
   public totalCount: number;
@@ -65,15 +66,18 @@ type TsLoadResult = {
   >;
 };
 
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const dbJsModulePath = cjsRequire.resolve('../../../server/db.js');
+
 async function loadDbTsModule(params: {
   databaseUrl: string;
   nodeEnv: 'development' | 'testing' | 'production';
   pgStats: PoolStats;
   executeQueryError?: Error;
 }): Promise<TsLoadResult> {
-  vi.resetModules();
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  cjsRequire.resetModules();
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   class PgPoolMock extends MockPool {
     public constructor(options: Record<string, unknown>) {
@@ -87,19 +91,16 @@ async function loadDbTsModule(params: {
       })
     : vi.fn(async (queryFn: QueryFunction<unknown>) => queryFn());
 
-  vi.doMock('@neondatabase/serverless', () => ({
+  cjsRequire.mockModule('@neondatabase/serverless', () => ({
     neonConfig: {},
-    Pool: class {
-      public constructor(_options: Record<string, unknown>) {}
-    },
+    Pool: UnusedPool,
   }));
-
-  vi.doMock('pg', () => ({ Pool: PgPoolMock }));
-  vi.doMock('drizzle-orm/neon-serverless', () => ({ drizzle: vi.fn(() => ({ mode: 'neon' })) }));
-  vi.doMock('drizzle-orm/node-postgres', () => ({ drizzle: vi.fn(() => ({ mode: 'pg' })) }));
-  vi.doMock('ws', () => ({ default: { kind: 'ws-constructor' } }));
-  vi.doMock('../../../shared/schema', () => ({}));
-  vi.doMock('../../../server/lib/logger', () => ({
+  cjsRequire.mockModule('pg', () => ({ Pool: PgPoolMock }));
+  cjsRequire.mockModule('drizzle-orm/neon-serverless', () => ({ drizzle: vi.fn(() => ({ mode: 'neon' })) }));
+  cjsRequire.mockModule('drizzle-orm/node-postgres', () => ({ drizzle: vi.fn(() => ({ mode: 'pg' })) }));
+  cjsRequire.mockModule('ws', () => ({ default: { kind: 'ws-constructor' } }));
+  cjsRequire.mockModule('../../../shared/schema', () => ({}));
+  cjsRequire.mockModule('../../../server/lib/logger', () => ({
     logger: {
       error: vi.fn(),
       warn: vi.fn(),
@@ -107,51 +108,18 @@ async function loadDbTsModule(params: {
       debug: vi.fn(),
     },
   }));
-  vi.doMock('../../../server/lib/db-resilience', () => ({
+  cjsRequire.mockModule('../../../server/lib/db-resilience', () => ({
     DatabaseResilience: class {
       public executeQuery = executeQueryMock;
     },
   }));
 
-  const module = await import('../../../server/db.ts');
+  const module = loadIsolatedModule<DbTsModule>(
+    cjsRequire,
+    '../../../server/db',
+    ['runDbQuery', 'getPoolStats'],
+  );
   return { module, executeQueryMock };
-}
-
-const cjsRequire = createRequire(import.meta.url);
-const dbJsModulePath = cjsRequire.resolve('../../../server/db.js');
-const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
-const pgModulePath = cjsRequire.resolve('pg');
-const drizzleNeonModulePath = cjsRequire.resolve('drizzle-orm/neon-serverless');
-const drizzlePgModulePath = cjsRequire.resolve('drizzle-orm/node-postgres');
-const wsModulePath = cjsRequire.resolve('ws');
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
-const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
-const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.js');
-
-const injectedPaths = [
-  dbJsModulePath,
-  neonModulePath,
-  pgModulePath,
-  drizzleNeonModulePath,
-  drizzlePgModulePath,
-  wsModulePath,
-  schemaModulePath,
-  loggerModulePath,
-  resilienceModulePath,
-] as const;
-
-function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsCacheModule | undefined;
-  cjsRequire.cache[modulePath] = {
-    ...(previous ?? {
-      id: modulePath,
-      filename: modulePath,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: moduleExports,
-  } as CjsCacheModule;
 }
 
 type JsLoadResult = {
@@ -163,8 +131,9 @@ function loadDbJsModule(params: {
   nodeEnv: 'development' | 'testing' | 'production';
   neonStats: PoolStats;
 }): JsLoadResult {
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  cjsRequire.resetModules();
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   class NeonPoolMock extends MockPool {
     public constructor(options: Record<string, unknown>) {
@@ -174,50 +143,50 @@ function loadDbJsModule(params: {
 
   vi.spyOn(process, 'on').mockImplementation(() => process);
 
-  setCjsMock(neonModulePath, {
+  cjsRequire.mockModule('@neondatabase/serverless', () => ({
     neonConfig: {},
     Pool: NeonPoolMock,
-  });
-  setCjsMock(pgModulePath, {
-    Pool: class {
-      public constructor(_options: Record<string, unknown>) {}
-    },
-  });
-  setCjsMock(drizzleNeonModulePath, {
+  }));
+  cjsRequire.mockModule('pg', () => ({
+    Pool: UnusedPool,
+  }));
+  cjsRequire.mockModule('drizzle-orm/neon-serverless', () => ({
     drizzle: vi.fn(() => ({ mode: 'neon' })),
-  });
-  setCjsMock(drizzlePgModulePath, {
+  }));
+  cjsRequire.mockModule('drizzle-orm/node-postgres', () => ({
     drizzle: vi.fn(() => ({ mode: 'pg' })),
-  });
-  setCjsMock(wsModulePath, {
-    __esModule: true,
+  }));
+  cjsRequire.mockModule('ws', () => ({
     default: { kind: 'ws-constructor' },
-  });
-  setCjsMock(schemaModulePath, {});
-  setCjsMock(loggerModulePath, {
+  }));
+  cjsRequire.mockModule('../../../shared/schema.js', () => ({}));
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
     logger: {
       error: vi.fn(),
       warn: vi.fn(),
       info: vi.fn(),
       debug: vi.fn(),
     },
-  });
-  setCjsMock(resilienceModulePath, {
+  }));
+  cjsRequire.mockModule('../../../server/lib/db-resilience.js', () => ({
     DatabaseResilience: class {
       public executeQuery = vi.fn(async (queryFn: QueryFunction<unknown>) => queryFn());
     },
-  });
+  }));
 
-  delete cjsRequire.cache[dbJsModulePath];
-  const module = cjsRequire(dbJsModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(
+    cjsRequire,
+    dbJsModulePath,
+    ['runDbQuery', 'getPoolStats'],
+  );
   return { module };
 }
 
 describe('server/db.ts iteration17 runtime/error branches', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('propagates DatabaseResilience errors in runDbQuery with complex profile options', async () => {
@@ -228,7 +197,7 @@ describe('server/db.ts iteration17 runtime/error branches', () => {
       executeQueryError: new Error('execute failed'),
     });
 
-    await expect(setup.module.runDbQuery(async () => ({ ok: true }), 'complex')).rejects.toThrow('execute failed');
+    await expectRejection(setup.module.runDbQuery(async () => ({ ok: true }), 'complex'), 'execute failed');
 
     expect(setup.executeQueryMock).toHaveBeenCalledTimes(1);
     expect(setup.executeQueryMock).toHaveBeenCalledWith(expect.any(Function), {
@@ -259,11 +228,8 @@ describe('server/db.ts iteration17 runtime/error branches', () => {
 describe('server/db.js iteration17 runtime branch for neon saturation', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    injectedPaths.forEach((modulePath) => {
-      delete cjsRequire.cache[modulePath];
-    });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('marks neon pool critical with warning/critical thresholds breached above 90%', () => {

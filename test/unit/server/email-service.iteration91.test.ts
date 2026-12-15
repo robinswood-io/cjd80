@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type EmailResult = {
   success: boolean;
@@ -24,25 +24,25 @@ type EmailServiceLike = {
   }): Promise<EmailResult>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 
 const loadFreshEmailService = (): EmailServiceLike => {
   delete cjsRequire.cache[emailServiceModulePath];
-  const mod = cjsRequire(emailServiceModulePath) as { emailService: EmailServiceLike };
+  const mod = loadIsolatedModule<{ emailService: EmailServiceLike }>(cjsRequire, emailServiceModulePath, ['emailService']);
   return mod.emailService;
 };
 
 describe('server/email-service.js (iteration 91)', () => {
   it('non-config retourne bien une instance Error dans le résultat', async () => {
     const originalEnv = { ...process.env };
-    delete process.env.SMTP_HOST;
-    delete process.env.SMTP_PORT;
-    delete process.env.SMTP_SECURE;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASSWORD;
-    delete process.env.SMTP_FROM_NAME;
-    delete process.env.SMTP_FROM_EMAIL;
+    delete process.env['SMTP_HOST'];
+    delete process.env['SMTP_PORT'];
+    delete process.env['SMTP_SECURE'];
+    delete process.env['SMTP_USER'];
+    delete process.env['SMTP_PASSWORD'];
+    delete process.env['SMTP_FROM_NAME'];
+    delete process.env['SMTP_FROM_EMAIL'];
 
     const emailService = loadFreshEmailService();
 

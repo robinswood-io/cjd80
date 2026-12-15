@@ -8,11 +8,11 @@
 
 import { db } from '../server/db';
 import { admins, passwordResetTokens } from '../shared/schema';
-import { eq, and, isNull, or } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { emailService } from '../server/email-service';
 import * as crypto from 'crypto';
 
-const BASE_URL = process.env.BASE_URL || 'https://cjd80.robinswood.io';
+const BASE_URL = process.env['BASE_URL'] || 'https://cjd80.robinswood.io';
 
 async function generateSecureToken(): Promise<string> {
   return crypto.randomBytes(32).toString('hex');
@@ -145,7 +145,7 @@ main()
     console.log('\nScript terminé.');
     process.exit(0);
   })
-  .catch((error) => {
+  .catch((error: unknown) => {
     console.error('\nErreur fatale:', error);
     process.exit(1);
   });

@@ -87,16 +87,19 @@ MIGRATION_COUNT=0
 SKIPPED_COUNT=0
 FAILED=0
 
-# ls + sort -V garantit l'ordre 0000 < 0001 < ... < 0009 < 0010
+# find + sort -V garantit l'ordre 0000 < 0001 < ... < 0009 < 0010
 # quelle que soit l'implémentation du glob shell
-MIGRATION_FILES=$(ls "$MIGRATIONS_DIR"/*.sql 2>/dev/null | sort -V)
+MIGRATION_LIST=$(mktemp)
+trap 'rm -f "$MIGRATION_LIST"' EXIT
+find "$MIGRATIONS_DIR" -maxdepth 1 -name '*.sql' -type f 2>/dev/null | sort -V > "$MIGRATION_LIST"
 
-if [ -z "$MIGRATION_FILES" ]; then
+if [ ! -s "$MIGRATION_LIST" ]; then
   echo "⚠️  Aucun fichier .sql trouvé dans $MIGRATIONS_DIR"
   exit 0
 fi
 
-for migration in $MIGRATION_FILES; do
+while IFS= read -r migration; do
+  [ -z "$migration" ] && continue
   filename=$(basename "$migration")
 
   # Vérifier si déjà appliquée
@@ -121,9 +124,9 @@ for migration in $MIGRATION_FILES; do
       break
     fi
   fi
-done
+done < "$MIGRATION_LIST"
 
-if [ $FAILED -eq 1 ]; then
+if [ "$FAILED" -eq 1 ]; then
   echo "❌ Migrations failed! Check the error above."
   exit 1
 fi

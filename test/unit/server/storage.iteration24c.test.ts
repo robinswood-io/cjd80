@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertEmailConfigInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -12,15 +13,6 @@ type EmailConfigRow = {
   fromEmail: string;
   fromName: string;
   updatedBy: string;
-};
-
-type EmailConfigInput = {
-  smtpHost: string;
-  smtpPort: number;
-  smtpUser: string;
-  smtpPass: string;
-  fromEmail: string;
-  fromName: string;
 };
 
 type MemberRow = {
@@ -72,7 +64,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -131,23 +123,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 24c email config + dashboard edge branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
     runDbQueryMock.mockImplementation(async (queryFn: () => Promise<unknown>) => queryFn());
   });
@@ -188,7 +178,8 @@ describe('server/storage.js - iteration 24c email config + dashboard edge branch
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(first);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(first);
     }
     expect(runDbQueryMock).toHaveBeenCalledWith(expect.any(Function), 'quick');
   });
@@ -245,20 +236,21 @@ describe('server/storage.js - iteration 24c email config + dashboard edge branch
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: EmailConfigInput = {
-      smtpHost: 'new.smtp.local',
-      smtpPort: 2525,
-      smtpUser: 'new',
-      smtpPass: 'new-pass',
+    const input = makeInsertEmailConfigInput({
+      host: 'new.smtp.local',
+      port: 2525,
+      username: 'new',
+      password: 'new-pass',
       fromEmail: 'new@example.com',
       fromName: 'New',
-    };
+    });
 
     const result = await storage.updateEmailConfig(input, 'admin@example.com');
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
     expect(insertSpy).not.toHaveBeenCalled();
   });
@@ -304,20 +296,21 @@ describe('server/storage.js - iteration 24c email config + dashboard edge branch
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const input: EmailConfigInput = {
-      smtpHost: 'smtp.insert.local',
-      smtpPort: 1025,
-      smtpUser: 'insert',
-      smtpPass: 'insert-pass',
+    const input = makeInsertEmailConfigInput({
+      host: 'smtp.insert.local',
+      port: 1025,
+      username: 'insert',
+      password: 'insert-pass',
       fromEmail: 'insert@example.com',
       fromName: 'Insert',
-    };
+    });
 
     const result = await storage.updateEmailConfig(input, 'owner@example.com');
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
     expect(updateSpy).not.toHaveBeenCalled();
   });

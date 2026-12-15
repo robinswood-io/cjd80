@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = { success: boolean; data?: { config?: unknown } & Record<string, unknown> };
-type AdminRecord = { isActive: boolean; status: string; email: string };
+type AdminRecord = { isActive: boolean; status: string; email: string | null };
 type AdminsResult = { success: true; data: AdminRecord[] } | { success: false; error: Error };
 type RecruitmentResult = { success: true; data: { email?: string | null } | null } | { success: false; error: Error };
 type EmailSuccess = { success: true; data: { messageId: string } };
@@ -23,7 +23,7 @@ type StorageMock = {
 
 type EmailServiceMock = { sendEmail: ReturnType<typeof vi.fn<() => Promise<EmailSuccess>>> };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -78,12 +78,12 @@ function setupDependencies(): { templateMock: ReturnType<typeof vi.fn>; emailSer
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.BASE_URL = 'https://komuno.example';
+  process.env['BASE_URL'] = 'https://komuno.example';
 });
 
 describe('email-notification-service wave40 plato', () => {
@@ -99,11 +99,11 @@ describe('email-notification-service wave40 plato', () => {
     expect(emailServiceMock.sendEmail).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ success: true, data: { messageId: 'msg-wave40' } });
 
-    const contextArg = templateMock.mock.calls[0]?.[2] as Record<string, unknown>;
-    expect(contextArg.baseUrl).toBe('https://override.example');
-    const branding = contextArg.branding as Record<string, unknown>;
-    expect(branding.appName).toBe('Komuno DB');
-    expect(branding.orgFullName).toBe('CJD Amiens');
-    expect(branding.primaryColor).toBe('#123456');
+    const contextArg = asRecord(templateMock.mock.calls[0]?.[2]);
+    expect(contextArg['baseUrl']).toBe('https://override.example');
+    const branding = asRecord(contextArg['branding']);
+    expect(branding['appName']).toBe('Komuno DB');
+    expect(branding['orgFullName']).toBe('CJD Amiens');
+    expect(branding['primaryColor']).toBe('#123456');
   });
 });

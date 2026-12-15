@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error?: Error };
 
 type StorageMock = {
-  getSubscriptionById: ReturnType<typeof vi.fn<[string], Promise<FailureResult>>>;
+  getSubscriptionById: ReturnType<typeof vi.fn<(arg0: string) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave13 lorentz - getSubscriptionById not-found fallback branch', () => {
@@ -18,9 +18,7 @@ describe('FinancialService wave13 lorentz - getSubscriptionById not-found fallba
       getSubscriptionById: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -28,7 +26,7 @@ describe('FinancialService wave13 lorentz - getSubscriptionById not-found fallba
   it('throws NotFoundException with "Unknown error" when lookup fails without error payload', async () => {
     storageMock.getSubscriptionById.mockResolvedValue({ success: false });
 
-    await expect(service.getSubscriptionById('sub-missing')).rejects.toThrow(NotFoundException);
-    await expect(service.getSubscriptionById('sub-missing')).rejects.toThrow('Unknown error');
+    await expectRejection(service.getSubscriptionById('sub-missing'), NotFoundException);
+    await expectRejection(service.getSubscriptionById('sub-missing'), 'Unknown error');
   });
 });

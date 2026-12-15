@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection } from '../../utils/bun-test-compat';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -14,13 +15,12 @@ describe('server/db.js wave23 zeno branch coverage', () => {
       nodeEnv: 'production',
     });
 
-    await expect(
-      setup.module.runDbQuery(async () => {
+    const rejectedErr = await expectRejection(setup.module.runDbQuery(async () => {
         throw new Error('background-failure');
-      }, 'background')
-    ).rejects.toThrow('background-failure');
+      }, 'background'));
+    expect(rejectedErr.message).toContain('background-failure');
 
-    const options = setup.executeQueryMock.mock.calls[0]?.[1] as { timeout: number; retry: boolean } | undefined;
+    const options = setup.executeQueryMock.mock.calls[0]?.[1];
     expect(options).toEqual({ timeout: 15000, retry: true });
   });
 });

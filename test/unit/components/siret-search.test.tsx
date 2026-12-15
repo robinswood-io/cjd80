@@ -1,9 +1,8 @@
-// @vitest-environment jsdom
-import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'bun:test';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SiretSearch, type SiretCompanyData } from '@/components/ui/siret-search';
+import { stubGlobal, unstubAllGlobals } from '../../utils/bun-test-compat';
 
 type ApiResult = {
   nom_complet?: string;
@@ -30,19 +29,23 @@ describe('SiretSearch', () => {
     vi.restoreAllMocks();
   });
 
+  afterEach(() => {
+    unstubAllGlobals();
+  });
+
   it('renders trigger button and respects disabled prop', () => {
     const onSelect = vi.fn<(data: SiretCompanyData) => void>();
     render(<SiretSearch onSelect={onSelect} disabled />);
 
     const triggerButton = screen.getByRole('button', { name: /chercher via siret/i });
     expect(triggerButton).toBeTruthy();
-    expect((triggerButton as HTMLButtonElement).disabled).toBe(true);
+    expect(triggerButton instanceof HTMLButtonElement && triggerButton.disabled).toBe(true);
   });
 
   it('does not call API when query has less than 2 characters', async () => {
     const onSelect = vi.fn<(data: SiretCompanyData) => void>();
-    const fetchMock = vi.fn<[input: RequestInfo | URL], Promise<MockResponse>>();
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<MockResponse>>();
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     render(<SiretSearch onSelect={onSelect} />);
@@ -59,7 +62,7 @@ describe('SiretSearch', () => {
   it('searches, displays mapped result and fires onSelect callback', async () => {
     const onSelect = vi.fn<(data: SiretCompanyData) => void>();
 
-    const fetchMock = vi.fn<[input: RequestInfo | URL], Promise<MockResponse>>();
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<MockResponse>>();
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -77,7 +80,7 @@ describe('SiretSearch', () => {
         ],
       }),
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     render(<SiretSearch onSelect={onSelect} />);
@@ -92,7 +95,14 @@ describe('SiretSearch', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    expect(fetchMock.mock.calls[0]?.[0].toString()).toContain('q=acme%20france');
+    const firstCallUrl = fetchMock.mock.calls[0]?.[0];
+    const firstCallText =
+      typeof firstCallUrl === 'string'
+        ? firstCallUrl
+        : firstCallUrl instanceof URL
+          ? firstCallUrl.toString()
+          : firstCallUrl?.url ?? '';
+    expect(firstCallText).toContain('q=acme%20france');
 
     const resultButton = await screen.findByRole('button', { name: /acme france/i });
     await user.click(resultButton);
@@ -111,12 +121,12 @@ describe('SiretSearch', () => {
   it('shows an error message when API response is not ok', async () => {
     const onSelect = vi.fn<(data: SiretCompanyData) => void>();
 
-    const fetchMock = vi.fn<[input: RequestInfo | URL], Promise<MockResponse>>();
+    const fetchMock = vi.fn<(input: RequestInfo | URL) => Promise<MockResponse>>();
     fetchMock.mockResolvedValue({
       ok: false,
       json: async () => ({ results: [] }),
     });
-    vi.stubGlobal('fetch', fetchMock);
+    stubGlobal('fetch', fetchMock);
 
     const user = userEvent.setup();
     render(<SiretSearch onSelect={onSelect} />);

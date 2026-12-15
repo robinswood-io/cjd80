@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import type * as StorageModule from '../../../server/storage';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
+import { makeAdminRow } from '../../utils/schema-fixtures';
 
 type DbMock = {
   insert: ReturnType<typeof vi.fn>;
@@ -8,61 +16,63 @@ const mockDb: DbMock = {
   insert: vi.fn(),
 };
 
-async function dbMockFactory() {
-  const real = await vi.importActual<typeof import('../../../server/db')>('../../../server/db');
-  return {
-    ...real,
-    db: {
-      ...real.db,
-      insert: mockDb.insert,
-    },
-  };
+function MockPostgresSessionStore(_config: unknown): void {
+  // No-op mock constructor
 }
 
-vi.mock('../../../server/db', dbMockFactory);
-vi.mock('../../../server/db.js', dbMockFactory);
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '../../../server/db': () => ({
+    db: { insert: mockDb.insert },
+    pool: {},
+    dbResilience: {},
+    runDbQuery: async <T>(queryFn: () => Promise<T>) => queryFn(),
+  }),
+  '../../../server/lib/logger': () => ({
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  }),
+  'express-session': () => ({ default: {} }),
+  'connect-pg-simple': () => ({ default: () => MockPostgresSessionStore }),
+});
 
-vi.mock('../../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-}));
-
-vi.mock('express-session', () => ({
-  default: {},
-}));
-
-vi.mock('connect-pg-simple', () => ({
-  default: () =>
-    class MockPostgresSessionStore {
-      constructor(_config: unknown) {
-        // No-op
-      }
-    },
-}));
+function loadStorageModule(): typeof StorageModule {
+  cjsRequire.resetModules();
+  return loadIsolatedModule<typeof StorageModule>(
+    cjsRequire,
+    '../../../server/storage',
+    ['DatabaseStorage', 'storage'],
+  );
+}
 
 describe('server/storage.js - iteration 1 focused coverage', () => {
   beforeEach(() => {
-    vi.resetModules();
+    cjsRequire.resetModules();
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    unstubAllEnvs();
+    stubEnv('DATABASE_URL', 'postgresql://user:pwd@localhost:5432/komuno_test');
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('exports storage singleton and DatabaseStorage class', async () => {
-    const mod = await import('../../../server/storage.js');
+    const mod = loadStorageModule();
 
     expect(mod.storage).toBeDefined();
     expect(mod.storage).toBeInstanceOf(mod.DatabaseStorage);
   });
 
   it('throws when DATABASE_URL points to Neon (constructor guard)', async () => {
-    process.env.DATABASE_URL = 'postgresql://user:pwd@project.neon.tech/komuno';
+    stubEnv('DATABASE_URL', 'postgresql://user:pwd@project.neon.tech/komuno');
 
-    await expect(import('../../../server/storage.js')).rejects.toThrow(
+    expect(() => loadStorageModule()).toThrow(
       'PostgresSessionStore ne supporte pas Neon',
     );
   });
 
   it('getUserByEmail delegates to getUser and returns success payload', async () => {
-    const { DatabaseStorage } = await import('../../../server/storage.js');
+    const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
     const getUserSpy = vi.spyOn(storage, 'getUser').mockResolvedValue({
@@ -77,15 +87,14 @@ describe('server/storage.js - iteration 1 focused coverage', () => {
   });
 
   it('createUser returns DuplicateError and skips insert when user already exists', async () => {
-    const { DatabaseStorage } = await import('../../../server/storage.js');
+    const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
     vi.spyOn(storage, 'getUser').mockResolvedValue({
       success: true,
-      data: {
-        id: 'admin-1',
+      data: makeAdminRow({
         email: 'admin@example.com',
-      },
+      }),
     });
 
     const result = await storage.createUser({
@@ -94,8 +103,7 @@ describe('server/storage.js - iteration 1 focused coverage', () => {
       lastName: 'Doe',
       password: 'hashed-value',
       role: 'ideas_reader',
-      status: 'pending',
-      isActive: false,
+      addedBy: undefined,
     });
 
     expect(result.success).toBe(false);
@@ -107,7 +115,7 @@ describe('server/storage.js - iteration 1 focused coverage', () => {
   });
 
   it('createUser wraps insert exceptions into DatabaseError', async () => {
-    const { DatabaseStorage } = await import('../../../server/storage.js');
+    const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
     vi.spyOn(storage, 'getUser').mockResolvedValue({
@@ -129,8 +137,7 @@ describe('server/storage.js - iteration 1 focused coverage', () => {
       lastName: 'User',
       password: 'hashed-value',
       role: 'ideas_reader',
-      status: 'pending',
-      isActive: false,
+      addedBy: undefined,
     });
 
     expect(result.success).toBe(false);

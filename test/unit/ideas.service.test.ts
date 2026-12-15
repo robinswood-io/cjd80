@@ -1,7 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { hasObjectKeys, expectRejection } from '../utils/bun-test-compat';
 
-// Mock dependencies
-const mockStorage = {
+type IdeasStorageStub = {
+  getIdeas: ReturnType<typeof vi.fn>;
+  createIdea: ReturnType<typeof vi.fn>;
+  deleteIdea: ReturnType<typeof vi.fn>;
+  updateIdeaStatus: ReturnType<typeof vi.fn>;
+  getVotesByIdea: ReturnType<typeof vi.fn>;
+  createVote: ReturnType<typeof vi.fn>;
+  isDuplicateIdea: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: IdeasStorageStub = {
   getIdeas: vi.fn(),
   createIdea: vi.fn(),
   deleteIdea: vi.fn(),
@@ -19,39 +29,38 @@ const mockNotificationService = {
   sendNotification: vi.fn(),
 };
 
-const mockEmailNotificationService = {
-  sendNotification: vi.fn(),
+type CreateResult = {
+  success: boolean;
+  data?: unknown;
+  error?: string;
 };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
-
-// Simulated IdeasService
 class IdeasService {
   constructor(
-    private storageService: unknown,
-    private notificationService: unknown,
-    private emailNotificationService: unknown
+    private readonly storageService: { storage: IdeasStorageStub },
+    private readonly notificationService: { sendNotification: ReturnType<typeof vi.fn> },
   ) {}
 
-  async getIdeas(page = 1, limit = 20) {
+  async getIdeas(page = 1, limit = 20): Promise<unknown> {
     return this.storageService.storage.getIdeas({ page, limit });
   }
 
-  async createIdea(data: unknown) {
-    const isDuplicate = await this.storageService.storage.isDuplicateIdea(data.title);
+  async createIdea(data: { title: string; description?: string; proposedBy?: string; proposedByEmail?: string }): Promise<CreateResult> {
+    const isDuplicate = Boolean(await this.storageService.storage.isDuplicateIdea(data.title));
     if (isDuplicate) {
       throw new Error('Duplicate idea');
     }
-    const result = await this.storageService.storage.createIdea(data);
-    if (result.success) {
-      await this.notificationService.sendNotification({ type: 'idea_created', data: result.data });
+    const rawResult: unknown = await this.storageService.storage.createIdea(data);
+    if (!hasObjectKeys<CreateResult>(rawResult, ['success'])) {
+      throw new Error('Unexpected storage response');
     }
-    return result;
+    if (rawResult.success) {
+      await this.notificationService.sendNotification({ type: 'idea_created', data: rawResult.data });
+    }
+    return rawResult;
   }
 
-  async updateIdeaStatus(id: string, status: string) {
+  async updateIdeaStatus(id: string, status: string): Promise<unknown> {
     const validStatuses = ['pending', 'approved', 'rejected', 'under_review', 'postponed', 'completed'];
     if (!validStatuses.includes(status)) {
       throw new Error('Invalid status');
@@ -59,12 +68,20 @@ class IdeasService {
     return this.storageService.storage.updateIdeaStatus(id, status);
   }
 
-  async getVotesByIdea(ideaId: string) {
-    return this.storageService.storage.getVotesByIdea(ideaId);
+  async getVotesByIdea(ideaId: string): Promise<CreateResult> {
+    const rawResult: unknown = await this.storageService.storage.getVotesByIdea(ideaId);
+    if (!hasObjectKeys<CreateResult>(rawResult, ['success'])) {
+      throw new Error('Unexpected storage response');
+    }
+    return rawResult;
   }
 
-  async createVote(data: unknown) {
-    return this.storageService.storage.createVote(data);
+  async createVote(data: unknown): Promise<CreateResult> {
+    const rawResult: unknown = await this.storageService.storage.createVote(data);
+    if (!hasObjectKeys<CreateResult>(rawResult, ['success'])) {
+      throw new Error('Unexpected storage response');
+    }
+    return rawResult;
   }
 }
 
@@ -73,11 +90,7 @@ describe('IdeasService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    ideasService = new IdeasService(
-      mockStorageService,
-      mockNotificationService,
-      mockEmailNotificationService
-    );
+    ideasService = new IdeasService(mockStorageService, mockNotificationService);
   });
 
   describe('getIdeas', () => {
@@ -132,8 +145,7 @@ describe('IdeasService', () => {
     it('should reject duplicate idea', async () => {
       mockStorage.isDuplicateIdea.mockResolvedValue(true);
 
-      await expect(ideasService.createIdea({ title: 'Duplicate' }))
-        .rejects.toThrow('Duplicate idea');
+      await expectRejection(ideasService.createIdea({ title: 'Duplicate' }), 'Duplicate idea');
     });
 
     it('should not send notification on create failure', async () => {
@@ -156,16 +168,16 @@ describe('IdeasService', () => {
     });
 
     it('should reject invalid status', async () => {
-      await expect(ideasService.updateIdeaStatus('1', 'invalid'))
-        .rejects.toThrow('Invalid status');
+      await expectRejection(ideasService.updateIdeaStatus('1', 'invalid'), 'Invalid status');
     });
 
     const validStatuses = ['pending', 'approved', 'rejected', 'under_review', 'postponed', 'completed'];
     validStatuses.forEach((status) => {
       it(`should accept ${status} status`, async () => {
         mockStorage.updateIdeaStatus.mockResolvedValue({ success: true });
-        
-        await expect(ideasService.updateIdeaStatus('1', status)).resolves.not.toThrow();
+
+        await ideasService.updateIdeaStatus('1', status);
+        expect(mockStorage.updateIdeaStatus).toHaveBeenCalledWith('1', status);
       });
     });
   });

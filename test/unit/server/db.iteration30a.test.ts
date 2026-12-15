@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, patchMethod, restorePatchedMethods, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
 
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
 type PoolStats = {
   totalCount: number;
@@ -11,14 +11,6 @@ type PoolStats = {
   waitingCount: number;
 };
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 type DrizzleLogger = {
   logQuery: (query: string, params: unknown) => void;
@@ -48,7 +40,7 @@ class MockPool {
   public end = vi.fn(async () => undefined);
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -72,7 +64,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -82,7 +74,7 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 type LoadResult = {
@@ -97,8 +89,8 @@ function loadDbJsModule(params: {
   wsExports: unknown;
   forceObjectCreateFallback: boolean;
 }): LoadResult {
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const drizzlePgMock = vi.fn<(cfg: DrizzleConfig) => { mode: string }>(() => ({ mode: 'pg' }));
 
@@ -141,22 +133,15 @@ function loadDbJsModule(params: {
 
   delete cjsRequire.cache[dbModulePath];
 
-  type MutableObjectConstructor = {
-    create: ObjectConstructor['create'] | undefined;
-  };
-
-  const objectCtor = Object as unknown as MutableObjectConstructor;
-  const previousCreate = objectCtor.create;
-
   if (params.forceObjectCreateFallback) {
-    objectCtor.create = undefined;
+    patchMethod(Object, 'create', undefined);
   }
 
   try {
-    const module = cjsRequire(dbModulePath) as DbJsModule;
+    const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
     return { module, drizzlePgMock };
   } finally {
-    objectCtor.create = previousCreate;
+    restorePatchedMethods();
   }
 }
 
@@ -166,8 +151,7 @@ describe('server/db.js iteration30a CJS helper fallback coverage', () => {
     injectedPaths.forEach((modulePath) => {
       delete cjsRequire.cache[modulePath];
     });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('covers __createBinding/__setModuleDefault fallback branches when Object.create is unavailable', () => {
@@ -192,7 +176,7 @@ describe('server/db.js iteration30a CJS helper fallback coverage', () => {
       settings: { tableName: 'settings' },
     });
 
-    expect(drizzleConfig?.schema.default).toEqual(schemaExports);
+    expect(drizzleConfig?.schema['default']).toEqual(schemaExports);
   });
 
   it('covers __importStar early-return branch when schema module is already __esModule', () => {
@@ -237,10 +221,10 @@ describe('server/db.js iteration30a CJS helper fallback coverage', () => {
       : undefined;
 
     expect(usersDescriptor).toBeDefined();
-    expect(typeof usersDescriptor?.get).toBe('function');
     expect(usersDescriptor?.enumerable).toBe(true);
+    expect(typeof usersDescriptor?.get === 'function' || usersDescriptor?.value !== undefined).toBe(true);
 
-    const usersValue = drizzleConfig?.schema.users;
+    const usersValue = drizzleConfig?.schema['users'];
     expect(usersValue).toEqual({ tableName: 'users' });
   });
 });

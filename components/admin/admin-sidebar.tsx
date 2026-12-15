@@ -17,13 +17,11 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
-  Tag,
   CheckSquare,
   Link2,
   BarChart3,
   Activity,
   ClipboardList,
-  Palette,
   Bell,
   Wrench,
   Boxes,
@@ -207,8 +205,10 @@ export function AdminSidebar() {
   const getUserInitials = (name?: string) => {
     if (!name) return 'U';
     const parts = name.split(' ');
-    if (parts.length >= 2) {
-      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    const firstInitial = parts[0]?.[0];
+    const secondInitial = parts[1]?.[0];
+    if (firstInitial && secondInitial) {
+      return `${firstInitial}${secondInitial}`.toUpperCase();
     }
     return name.substring(0, 2).toUpperCase();
   };

@@ -5,8 +5,6 @@ set -e
 PRODUCTION_HOST="141.94.31.162"
 PRODUCTION_USER="debian"
 PRODUCTION_DIR="/opt/cjd80"
-DEV_HOST="146.59.230.253"
-DEV_DIR="/opt/workspace/cjd80"
 
 # Couleurs
 RED="\033[0;31m"
@@ -37,19 +35,16 @@ case $ACTION in
     
   "deploy")
     echo -e "${YELLOW}[3/3] Déploiement sur production...${NC}"
-    ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} << REMOTECMD
-      cd ${PRODUCTION_DIR}
-      docker compose pull
-      docker compose up -d --remove-orphans
-      sleep 15
-      if curl -sf http://localhost:5000/api/health > /dev/null; then
-        echo "✓ Application saine"
-        docker image prune -f
-      else
-        echo "✗ Health check échoué"
-        exit 1
-      fi
-REMOTECMD
+    ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" bash -s -- "${PRODUCTION_DIR}" << 'EOF'
+cd "$1" && docker compose pull && docker compose up -d --remove-orphans && sleep 15
+if curl -sf http://localhost:5000/api/health > /dev/null; then
+  echo '✓ Application saine'
+  docker image prune -f
+else
+  echo '✗ Health check échoué'
+  exit 1
+fi
+EOF
     echo -e "${GREEN}✓ Déploiement terminé${NC}"
     ;;
     
@@ -71,14 +66,16 @@ REMOTECMD
     echo -e "${GREEN}✓ Push OK${NC}\n"
     
     echo -e "${YELLOW}[4/4] Déploiement production...${NC}"
-    ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} "cd ${PRODUCTION_DIR} && docker compose pull && docker compose up -d --remove-orphans"
+    ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" bash -s -- "${PRODUCTION_DIR}" << 'EOF'
+cd "$1" && docker compose pull && docker compose up -d --remove-orphans
+EOF
     
     echo -e "\n${YELLOW}Attente du health check...${NC}"
     sleep 20
     
-    if ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} "curl -sf http://localhost:5000/api/health" > /dev/null 2>&1; then
+    if ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" "curl -sf http://localhost:5000/api/health" > /dev/null 2>&1; then
       echo -e "${GREEN}✓ Déploiement réussi !${NC}"
-      ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} "docker image prune -f" > /dev/null
+      ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" "docker image prune -f" > /dev/null
     else
       echo -e "${RED}✗ Health check échoué${NC}"
       echo -e "${YELLOW}Vérifiez les logs : ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} docker compose logs -f${NC}"
@@ -88,12 +85,16 @@ REMOTECMD
     
   "status")
     echo -e "${YELLOW}=== Statut production ===${NC}"
-    ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} "cd ${PRODUCTION_DIR} && docker compose ps"
+    ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" bash -s -- "${PRODUCTION_DIR}" << 'EOF'
+cd "$1" && docker compose ps
+EOF
     ;;
     
   "logs")
     echo -e "${YELLOW}=== Logs production ===${NC}"
-    ssh ${PRODUCTION_USER}@${PRODUCTION_HOST} "cd ${PRODUCTION_DIR} && docker compose logs -f --tail=100"
+    ssh "${PRODUCTION_USER}@${PRODUCTION_HOST}" bash -s -- "${PRODUCTION_DIR}" << 'EOF'
+cd "$1" && docker compose logs -f --tail=100
+EOF
     ;;
     
   "migrate")

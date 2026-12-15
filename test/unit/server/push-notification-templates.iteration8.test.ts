@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import webPush from 'web-push';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -25,47 +32,70 @@ type NotificationServiceInternals = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternals;
 };
 
-const asInternals = (service: NotificationServiceLike): NotificationServiceInternals => {
-  return service as unknown as NotificationServiceInternals;
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+const asInternals = (service: NotificationServiceInternals): NotificationServiceInternals => {
+  return service;
 };
 
-const configureVapidEnv = async (): Promise<void> => {
-  const webPushModule = await import('web-push');
-  const vapidKeys = webPushModule.default.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  process.env.VAPID_SUBJECT = 'mailto:iteration8@example.com';
+const configureVapidEnv = (): void => {
+  const vapidKeys = webPush.generateVAPIDKeys();
+  stubEnv('VAPID_PUBLIC_KEY', vapidKeys.publicKey);
+  stubEnv('VAPID_PRIVATE_KEY', vapidKeys.privateKey);
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration8@example.com');
 };
 
-const prepareService = async (batchSizeValue?: string): Promise<NotificationServiceLike> => {
-  vi.resetModules();
-  await configureVapidEnv();
+const prepareService = async (batchSizeValue?: string): Promise<NotificationServiceInternals> => {
+  cjsRequire.resetModules();
+  configureVapidEnv();
+  stubEnv('PUSH_BATCH_SIZE', batchSizeValue);
 
-  if (batchSizeValue === undefined) {
-    delete process.env.PUSH_BATCH_SIZE;
-  } else {
-    process.env.PUSH_BATCH_SIZE = batchSizeValue;
-  }
+  cjsRequire.mockModule('../../../server/db.js', () => ({
+    runDbQuery: vi.fn(async () => []),
+    db: {
+      select: vi.fn(() => ({ from: vi.fn(() => []) })),
+      insert: vi.fn(() => ({ values: vi.fn(async () => undefined) })),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
+      delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+    },
+  }));
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
+    logger: {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    },
+  }));
+  cjsRequire.mockModule('web-push', () => ({
+    default: {
+      setVapidDetails: vi.fn(),
+      sendNotification: vi.fn(async () => undefined),
+      generateVAPIDKeys: webPush.generateVAPIDKeys,
+    },
+  }));
 
-  const loggerModule = await import('../../../server/lib/logger.js');
-  vi.spyOn(loggerModule.logger, 'info').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'warn').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'error').mockImplementation(() => undefined);
-
-  const webPushModule = await import('web-push');
-  vi.spyOn(webPushModule.default, 'setVapidDetails').mockImplementation(() => undefined);
-
-  const serviceModule = (await import('../../../server/notification-service.js')) as NotificationServiceModule;
+  const serviceModule = loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    '../../../server/notification-service.js',
+    ['NotificationService'],
+  );
   return new serviceModule.NotificationService();
 };
 
 describe('server/notification-service.js - push payload templates iteration 8', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    delete process.env.PUSH_BATCH_SIZE;
+    unstubAllEnvs();
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('notifyNewIdea builds expected template payload', async () => {

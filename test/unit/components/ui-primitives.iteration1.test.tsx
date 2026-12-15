@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 class ResizeObserverMock {

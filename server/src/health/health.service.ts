@@ -19,8 +19,12 @@ function readPackageVersion(): string | null {
   try {
     const packagePath = path.join(process.cwd(), 'package.json');
     const content = fs.readFileSync(packagePath, 'utf8');
-    const parsed = JSON.parse(content) as { version?: string };
-    const version = parsed.version?.trim();
+    const parsed: unknown = JSON.parse(content);
+    const rawVersion =
+      typeof parsed === 'object' && parsed !== null && 'version' in parsed && typeof parsed.version === 'string'
+        ? parsed.version
+        : undefined;
+    const version = rawVersion?.trim();
     if (version && isValidSemver(version)) {
       return version;
     }
@@ -34,10 +38,10 @@ const packageVersion = readPackageVersion();
 
 function resolveAppVersion(): string {
   const candidates = [
-    process.env.APP_VERSION,
-    process.env.npm_package_version,
+    process.env['APP_VERSION'],
+    process.env['npm_package_version'],
     packageVersion,
-    process.env.GIT_TAG,
+    process.env['GIT_TAG'],
   ];
 
   for (const value of candidates) {
@@ -57,12 +61,12 @@ function isLikelyGitSha(value: string): boolean {
 
 function resolveBuildRevision(): string | null {
   const candidates = [
-    process.env.GIT_COMMIT,
-    process.env.GITHUB_SHA,
-    process.env.SOURCE_COMMIT,
-    process.env.APP_REVISION,
-    process.env.VERCEL_GIT_COMMIT_SHA,
-    process.env.GIT_TAG,
+    process.env['GIT_COMMIT'],
+    process.env['GITHUB_SHA'],
+    process.env['SOURCE_COMMIT'],
+    process.env['APP_REVISION'],
+    process.env['VERCEL_GIT_COMMIT_SHA'],
+    process.env['GIT_TAG'],
   ];
 
   for (const value of candidates) {
@@ -163,7 +167,7 @@ export class HealthService {
 
       // Déterminer le statut global du pool
       let poolStatus = 'healthy';
-      let poolWarnings: string[] = [];
+      const poolWarnings: string[] = [];
 
       if (poolStats.critical.breached) {
         poolStatus = 'critical';
@@ -178,7 +182,7 @@ export class HealthService {
       }
 
       // Health check MinIO
-      let minioHealth;
+      let minioHealth: Awaited<ReturnType<MinIOService['healthCheck']>>;
       try {
         minioHealth = await this.minioService.healthCheck();
       } catch (error) {
@@ -235,7 +239,7 @@ export class HealthService {
   async getReadiness() {
     try {
       // Si l'application est en train de s'arrêter, pas ready
-      if (process.env.APP_SHUTTING_DOWN === 'true') {
+      if (process.env['APP_SHUTTING_DOWN'] === 'true') {
         return {
           status: 'not ready',
           timestamp: new Date().toISOString(),
@@ -368,7 +372,9 @@ export class HealthService {
     }
 
     // Calculer le statut global
-    const statuses = Object.values(results.checks).map((check: StatusCheck) => check.status);
+    const statuses = Object.values(results.checks)
+      .filter((check): check is StatusCheck => Boolean(check))
+      .map((check) => check.status);
     if (statuses.some((s) => s === 'unhealthy')) {
       results.overallStatus = 'unhealthy';
     } else if (statuses.some((s) => s === 'warning')) {
@@ -383,8 +389,18 @@ export class HealthService {
   async getPublicStatus(): Promise<StatusResponse> {
     const internalStatus = await this.getAllStatus();
     const publicChecks: StatusResponse['checks'] = {};
+    const checkKeys: Array<keyof StatusResponse['checks']> = [
+      'application',
+      'database',
+      'databasePool',
+      'minio',
+      'email',
+      'pushNotifications',
+      'memory',
+    ];
 
-    for (const [key, check] of Object.entries(internalStatus.checks) as Array<[keyof StatusResponse['checks'], StatusCheck | undefined]>) {
+    for (const key of checkKeys) {
+      const check = internalStatus.checks[key];
       if (!check) continue;
       publicChecks[key] = {
         name: check.name,

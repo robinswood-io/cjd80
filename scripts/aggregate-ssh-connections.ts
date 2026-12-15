@@ -5,30 +5,70 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { resolveProjectTargets } from "./utils/projectTargets";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const repoRoot = path.resolve(path.join(__dirname, ".."));
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const repoRoot = path.resolve(path.join(currentDirname, ".."));
 const CENTRAL_FILE = path.join(repoRoot, "config", "ssh_connections.json");
 const LOCAL_FILENAME = path.join("config", "ssh_connections.local.json");
+
+type AuthMethod = "key" | "password" | "agent";
 
 type Connection = {
   id: string;
   host: string;
-  port?: number;
+  port?: number | undefined;
   username: string;
-  authMethod?: "key" | "password" | "agent";
-  privateKeyPath?: string;
-  passwordHint?: string;
-  passphraseHint?: string;
-  tags?: string[];
-  projects?: string[];
-  description?: string;
+  authMethod?: AuthMethod | undefined;
+  privateKeyPath?: string | undefined;
+  passwordHint?: string | undefined;
+  passphraseHint?: string | undefined;
+  tags?: string[] | undefined;
+  projects?: string[] | undefined;
+  description?: string | undefined;
 };
 
 interface CentralFile {
   version: string;
   lastUpdated: string;
   connections: Connection[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asOptStr(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function asOptAuthMethod(value: unknown): AuthMethod | undefined {
+  return value === "key" || value === "password" || value === "agent" ? value : undefined;
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function asOptStrArray(value: unknown): string[] | undefined {
+  if (!isUnknownArray(value)) return undefined;
+  return value.filter((item: unknown): item is string => typeof item === "string");
+}
+
+function parseRawConnection(value: unknown, fallbackProject: string): Connection | null {
+  if (!isRecord(value)) return null;
+  return normalizeConnection({
+    id: asOptStr(value["id"]),
+    host: asOptStr(value["host"]),
+    port: typeof value["port"] === "number" ? value["port"] : undefined,
+    username: asOptStr(value["username"]),
+    authMethod: asOptAuthMethod(value["authMethod"]),
+    privateKeyPath: asOptStr(value["privateKeyPath"]),
+    passwordHint: asOptStr(value["passwordHint"]),
+    passphraseHint: asOptStr(value["passphraseHint"]),
+    tags: asOptStrArray(value["tags"]),
+    projects: asOptStrArray(value["projects"]),
+    description: asOptStr(value["description"]),
+  }, fallbackProject);
 }
 
 function loadCentralFile(): CentralFile {
@@ -38,10 +78,21 @@ function loadCentralFile(): CentralFile {
     fs.writeFileSync(CENTRAL_FILE, JSON.stringify(fallback, null, 2));
     return fallback;
   }
-  return JSON.parse(fs.readFileSync(CENTRAL_FILE, "utf8")) as CentralFile;
+  const parsed: unknown = JSON.parse(fs.readFileSync(CENTRAL_FILE, "utf8"));
+  if (!isRecord(parsed)) {
+    return { version: "1.0.0", lastUpdated: new Date().toISOString(), connections: [] };
+  }
+  const rawConnections: unknown[] = isUnknownArray(parsed["connections"]) ? parsed["connections"] : [];
+  return {
+    version: asOptStr(parsed["version"]) ?? "1.0.0",
+    lastUpdated: asOptStr(parsed["lastUpdated"]) ?? new Date().toISOString(),
+    connections: rawConnections
+      .map((item: unknown) => parseRawConnection(item, repoRoot))
+      .filter((conn): conn is Connection => conn !== null),
+  };
 }
 
-function normalizeConnection(raw: Partial<Connection>, projectPath: string): Connection | null {
+function normalizeConnection(raw: Partial<{ [K in keyof Connection]: Connection[K] | undefined }>, projectPath: string): Connection | null {
   const host = raw.host?.trim();
   const username = raw.username?.trim();
   if (!host || !username) {
@@ -69,10 +120,11 @@ function parseLocalFile(projectPath: string): Connection[] {
     return [];
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(localPath, "utf8")) as { connections?: Partial<Connection>[] };
-    return (parsed.connections ?? [])
-      .map((conn) => normalizeConnection(conn, projectPath))
-      .filter((conn): conn is Connection => Boolean(conn));
+    const parsed: unknown = JSON.parse(fs.readFileSync(localPath, "utf8"));
+    const rawConnections: unknown[] = isRecord(parsed) && isUnknownArray(parsed["connections"]) ? parsed["connections"] : [];
+    return rawConnections
+      .map((conn: unknown) => parseRawConnection(conn, projectPath))
+      .filter((conn): conn is Connection => conn !== null);
   } catch (error) {
     console.warn(`⚠️  Impossible de lire ${localPath}: ${String(error)}`);
     return [];
@@ -102,14 +154,14 @@ function mergeConnections(central: CentralFile, additions: Connection[]) {
       changed = true;
     }
 
-    const fields: (keyof Connection)[] = ["host", "port", "username", "authMethod", "privateKeyPath", "passwordHint", "passphraseHint", "description"];
-    for (const field of fields) {
-      const incomingValue = incoming[field];
-      if (incomingValue && !current[field]) {
-        current[field] = incomingValue as unknown;
-        changed = true;
-      }
-    }
+    if (incoming.host && !current.host) { current.host = incoming.host; changed = true; }
+    if (incoming.port !== undefined && current.port === undefined) { current.port = incoming.port; changed = true; }
+    if (incoming.username && !current.username) { current.username = incoming.username; changed = true; }
+    if (incoming.authMethod && !current.authMethod) { current.authMethod = incoming.authMethod; changed = true; }
+    if (incoming.privateKeyPath && !current.privateKeyPath) { current.privateKeyPath = incoming.privateKeyPath; changed = true; }
+    if (incoming.passwordHint && !current.passwordHint) { current.passwordHint = incoming.passwordHint; changed = true; }
+    if (incoming.passphraseHint && !current.passphraseHint) { current.passphraseHint = incoming.passphraseHint; changed = true; }
+    if (incoming.description && !current.description) { current.description = incoming.description; changed = true; }
 
     if (incoming.tags && incoming.tags.length) {
       const tags = new Set([...(current.tags ?? []), ...incoming.tags]);

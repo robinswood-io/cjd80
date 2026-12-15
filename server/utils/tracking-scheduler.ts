@@ -18,13 +18,13 @@ let isRunning = false;
  */
 export function startTrackingAlertsGeneration(intervalMinutes: number = 1440): void {
   // Ne pas démarrer en mode test ou si déjà en cours
-  if (process.env.NODE_ENV === 'test' || process.env.DISABLE_TRACKING_SCHEDULER === '1' || isRunning) {
+  if (process.env.NODE_ENV === 'test' || process.env['DISABLE_TRACKING_SCHEDULER'] === '1' || isRunning) {
     if (process.env.NODE_ENV !== 'test') {
       logger.info('Tracking alerts scheduler désactivé ou déjà en cours', {
         metadata: {
           service: 'TrackingScheduler',
           operation: 'start',
-          disabled: process.env.DISABLE_TRACKING_SCHEDULER === '1',
+          disabled: process.env['DISABLE_TRACKING_SCHEDULER'] === '1',
           alreadyRunning: isRunning
         }
       });
@@ -39,11 +39,11 @@ export function startTrackingAlertsGeneration(intervalMinutes: number = 1440): v
   const intervalMs = intervalMinutes * 60 * 1000;
 
   // Exécuter immédiatement au démarrage
-  generateAlerts();
+  void generateAlerts();
 
   // Planifier les exécutions suivantes
   trackingInterval = setInterval(() => {
-    generateAlerts();
+    void generateAlerts();
   }, intervalMs);
 
   isRunning = true;

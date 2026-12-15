@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type StorageMock = {
-  createSubscriptionRecord: ReturnType<typeof vi.fn<[unknown], Promise<{ success: true; data: { id: string } }>>>;
+  createSubscriptionRecord: ReturnType<typeof vi.fn<(arg0: unknown) => Promise<{ success: true; data: { id: string } }>>>;
 };
 
 describe('FinancialService wave38 lorentz - createSubscription zod-validation branch', () => {
@@ -13,12 +13,12 @@ describe('FinancialService wave38 lorentz - createSubscription zod-validation br
 
   beforeEach(() => {
     storageMock = { createSubscriptionRecord: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws BadRequestException and does not call storage when payload is invalid', async () => {
-    await expect(service.createSubscription(undefined)).rejects.toThrow(BadRequestException);
+    await expectRejection(service.createSubscription(undefined), BadRequestException);
     expect(storageMock.createSubscriptionRecord).not.toHaveBeenCalled();
   });
 });

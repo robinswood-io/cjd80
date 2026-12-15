@@ -7,6 +7,19 @@ import { buttonVariants } from "@/components/ui/button"
 
 export type CalendarProps = React.ComponentProps<typeof DayPicker>
 
+function CalendarChevron({
+  className: iconClassName,
+  orientation,
+}: {
+  className?: string
+  orientation?: "left" | "right" | "up" | "down"
+}) {
+  if (orientation === "right") {
+    return <ChevronRight className={cn("h-4 w-4", iconClassName)} />
+  }
+  return <ChevronLeft className={cn("h-4 w-4", iconClassName)} />
+}
+
 function Calendar({
   className,
   classNames,
@@ -52,12 +65,7 @@ function Calendar({
         ...classNames,
       }}
       components={{
-        Chevron: ({ className: iconClassName, orientation }) => {
-          if (orientation === "right") {
-            return <ChevronRight className={cn("h-4 w-4", iconClassName)} />
-          }
-          return <ChevronLeft className={cn("h-4 w-4", iconClassName)} />
-        },
+        Chevron: CalendarChevron,
       }}
       {...props}
     />

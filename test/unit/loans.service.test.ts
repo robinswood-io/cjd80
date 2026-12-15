@@ -1,6 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-const mockStorage = {
+type LoansStorageStub = {
+  getLoanItems: ReturnType<typeof vi.fn>;
+  createLoanItem: ReturnType<typeof vi.fn>;
+  getLoanItem: ReturnType<typeof vi.fn>;
+  updateLoanItem: ReturnType<typeof vi.fn>;
+  updateLoanItemStatus: ReturnType<typeof vi.fn>;
+  deleteLoanItem: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: LoansStorageStub = {
   getLoanItems: vi.fn(),
   createLoanItem: vi.fn(),
   getLoanItem: vi.fn(),
@@ -12,25 +22,49 @@ const mockStorage = {
 const mockStorageService = { storage: mockStorage };
 const mockMinIOService = { uploadFile: vi.fn(), deleteFile: vi.fn() };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageResponse = {
+  success: boolean;
+  data?: unknown;
+  url?: string;
+};
+
+type LoanItemsPageResponse = {
+  success: boolean;
+  data: {
+    data: unknown[];
+    total: number;
+  };
+};
+
+function requireStorageResponse(value: unknown): StorageResponse {
+  if (!hasObjectKeys<StorageResponse>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
 
 class LoansService {
-  constructor(private storageService: unknown, private minioService: unknown) {}
+  constructor(
+    private readonly storageService: { storage: LoansStorageStub },
+    private readonly minioService: typeof mockMinIOService,
+  ) {}
 
-  async getLoanItems(page = 1, limit = 20, search?: string) {
-    return this.storageService.storage.getLoanItems({ page, limit, search });
+  async getLoanItems(page = 1, limit = 20, search?: string): Promise<LoanItemsPageResponse> {
+    const raw: unknown = await this.storageService.storage.getLoanItems({ page, limit, search });
+    if (!hasObjectKeys<LoanItemsPageResponse>(raw, ['success', 'data'])) {
+      throw new Error('Unexpected loan items response');
+    }
+    return raw;
   }
 
-  async createLoanItem(data: unknown) {
+  async createLoanItem(data: { name?: string; description?: string; lenderName?: string; lenderEmail?: string }): Promise<StorageResponse> {
     if (!data.name || !data.lenderName || !data.lenderEmail) {
       throw new Error('Name, lender name, and email are required');
     }
-    return this.storageService.storage.createLoanItem(data);
+    return requireStorageResponse(await this.storageService.storage.createLoanItem(data));
   }
 
-  async updateLoanItemStatus(id: string, status: string) {
+  async updateLoanItemStatus(id: string, status: string): Promise<unknown> {
     const validStatuses = ['available', 'borrowed', 'returned', 'damaged', 'lost'];
     if (!validStatuses.includes(status)) {
       throw new Error('Invalid loan status');
@@ -38,8 +72,8 @@ class LoansService {
     return this.storageService.storage.updateLoanItemStatus(id, status);
   }
 
-  async uploadLoanItemImage(id: string, file: unknown) {
-    const result = await this.minioService.uploadFile(file);
+  async uploadLoanItemImage(id: string, file: unknown): Promise<unknown> {
+    const result = requireStorageResponse(await this.minioService.uploadFile(file));
     if (result.success) {
       return this.storageService.storage.updateLoanItem(id, { imageUrl: result.url });
     }
@@ -94,13 +128,17 @@ describe('LoansService', () => {
     });
 
     it('should reject loan item without name', async () => {
-      await expect(loansService.createLoanItem({ lenderName: 'John', lenderEmail: 'john@example.com' }))
-        .rejects.toThrow('Name, lender name, and email are required');
+      await expectRejection(
+        loansService.createLoanItem({ lenderName: 'John', lenderEmail: 'john@example.com' }),
+        'Name, lender name, and email are required',
+      );
     });
 
     it('should reject loan item without lender info', async () => {
-      await expect(loansService.createLoanItem({ name: 'Projector' }))
-        .rejects.toThrow('Name, lender name, and email are required');
+      await expectRejection(
+        loansService.createLoanItem({ name: 'Projector' }),
+        'Name, lender name, and email are required',
+      );
     });
   });
 
@@ -114,15 +152,15 @@ describe('LoansService', () => {
     });
 
     it('should reject invalid status', async () => {
-      await expect(loansService.updateLoanItemStatus('1', 'invalid'))
-        .rejects.toThrow('Invalid loan status');
+      await expectRejection(loansService.updateLoanItemStatus('1', 'invalid'), 'Invalid loan status');
     });
 
     const validStatuses = ['available', 'borrowed', 'returned', 'damaged', 'lost'];
     validStatuses.forEach((status) => {
       it(`should accept ${status} status`, async () => {
         mockStorage.updateLoanItemStatus.mockResolvedValue({ success: true });
-        await expect(loansService.updateLoanItemStatus('1', status)).resolves.not.toThrow();
+        await loansService.updateLoanItemStatus('1', status);
+        expect(mockStorage.updateLoanItemStatus).toHaveBeenCalledWith('1', status);
       });
     });
   });
@@ -133,7 +171,7 @@ describe('LoansService', () => {
       mockMinIOService.uploadFile.mockResolvedValue({ success: true, url: 'http://minio/image.png' });
       mockStorage.updateLoanItem.mockResolvedValue({ success: true, data: { id: '1', imageUrl: 'http://minio/image.png' } });
 
-      const result = await loansService.uploadLoanItemImage('1', mockFile);
+      await loansService.uploadLoanItemImage('1', mockFile);
 
       expect(mockMinIOService.uploadFile).toHaveBeenCalledWith(mockFile);
       expect(mockStorage.updateLoanItem).toHaveBeenCalledWith('1', { imageUrl: 'http://minio/image.png' });
@@ -142,8 +180,7 @@ describe('LoansService', () => {
     it('should throw error on upload failure', async () => {
       mockMinIOService.uploadFile.mockResolvedValue({ success: false });
 
-      await expect(loansService.uploadLoanItemImage('1', {}))
-        .rejects.toThrow('Failed to upload image');
+      await expectRejection(loansService.uploadLoanItemImage('1', {}), 'Failed to upload image');
     });
   });
 });

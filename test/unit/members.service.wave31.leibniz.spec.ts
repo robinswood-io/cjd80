@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave31 Leibniz - MembersService.getMemberOwnershipHistory unknown error fallback', () => {
   let service: MembersService;
@@ -9,12 +9,12 @@ describe('Wave31 Leibniz - MembersService.getMemberOwnershipHistory unknown erro
 
   beforeEach(() => {
     historyMock = vi.fn().mockResolvedValue({ success: false });
-    const mockedStorage = { instance: { getMemberOwnershipHistory: historyMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ getMemberOwnershipHistory: historyMock });
     service = new MembersService(mockedStorage);
   });
 
   it('throws BadRequestException when storage fails without explicit error', async () => {
-    await expect(service.getMemberOwnershipHistory('member@example.com')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.getMemberOwnershipHistory('member@example.com'), BadRequestException);
     expect(historyMock).toHaveBeenCalledWith('member@example.com');
   });
 });

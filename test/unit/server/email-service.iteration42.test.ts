@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, createMockIStorage, expectAny, expectObjectContaining, getPrivateProperty, loadIsolatedModule } from '../../utils/bun-test-compat';
 import type { IStorage } from '../../../server/storage';
 
 type EmailConfigData = {
   host: string;
   port: number;
-  secure?: boolean;
+  secure?: boolean | undefined;
   username: string;
   password: string;
   fromName?: string;
@@ -61,7 +61,7 @@ type EmailServiceJsModule = {
   emailService: EmailServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const nodemailerModulePath = cjsRequire.resolve('nodemailer');
 const brandingModulePath = cjsRequire.resolve('../../../lib/config/branding-core.js');
@@ -83,9 +83,9 @@ const originalEnv = { ...process.env };
 let nodemailerMockMode: 'cjs' | 'esmodule' = 'cjs';
 
 const makeStorage = (result: EmailConfigResult): IStorage => {
-  return {
-    getEmailConfig: vi.fn(async () => result),
-  } as unknown as IStorage;
+  const storage = createMockIStorage();
+  Reflect.set(storage, 'getEmailConfig', vi.fn(async () => result));
+  return storage;
 };
 
 const primeModuleCache = (): void => {
@@ -146,20 +146,20 @@ const primeModuleCache = (): void => {
 const loadEmailService = (): EmailServiceLike => {
   primeModuleCache();
   delete cjsRequire.cache[emailServiceModulePath];
-  const module = cjsRequire(emailServiceModulePath) as EmailServiceJsModule;
+  const module = loadIsolatedModule<EmailServiceJsModule>(cjsRequire, emailServiceModulePath, ['emailService']);
   return module.emailService;
 };
 
 describe('server/email-service.js (iteration 42)', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
-    delete process.env.SMTP_HOST;
-    delete process.env.SMTP_PORT;
-    delete process.env.SMTP_SECURE;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASSWORD;
-    delete process.env.SMTP_FROM_NAME;
-    delete process.env.SMTP_FROM_EMAIL;
+    delete process.env['SMTP_HOST'];
+    delete process.env['SMTP_PORT'];
+    delete process.env['SMTP_SECURE'];
+    delete process.env['SMTP_USER'];
+    delete process.env['SMTP_PASSWORD'];
+    delete process.env['SMTP_FROM_NAME'];
+    delete process.env['SMTP_FROM_EMAIL'];
 
     verifyMock.mockReset();
     sendMailMock.mockReset();
@@ -202,8 +202,8 @@ describe('server/email-service.js (iteration 42)', () => {
   });
 
   it('verifyConnection capture les erreurs SMTP et loggue un message', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -218,13 +218,13 @@ describe('server/email-service.js (iteration 42)', () => {
     expect(result).toBe(false);
     expect(loggerMock.error).toHaveBeenCalledWith(
       '[Email] Erreur de connexion SMTP',
-      expect.objectContaining({ error: expect.any(Error) }),
+      expectObjectContaining({ error: expectAny(Error) }),
     );
   });
 
   it('testConnection retourne success=true quand verify passe', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: true, data: null });
@@ -268,9 +268,9 @@ describe('server/email-service.js (iteration 42)', () => {
 
     emailService.setStorage(storage);
     await emailService.reloadConfig();
-    const emailServiceWithConfig = emailService as unknown as { config: { fromEmail?: string; fromName?: string } };
-    emailServiceWithConfig.config.fromEmail = '';
-    emailServiceWithConfig.config.fromName = '';
+    const emailServiceConfig = asRecord(getPrivateProperty(emailService, 'config'));
+    emailServiceConfig['fromEmail'] = '';
+    emailServiceConfig['fromName'] = '';
 
     await emailService.sendEmail({
       to: ['User@example.com'],
@@ -290,13 +290,13 @@ describe('server/email-service.js (iteration 42)', () => {
   });
 
   it('reloadConfig initialise SMTP depuis les variables d’environnement quand storage est absent', async () => {
-    process.env.SMTP_HOST = 'env.smtp.local';
-    process.env.SMTP_PORT = '2526';
-    process.env.SMTP_SECURE = 'false';
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
-    process.env.SMTP_FROM_NAME = 'Env Sender';
-    process.env.SMTP_FROM_EMAIL = 'env.sender@example.com';
+    process.env['SMTP_HOST'] = 'env.smtp.local';
+    process.env['SMTP_PORT'] = '2526';
+    process.env['SMTP_SECURE'] = 'false';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
+    process.env['SMTP_FROM_NAME'] = 'Env Sender';
+    process.env['SMTP_FROM_EMAIL'] = 'env.sender@example.com';
 
     const emailService = loadEmailService();
     await emailService.reloadConfig();
@@ -316,8 +316,8 @@ describe('server/email-service.js (iteration 42)', () => {
 
   it('supporte un export nodemailer de type __esModule', async () => {
     nodemailerMockMode = 'esmodule';
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     await emailService.reloadConfig();
@@ -326,11 +326,11 @@ describe('server/email-service.js (iteration 42)', () => {
   });
 
   it('fallback sur env + log warning quand la config DB échoue', async () => {
-    process.env.SMTP_HOST = 'fallback.smtp.local';
-    process.env.SMTP_PORT = '587';
-    process.env.SMTP_SECURE = 'true';
-    process.env.SMTP_USER = 'fallback-user';
-    process.env.SMTP_PASSWORD = 'fallback-pass';
+    process.env['SMTP_HOST'] = 'fallback.smtp.local';
+    process.env['SMTP_PORT'] = '587';
+    process.env['SMTP_SECURE'] = 'true';
+    process.env['SMTP_USER'] = 'fallback-user';
+    process.env['SMTP_PASSWORD'] = 'fallback-pass';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: false, error: new Error('db down') });
@@ -352,8 +352,8 @@ describe('server/email-service.js (iteration 42)', () => {
   });
 
   it('normalise les destinataires (trim/lowercase/dedup) avant envoi', async () => {
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
 
     const emailService = loadEmailService();
     await emailService.reloadConfig();

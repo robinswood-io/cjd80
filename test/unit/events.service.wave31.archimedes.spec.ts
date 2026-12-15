@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'bun:test';
 import { EventsService } from '../../server/src/events/events.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
+import { FederationService } from '../../server/src/federation/federation.service';
 
 describe('EventsService wave31 archimedes', () => {
   it('forwards default pagination to storage in getEvents', async () => {
@@ -9,17 +11,17 @@ describe('EventsService wave31 archimedes', () => {
       total: 1,
     }));
 
-    const storageService = {
-      instance: {
+    const storageService = createStubbedStorageService({
         getEvents: getEventsMock,
-      },
-    };
+      });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.getEvents();
 
-    expect(result).toEqual({
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({
       success: true,
       data: [{ id: 'evt-wave31' }],
       total: 1,

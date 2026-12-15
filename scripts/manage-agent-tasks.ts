@@ -5,9 +5,9 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { fileURLToPath } from "url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DOCS_DIR = path.join(__dirname, "..", "docs");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const DOCS_DIR = path.join(currentDirname, "..", "docs");
 const TASKS_FILE = path.join(DOCS_DIR, "AGENT_TASKS_QUEUE.json");
 const EVENTS_FILE = path.join(DOCS_DIR, "AGENT_EVENTS.json");
 
@@ -18,35 +18,59 @@ type Role = "architect" | "developer" | "tester" | "analyst" | "coordinator";
 interface TaskEntry {
   id: string;
   title: string;
-  description?: string;
-  projectPath?: string | null;
+  description?: string | undefined;
+  projectPath?: string | null | undefined;
   role: Role;
   priority: Priority;
   status: TaskStatus;
   createdAt: string;
   updatedAt: string;
-  completedAt?: string;
-  notes?: string;
-  dueAt?: string | null;
-  slaHours?: number | null;
-  dependencies?: string[];
-  labels?: string[];
+  completedAt?: string | undefined;
+  notes?: string | undefined;
+  dueAt?: string | null | undefined;
+  slaHours?: number | null | undefined;
+  dependencies?: string[] | undefined;
+  labels?: string[] | undefined;
 }
 
 interface CliOptions {
   action: "list" | "add" | "update" | "complete" | "clear";
-  id?: string;
-  title?: string;
-  description?: string;
-  role?: Role;
-  priority?: Priority;
-  project?: string;
-  status?: TaskStatus;
-  notes?: string;
-  due?: string;
-  sla?: number;
-  depends?: string[];
-  labels?: string[];
+  id?: string | undefined;
+  title?: string | undefined;
+  description?: string | undefined;
+  role?: Role | undefined;
+  priority?: Priority | undefined;
+  project?: string | undefined;
+  status?: TaskStatus | undefined;
+  notes?: string | undefined;
+  due?: string | undefined;
+  sla?: number | undefined;
+  depends?: string[] | undefined;
+  labels?: string[] | undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isTaskRole(value: unknown): value is Role {
+  return value === "architect" || value === "developer" || value === "tester" || value === "analyst" || value === "coordinator";
+}
+
+function isTaskPriority(value: unknown): value is Priority {
+  return value === "high" || value === "medium" || value === "low";
+}
+
+function isTaskStatus(value: unknown): value is TaskStatus {
+  return value === "pending" || value === "in-progress" || value === "completed" || value === "blocked" || value === "failed";
+}
+
+function isCliAction(value: unknown): value is CliOptions["action"] {
+  return value === "list" || value === "add" || value === "update" || value === "complete" || value === "clear";
 }
 
 function parseArgs(): CliOptions {
@@ -57,8 +81,9 @@ function parseArgs(): CliOptions {
   for (const arg of args) {
     if (arg.startsWith("--")) {
       const [key, value] = arg.replace(/^--/, "").split("=");
+      if (!key) continue;
       if (key === "action") {
-        action = (value as CliOptions["action"]) ?? "list";
+        action = isCliAction(value) ? value : "list";
       } else {
         opts[key] = value ?? "";
       }
@@ -73,26 +98,25 @@ function parseArgs(): CliOptions {
 
   return {
     action,
-    id: opts.id,
-    title: opts.title,
-    description: opts.description,
-    role: (opts.role as Role) ?? undefined,
-    priority: (opts.priority as Priority) ?? undefined,
-    project: opts.project,
-    status: (opts.status as TaskStatus) ?? undefined,
-    notes: opts.notes,
-    due: opts.due,
-    sla: opts.sla ? Number(opts.sla) : undefined,
-    depends: parseList(opts.depends),
-    labels: parseList(opts.labels),
+    id: opts["id"],
+    title: opts["title"],
+    description: opts["description"],
+    role: isTaskRole(opts["role"]) ? opts["role"] : undefined,
+    priority: isTaskPriority(opts["priority"]) ? opts["priority"] : undefined,
+    project: opts["project"],
+    status: isTaskStatus(opts["status"]) ? opts["status"] : undefined,
+    notes: opts["notes"],
+    due: opts["due"],
+    sla: opts["sla"] ? Number(opts["sla"]) : undefined,
+    depends: parseList(opts["depends"]),
+    labels: parseList(opts["labels"]),
   };
 }
 
-function loadJson<T>(filePath: string, fallback: T): T {
-  if (!fs.existsSync(filePath)) {
-    return fallback;
-  }
-  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
+function readJsonRecord(filePath: string): Record<string, unknown> | null {
+  if (!fs.existsSync(filePath)) return null;
+  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return isRecord(raw) ? raw : null;
 }
 
 function saveJson(filePath: string, data: unknown) {
@@ -100,32 +124,30 @@ function saveJson(filePath: string, data: unknown) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
 }
 
-function updateEvents(event: { type: string; role?: string; detail?: string; payload?: Record<string, unknown> }) {
-  const data = loadJson<{
-    version: string;
-    lastUpdated: string;
-    events: unknown[];
+function updateEvents(event: { type: string; role?: string; detail?: string; payload?: unknown }) {
+  const raw = readJsonRecord(EVENTS_FILE);
+  const rawMeta = raw && isRecord(raw["metadata"]) ? raw["metadata"] : {};
+  const toNumMap = (val: unknown): Record<string, number> => {
+    if (!isRecord(val)) return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (typeof v === "number") out[k] = v;
+    }
+    return out;
+  };
+  const data = {
+    version: raw && typeof raw["version"] === "string" ? raw["version"] : "1.0.0",
+    lastUpdated: raw && typeof raw["lastUpdated"] === "string" ? raw["lastUpdated"] : new Date().toISOString(),
+    events: raw && isUnknownArray(raw["events"]) ? [...raw["events"]] : [],
     metadata: {
-      totalEvents: number;
-      eventsByType: Record<string, number>;
-      eventsByRole: Record<string, number>;
-      eventsBySeverity: Record<string, number>;
-      lastEventId: string | null;
-      lastEventTimestamp: string | null;
-    };
-  }>(EVENTS_FILE, {
-    version: "1.0.0",
-    lastUpdated: new Date().toISOString(),
-    events: [],
-    metadata: {
-      totalEvents: 0,
-      eventsByType: {},
-      eventsByRole: {},
-      eventsBySeverity: {},
-      lastEventId: null,
-      lastEventTimestamp: null,
+      totalEvents: typeof rawMeta["totalEvents"] === "number" ? rawMeta["totalEvents"] : 0,
+      eventsByType: toNumMap(rawMeta["eventsByType"]),
+      eventsByRole: toNumMap(rawMeta["eventsByRole"]),
+      eventsBySeverity: toNumMap(rawMeta["eventsBySeverity"]),
+      lastEventId: typeof rawMeta["lastEventId"] === "string" ? rawMeta["lastEventId"] : null,
+      lastEventTimestamp: typeof rawMeta["lastEventTimestamp"] === "string" ? rawMeta["lastEventTimestamp"] : null,
     },
-  });
+  };
 
   const timestamp = new Date().toISOString();
   const id = `evt-${timestamp}-${Math.random().toString(36).slice(2, 7)}`;
@@ -285,19 +307,45 @@ function completeTask(task: TaskEntry, options: CliOptions) {
   task.updatedAt = task.completedAt;
 }
 
+function parseTaskEntry(item: unknown): TaskEntry | null {
+  if (!isRecord(item)) return null;
+  if (typeof item["id"] !== "string" || typeof item["title"] !== "string") return null;
+  return {
+    id: item["id"],
+    title: item["title"],
+    description: typeof item["description"] === "string" ? item["description"] : undefined,
+    projectPath: typeof item["projectPath"] === "string" || item["projectPath"] === null ? item["projectPath"] : undefined,
+    role: isTaskRole(item["role"]) ? item["role"] : "developer",
+    priority: isTaskPriority(item["priority"]) ? item["priority"] : "medium",
+    status: isTaskStatus(item["status"]) ? item["status"] : "pending",
+    createdAt: typeof item["createdAt"] === "string" ? item["createdAt"] : new Date().toISOString(),
+    updatedAt: typeof item["updatedAt"] === "string" ? item["updatedAt"] : new Date().toISOString(),
+    completedAt: typeof item["completedAt"] === "string" ? item["completedAt"] : undefined,
+    notes: typeof item["notes"] === "string" ? item["notes"] : undefined,
+    dueAt: typeof item["dueAt"] === "string" || item["dueAt"] === null ? item["dueAt"] : undefined,
+    slaHours: typeof item["slaHours"] === "number" || item["slaHours"] === null ? item["slaHours"] : undefined,
+    dependencies: Array.isArray(item["dependencies"])
+      ? item["dependencies"].filter((d: unknown): d is string => typeof d === "string")
+      : undefined,
+    labels: Array.isArray(item["labels"])
+      ? item["labels"].filter((l: unknown): l is string => typeof l === "string")
+      : undefined,
+  };
+}
+
 function main() {
   const options = parseArgs();
-  const data = loadJson<{
-    version: string;
-    lastUpdated: string;
-    queue: TaskEntry[];
-    metadata: ReturnType<typeof recalcMetadata>;
-  }>(TASKS_FILE, {
-    version: "2.0.0",
-    lastUpdated: new Date().toISOString(),
-    queue: [],
-    metadata: recalcMetadata([]),
-  });
+  const rawTasks = readJsonRecord(TASKS_FILE);
+  const queue =
+    rawTasks && Array.isArray(rawTasks["queue"])
+      ? rawTasks["queue"].map(parseTaskEntry).filter((t): t is TaskEntry => t !== null)
+      : [];
+  const data = {
+    version: rawTasks && typeof rawTasks["version"] === "string" ? rawTasks["version"] : "2.0.0",
+    lastUpdated: rawTasks && typeof rawTasks["lastUpdated"] === "string" ? rawTasks["lastUpdated"] : new Date().toISOString(),
+    queue,
+    metadata: recalcMetadata(queue),
+  };
 
   const now = new Date().toISOString();
 
@@ -368,7 +416,7 @@ function main() {
       return;
     }
     default:
-      console.error(`Action inconnue: ${options.action}`);
+      console.error(`Action inconnue: ${String(options.action)}`);
       process.exit(1);
   }
 }

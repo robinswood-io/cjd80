@@ -2,6 +2,12 @@
 import { access } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+/**
+ * @param {string} specifier
+ * @param {{ parentURL?: string | undefined }} context
+ * @param {(specifier: string, context: { parentURL?: string | undefined }) => Promise<{ url: string; shortCircuit?: boolean }>} nextResolve
+ * @returns {Promise<{ url: string; shortCircuit?: boolean }>}
+ */
 export async function resolve(specifier, context, nextResolve) {
   // Map @shared/* to compiled dist/shared/* outputs
   if (specifier.startsWith('@shared/')) {

@@ -7,7 +7,8 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 
 async function runMigrations() {
-  if (!process.env.DATABASE_URL) {
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (!databaseUrl) {
     console.error('❌ DATABASE_URL not configured');
     process.exit(1);
   }
@@ -15,7 +16,7 @@ async function runMigrations() {
   console.log('🔄 Running database migrations...');
 
   // Connection for migrations
-  const migrationClient = postgres(process.env.DATABASE_URL, { max: 1 });
+  const migrationClient = postgres(databaseUrl, { max: 1 });
   const db = drizzle(migrationClient);
 
   try {
@@ -29,4 +30,4 @@ async function runMigrations() {
   }
 }
 
-runMigrations();
+void runMigrations();

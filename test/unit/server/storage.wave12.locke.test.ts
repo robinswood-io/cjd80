@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -28,7 +28,8 @@ describe('server/storage.js wave12 locke', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(approvedAdmin);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(approvedAdmin);
     }
   });
 });

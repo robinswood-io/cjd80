@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = {
   success: boolean;
@@ -98,7 +98,7 @@ type PreparedDeps = {
   };
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
@@ -192,13 +192,13 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js - iteration 38 targeted uncovered branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('notifyNewIdea hits catch branch when idea template creation throws', async () => {
@@ -216,7 +216,7 @@ describe('server/email-notification-service.js - iteration 38 targeted uncovered
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('Erreur notification idée');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('Erreur notification idée');
     expect(deps.loggerMock.error).toHaveBeenCalledWith(
       '[Email Notifications] Erreur notification nouvelle idée',
       expect.objectContaining({ title: 'Idée crash template' }),
@@ -241,7 +241,7 @@ describe('server/email-notification-service.js - iteration 38 targeted uncovered
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('Erreur notification proposition membre');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('Erreur notification proposition membre');
     expect(deps.emailServiceMock.sendEmail).not.toHaveBeenCalled();
   });
 
@@ -277,6 +277,6 @@ describe('server/email-notification-service.js - iteration 38 targeted uncovered
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('Unknown error');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('Unknown error');
   });
 });

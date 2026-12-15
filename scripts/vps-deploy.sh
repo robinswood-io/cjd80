@@ -255,11 +255,9 @@ if [ "$HEALTH_CHECK_PASSED" = true ]; then
         sleep 10
         
         # Vérifier si Traefik a détecté la route (via l'API Traefik si disponible)
-        TRAEFIK_ROUTE_DETECTED=false
         if docker ps | grep -q "traefik"; then
             # Vérifier via l'API Traefik (port 8080 par défaut)
             if docker exec traefik wget -q -O- http://localhost:8080/api/http/routers 2>/dev/null | grep -q "cjd80"; then
-                TRAEFIK_ROUTE_DETECTED=true
                 echo "✅ Route cjd80 détectée dans Traefik"
             else
                 echo "⚠️  Route cjd80 non détectée dans Traefik"
@@ -277,7 +275,6 @@ if [ "$HEALTH_CHECK_PASSED" = true ]; then
                 
                 # Vérifier à nouveau
                 if docker exec traefik wget -q -O- http://localhost:8080/api/http/routers 2>/dev/null | grep -q "cjd80"; then
-                    TRAEFIK_ROUTE_DETECTED=true
                     echo "   ✅ Route cjd80 maintenant détectée dans Traefik"
                 else
                     echo "   ⚠️  Route toujours non détectée après redémarrage"

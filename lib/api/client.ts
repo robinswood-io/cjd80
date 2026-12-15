@@ -14,12 +14,19 @@ export class ApiError extends Error {
   }
 }
 
-interface FetchOptions extends RequestInit {
-  params?: Record<string, string | number | boolean | undefined>;
+type PayloadGuard<T> = (value: unknown) => value is T;
+
+interface FetchOptions<T = unknown> extends RequestInit {
+  params?: Record<string, string | number | boolean | null | undefined>;
+  validate?: PayloadGuard<T> | undefined;
 }
 
-async function fetchApi<T>(endpoint: string, options: FetchOptions = {}): Promise<T> {
-  const { params, ...fetchOptions } = options;
+function isJsonPayload<T>(value: unknown, validate?: PayloadGuard<T>): value is T {
+  return validate ? validate(value) : value !== undefined;
+}
+
+async function fetchApi<T>(endpoint: string, options: FetchOptions<T> = {}): Promise<T> {
+  const { params, validate, ...fetchOptions } = options;
 
   // Build URL with query params
   let url = endpoint;
@@ -36,12 +43,17 @@ async function fetchApi<T>(endpoint: string, options: FetchOptions = {}): Promis
     }
   }
 
+  const headers: HeadersInit =
+    Array.isArray(fetchOptions.headers) || fetchOptions.headers instanceof Headers
+      ? fetchOptions.headers
+      : {
+          'Content-Type': 'application/json',
+          ...(fetchOptions.headers ?? {}),
+        };
+
   const response = await fetch(url, {
     ...fetchOptions,
-    headers: {
-      'Content-Type': 'application/json',
-      ...fetchOptions.headers,
-    },
+    headers,
     credentials: 'include', // Include cookies for session auth
   });
 
@@ -52,8 +64,11 @@ async function fetchApi<T>(endpoint: string, options: FetchOptions = {}): Promis
     } catch {
       errorData = await response.text();
     }
+    const errorMessage = typeof errorData === 'object' && errorData !== null && 'message' in errorData && typeof errorData.message === 'string'
+      ? errorData.message
+      : response.statusText;
     throw new ApiError(
-      (errorData as { message?: string })?.message || response.statusText,
+      errorMessage || response.statusText,
       response.status,
       errorData
     );
@@ -61,34 +76,34 @@ async function fetchApi<T>(endpoint: string, options: FetchOptions = {}): Promis
 
   // Handle empty responses
   const text = await response.text();
-  if (!text) {
-    return {} as T;
+  const parsed: unknown = JSON.parse(text || '{}');
+  if (!isJsonPayload<T>(parsed, validate)) {
+    throw new ApiError('Invalid JSON payload', response.status, parsed);
   }
-
-  return JSON.parse(text) as T;
+  return parsed;
 }
 
 // HTTP method helpers
 export const api = {
-  get: <T>(endpoint: string, params?: Record<string, string | number | boolean | undefined>) =>
-    fetchApi<T>(endpoint, { method: 'GET', params }),
+  get: <T>(endpoint: string, params?: Record<string, string | number | boolean | null | undefined>) =>
+    fetchApi<T>(endpoint, { method: 'GET', ...(params !== undefined ? { params } : {}) }),
 
   post: <T>(endpoint: string, data?: unknown) =>
     fetchApi<T>(endpoint, {
       method: 'POST',
-      body: data ? JSON.stringify(data) : undefined,
+      ...(data ? { body: JSON.stringify(data) } : {}),
     }),
 
   put: <T>(endpoint: string, data?: unknown) =>
     fetchApi<T>(endpoint, {
       method: 'PUT',
-      body: data ? JSON.stringify(data) : undefined,
+      ...(data ? { body: JSON.stringify(data) } : {}),
     }),
 
   patch: <T>(endpoint: string, data?: unknown) =>
     fetchApi<T>(endpoint, {
       method: 'PATCH',
-      body: data ? JSON.stringify(data) : undefined,
+      ...(data ? { body: JSON.stringify(data) } : {}),
     }),
 
   delete: <T>(endpoint: string) =>

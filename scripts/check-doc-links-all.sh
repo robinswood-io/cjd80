@@ -15,12 +15,12 @@ missing=0
 
 for abs_file in "${DOC_FILES[@]}"; do
   if [[ ! -f "$abs_file" ]]; then
-    echo "ERROR: fichier introuvable: ${abs_file#$ROOT_DIR/}"
+    echo "ERROR: fichier introuvable: ${abs_file#"$ROOT_DIR"/}"
     missing=$((missing + 1))
     continue
   fi
 
-  rel_file="${abs_file#$ROOT_DIR/}"
+  rel_file="${abs_file#"$ROOT_DIR"/}"
 
   while IFS= read -r raw_link; do
     link="${raw_link#*](}"

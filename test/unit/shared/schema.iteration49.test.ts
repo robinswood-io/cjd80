@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 49 - stubborn lines and expense schema behavior', () => {
@@ -30,24 +34,24 @@ describe('shared/schema.js iteration 49 - stubborn lines and expense schema beha
 
     expect(tableConfig.foreignKeys).toHaveLength(1);
 
-    const idA = { name: 'iteration49-id-a' } as unknown as typeof originalId;
-    const idB = { name: 'iteration49-id-b' } as unknown as typeof originalId;
+    const idA = { name: 'iteration49-id-a' };
+    const idB = { name: 'iteration49-id-b' };
 
-    schema.financialCategories.id = idA;
+    Reflect.set(schema.financialCategories, 'id', idA);
     const first = foreignKey?.reference();
-    schema.financialCategories.id = idB;
+    Reflect.set(schema.financialCategories, 'id', idB);
     const second = foreignKey?.reference();
-    schema.financialCategories.id = originalId;
+    Reflect.set(schema.financialCategories, 'id', originalId);
     const third = foreignKey?.reference();
 
-    expect(first?.foreignColumns[0]).toBe(idA);
-    expect(second?.foreignColumns[0]).toBe(idB);
+    expect(Object.is(first?.foreignColumns[0], idA)).toBe(true);
+    expect(Object.is(second?.foreignColumns[0], idB)).toBe(true);
     expect(third?.foreignColumns[0]).toBe(originalId);
   });
 
   it('proves lines 1600-1605 by triggering both valid and invalid parse flows', () => {
-    const nativeParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const nativeParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration49-force-catch') {
         throw new EvalError('iteration49 forced');
       }

@@ -1,5 +1,5 @@
 import { BadRequestException, type ArgumentMetadata } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { z } from 'zod';
 
 import { ZodValidationPipe } from './validation.pipe';
@@ -57,7 +57,11 @@ describe('ZodValidationPipe', () => {
         typeof response === 'string'
           ? response
           : typeof response === 'object' && response !== null && 'message' in response
-            ? String(response.message)
+            ? typeof response.message === 'string'
+              ? response.message
+              : Array.isArray(response.message)
+                ? response.message.join(' ')
+                : ''
             : '';
 
       expect(message).toContain('Validation error');

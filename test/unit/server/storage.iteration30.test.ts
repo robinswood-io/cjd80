@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -17,14 +17,6 @@ type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 type BudgetRow = {
   id: string;
@@ -54,7 +46,7 @@ type ForecastRow = {
   createdAt: Date;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -76,7 +68,7 @@ const loggerMock: LoggerMock = {
 };
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -86,7 +78,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -115,24 +107,22 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration 30 budgets/expenses/forecasts branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -290,14 +280,16 @@ describe('server/storage.js - iteration 30 budgets/expenses/forecasts branches',
     if (result.success) {
       expect(result.data.totalBudgets).toBe(3);
       expect(result.data.totalAmount).toBe(6000);
-      expect(result.data.byCategory).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.byCategory,
+        expectArrayContaining([
           { category: 'ops', count: 2, totalAmount: 3000 },
           { category: 'marketing', count: 1, totalAmount: 3000 },
         ]),
       );
-      expect(result.data.byPeriod).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.byPeriod,
+        expectArrayContaining([
           { period: 'month-2026', count: 2, totalAmount: 3000 },
           { period: 'quarter-2026', count: 1, totalAmount: 3000 },
         ]),
@@ -398,14 +390,16 @@ describe('server/storage.js - iteration 30 budgets/expenses/forecasts branches',
     if (result.success) {
       expect(result.data.totalExpenses).toBe(3);
       expect(result.data.totalAmount).toBe(2700);
-      expect(result.data.byCategory).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.byCategory,
+        expectArrayContaining([
           { category: 'ops', count: 2, totalAmount: 2000 },
           { category: 'travel', count: 1, totalAmount: 700 },
         ]),
       );
-      expect(result.data.byPeriod).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.byPeriod,
+        expectArrayContaining([
           { period: '2026-01', count: 2, totalAmount: 2000 },
           { period: '2026-02', count: 1, totalAmount: 700 },
         ]),
@@ -440,7 +434,7 @@ describe('server/storage.js - iteration 30 budgets/expenses/forecasts branches',
       }),
     });
 
-    const result = await storage.updateForecast('f-1', { amountInCents: 11111 });
+    const result = await storage.updateForecast('f-1', { forecastedAmountInCents: 11111 });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -464,9 +458,11 @@ describe('server/storage.js - iteration 30 budgets/expenses/forecasts branches',
       period: 'month',
       year: 2026,
       category: 'ops',
-      amountInCents: 10000,
-      confidenceLevel: 'high',
+      forecastedAmountInCents: 10000,
+      confidence: 'high',
+      basedOn: 'estimate',
       notes: 'plan',
+      createdBy: 'admin@example.com',
     });
 
     expect(result.success).toBe(false);

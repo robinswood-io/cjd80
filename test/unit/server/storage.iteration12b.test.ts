@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -27,18 +27,16 @@ type TrackingAlertRow = {
   resolvedAt: Date | null;
 };
 
-type SelectFromWhereChain<T> = {
-  from: (_table: unknown) => {
-    where: (_criteria: unknown) => Promise<T[]>;
+type DynamicQuery<T> = {
+  where?: (_criteria: unknown) => {
+    orderBy: (_ordering: unknown) => Promise<T[]>;
   };
+  orderBy?: (_ordering: unknown) => Promise<T[]>;
 };
 
 type SelectFromChain = {
   from: (_table: unknown) => {
-    where?: (_criteria: unknown) => {
-      orderBy: (_ordering: unknown) => Promise<TrackingMetricRow[]>;
-    };
-    orderBy?: (_ordering: unknown) => Promise<TrackingMetricRow[]>;
+    $dynamic: () => DynamicQuery<TrackingMetricRow>;
   };
 };
 
@@ -62,7 +60,7 @@ type DbMock = {
   update: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -121,23 +119,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 12b tracking guards/fallback/errors', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -174,20 +170,22 @@ describe('server/storage.js - iteration 12b tracking guards/fallback/errors', ()
     const result = await storage.createTrackingMetric({
       entityType: 'member',
       entityId: 'm-1',
-      metricType: 'followup',
+      entityEmail: 'm1@example.com',
+      metricType: 'contact',
     });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inserted);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inserted);
     }
 
-    const payload = capturedValues as Record<string, unknown>;
-    expect(payload.metricValue).toBeNull();
-    expect(payload.metricData).toBeNull();
-    expect(payload.description).toBeNull();
-    expect(payload.recordedBy).toBeNull();
-    expect(payload.recordedAt).toBeInstanceOf(Date);
+    const payload = asRecord(capturedValues);
+    expect(payload['metricValue']).toBeNull();
+    expect(payload['metricData']).toBeNull();
+    expect(payload['description']).toBeNull();
+    expect(payload['recordedBy']).toBeNull();
+    expect(payload['recordedAt']).toBeInstanceOf(Date);
   });
 
   it('getTrackingMetrics uses where + orderBy chain when filters are provided', async () => {
@@ -213,7 +211,9 @@ describe('server/storage.js - iteration 12b tracking guards/fallback/errors', ()
     mockDb.select.mockImplementationOnce(
       (): SelectFromChain => ({
         from: (_table: unknown) => ({
-          where: whereSpy,
+          $dynamic: () => ({
+            where: whereSpy,
+          }),
         }),
       }),
     );
@@ -226,7 +226,8 @@ describe('server/storage.js - iteration 12b tracking guards/fallback/errors', ()
     expect(whereSpy).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
   });
 
@@ -308,14 +309,15 @@ describe('server/storage.js - iteration 12b tracking guards/fallback/errors', ()
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
 
-    const setPayload = capturedSetPayload as Record<string, unknown>;
-    expect(setPayload.isRead).toBe(true);
-    expect(setPayload.isResolved).toBe(true);
-    expect(setPayload.resolvedBy).toBe('admin@example.com');
-    expect(setPayload.resolvedAt).toBeInstanceOf(Date);
+    const setPayload = asRecord(capturedSetPayload);
+    expect(setPayload['isRead']).toBe(true);
+    expect(setPayload['isResolved']).toBe(true);
+    expect(setPayload['resolvedBy']).toBe('admin@example.com');
+    expect(setPayload['resolvedAt']).toBeInstanceOf(Date);
   });
 
   it('createTrackingAlert wraps insert errors into DatabaseError', async () => {
@@ -335,6 +337,7 @@ describe('server/storage.js - iteration 12b tracking guards/fallback/errors', ()
     const result = await storage.createTrackingAlert({
       entityType: 'member',
       entityId: 'm-3',
+      entityEmail: 'm3@example.com',
       alertType: 'stale',
       title: 'Alert',
       message: 'Alert message',

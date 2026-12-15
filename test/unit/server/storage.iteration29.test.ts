@@ -1,26 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectAny, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeProposeMemberInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
-
-type MemberRow = {
-  email: string;
-  firstName: string;
-  lastName: string;
-  status?: string;
-  proposedBy?: string | null;
-};
-
-type ProposeMemberInput = {
-  email: string;
-  firstName: string;
-  lastName: string;
-  company?: string;
-  phone?: string;
-  role?: string;
-  notes?: string;
-  proposedBy?: string;
-};
 
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
@@ -29,7 +11,7 @@ type DbMock = {
   update: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -90,23 +72,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 29 member branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -122,12 +102,12 @@ describe('server/storage.js - iteration 29 member branches', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.proposeMember({
+    const result = await storage.proposeMember(makeProposeMemberInput({
       email: 'proposal-select-error@komuno.test',
       firstName: 'Lina',
       lastName: 'Select',
       proposedBy: 'admin@komuno.test',
-    } as ProposeMemberInput);
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -137,7 +117,7 @@ describe('server/storage.js - iteration 29 member branches', () => {
 
     expect(loggerMock.error).toHaveBeenCalledWith('Member proposal failed', {
       email: 'proposal-select-error@komuno.test',
-      error: expect.any(Error),
+      error: expectAny(Error),
     });
   });
 
@@ -159,12 +139,12 @@ describe('server/storage.js - iteration 29 member branches', () => {
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.proposeMember({
+    const result = await storage.proposeMember(makeProposeMemberInput({
       email: 'proposal-insert-error@komuno.test',
       firstName: 'Nora',
       lastName: 'Insert',
       proposedBy: 'admin@komuno.test',
-    } as ProposeMemberInput);
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -174,7 +154,7 @@ describe('server/storage.js - iteration 29 member branches', () => {
 
     expect(loggerMock.error).toHaveBeenCalledWith('Member proposal failed', {
       email: 'proposal-insert-error@komuno.test',
-      error: expect.any(Error),
+      error: expectAny(Error),
     });
   });
 

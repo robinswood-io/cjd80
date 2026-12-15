@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 83', () => {
@@ -26,14 +30,14 @@ describe('shared/schema.js iteration 83', () => {
   it('re-evaluates foreign reference callback after financialCategories.id temporary swap (line 1538)', () => {
     const fk = getTableConfig(schema.financialForecasts).foreignKeys[0];
     const originalId = schema.financialCategories.id;
-    const sentinel = { tag: 'iteration83' } as unknown as typeof originalId;
+    const sentinel = { tag: 'iteration83' };
 
-    schema.financialCategories.id = sentinel;
+    Reflect.set(schema.financialCategories, 'id', sentinel);
     const swappedRef = fk?.reference();
-    schema.financialCategories.id = originalId;
+    Reflect.set(schema.financialCategories, 'id', originalId);
     const restoredRef = fk?.reference();
 
-    expect(swappedRef?.foreignColumns[0]).toBe(sentinel);
+    expect(Object.is(swappedRef?.foreignColumns[0], sentinel)).toBe(true);
     expect(restoredRef?.foreignColumns[0]).toBe(originalId);
   });
 });

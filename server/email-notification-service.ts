@@ -11,27 +11,46 @@ class EmailNotificationService {
   private readonly ADMIN_EMAIL_CACHE_TTL_MS = 60_000;
 
   constructor() {
+    const baseUrl = process.env['BASE_URL'] || 'http://localhost:5000';
     this.context = {
-      baseUrl: process.env.BASE_URL || 'http://localhost:5000',
-      adminDashboardUrl: process.env.BASE_URL ? `${process.env.BASE_URL}/admin` : 'http://localhost:5000/admin',
+      baseUrl,
+      adminDashboardUrl: `${baseUrl}/admin`,
     };
     // Charger le branding depuis la DB au démarrage (async, best-effort)
-    this.loadBranding();
+    void this.loadBranding();
   }
 
   private async loadBranding(): Promise<void> {
     try {
       const result = await storage.getBrandingConfig();
       if (result.success && result.data) {
-        const config = typeof result.data.config === 'string'
+        const rawConfig: unknown = typeof result.data.config === 'string'
           ? JSON.parse(result.data.config)
           : result.data;
+        const asConfigRecord = (value: unknown): Record<string, unknown> | undefined =>
+          typeof value === 'object' && value !== null && !Array.isArray(value)
+            ? Object.fromEntries(Object.entries(value))
+            : undefined;
+        const readNonEmptyString = (
+          record: Record<string, unknown> | undefined,
+          key: string,
+        ): string | undefined => {
+          const val = record?.[key];
+          return typeof val === 'string' && val.length > 0 ? val : undefined;
+        };
+        const parsedConfig = asConfigRecord(rawConfig);
+        const colorsRecord = asConfigRecord(parsedConfig?.['colors']);
+        const appRecord = asConfigRecord(parsedConfig?.['app']);
+        const orgRecord = asConfigRecord(parsedConfig?.['organization']);
+        const primaryColor = readNonEmptyString(colorsRecord, 'primary');
+        const appName = readNonEmptyString(appRecord, 'shortName') ?? readNonEmptyString(appRecord, 'name');
+        const orgFullName = readNonEmptyString(orgRecord, 'fullName') ?? readNonEmptyString(orgRecord, 'name');
         this.context = {
           ...this.context,
           branding: {
-            primaryColor: config?.colors?.primary,
-            appName: config?.app?.shortName || config?.app?.name,
-            orgFullName: config?.organization?.fullName || config?.organization?.name,
+            ...(primaryColor !== undefined ? { primaryColor } : {}),
+            ...(appName !== undefined ? { appName } : {}),
+            ...(orgFullName !== undefined ? { orgFullName } : {}),
           },
         };
       }
@@ -308,6 +327,12 @@ class EmailNotificationService {
       const { subject, html } = createTestEmailTemplate(this.context);
 
       const testRecipient = adminEmailsResult.data[0];
+      if (!testRecipient) {
+        return {
+          success: false,
+          error: new Error('Aucun administrateur actif trouvé pour le test')
+        };
+      }
       const testEmailResult = await emailService.sendEmail({
         to: [testRecipient],
         subject,

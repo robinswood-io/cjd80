@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -19,7 +19,7 @@ describe('server/storage.js wave50 locke', () => {
       ideaId: 'wave50-idea',
       voterName: 'Locke',
       voterEmail: 'wave50@example.com',
-    } as unknown as import('../../../shared/schema').InsertVote);
+    });
 
     expect(mockDb.transaction).not.toHaveBeenCalled();
     expect(result.success).toBe(false);

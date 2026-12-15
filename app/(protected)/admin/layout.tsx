@@ -49,6 +49,7 @@ export default function AdminLayout({
       notifications: 'Notifications',
     };
 
+    if (!lastSegment) return 'Admin';
     return titles[lastSegment] || lastSegment.charAt(0).toUpperCase() + lastSegment.slice(1);
   };
 

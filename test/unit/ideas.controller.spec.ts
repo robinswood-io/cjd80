@@ -1,23 +1,24 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { expectRejection } from '../utils/bun-test-compat';
+
+type IdeasListResult = { data: unknown[]; total: number; page?: number; limit?: number };
+type IdeaRecordResult = { id: string; status?: string } & Record<string, unknown>;
+type VoteRecordResult = { id: string } & Record<string, unknown>;
 
 // Mock IdeasService
 const mockIdeasService = {
-  getIdeas: vi.fn(),
-  createIdea: vi.fn(),
-  deleteIdea: vi.fn(),
-  updateIdeaStatus: vi.fn(),
-  getVotesByIdea: vi.fn(),
-  createVote: vi.fn(),
+  getIdeas: vi.fn<(...args: unknown[]) => Promise<IdeasListResult>>(),
+  createIdea: vi.fn<(...args: unknown[]) => Promise<IdeaRecordResult>>(),
+  deleteIdea: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  updateIdeaStatus: vi.fn<(...args: unknown[]) => Promise<{ status: string } | void>>(),
+  getVotesByIdea: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(),
+  createVote: vi.fn<(...args: unknown[]) => Promise<VoteRecordResult>>(),
 };
-
-// Mock Guards and Decorators
-const mockJwtAuthGuard = vi.fn();
-const mockPermissionGuard = vi.fn();
 
 // Simulated IdeasController matching real implementation
 class IdeasController {
-  constructor(private readonly ideasService: unknown) {}
+  constructor(private readonly ideasService: typeof mockIdeasService) {}
 
   async getIdeas(page?: string, limit?: string) {
     const pageNum = parseInt(page || '1', 10);
@@ -45,7 +46,7 @@ class IdeasController {
     return await this.ideasService.createIdea(body);
   }
 
-  async deleteIdea(id: string) {
+  async deleteIdea(id: string | null) {
     if (!id || id.trim().length === 0) {
       throw new BadRequestException('ID is required');
     }
@@ -53,7 +54,7 @@ class IdeasController {
     await this.ideasService.deleteIdea(id);
   }
 
-  async updateIdeaStatus(id: string, body: { status: unknown }) {
+  async updateIdeaStatus(id: string, body: { status?: unknown } | null) {
     if (!id || id.trim().length === 0) {
       throw new BadRequestException('ID is required');
     }
@@ -76,7 +77,7 @@ class IdeasController {
 
 // Simulated VotesController
 class VotesController {
-  constructor(private readonly ideasService: unknown) {}
+  constructor(private readonly ideasService: typeof mockIdeasService) {}
 
   async createVote(body: unknown) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -138,23 +139,23 @@ describe('IdeasController', () => {
     });
 
     it('should reject negative page number', async () => {
-      await expect(ideasController.getIdeas('-1', '20')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getIdeas('-1', '20'), BadRequestException);
     });
 
     it('should reject negative limit', async () => {
-      await expect(ideasController.getIdeas('1', '-10')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getIdeas('1', '-10'), BadRequestException);
     });
 
     it('should reject zero page number', async () => {
-      await expect(ideasController.getIdeas('0', '20')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getIdeas('0', '20'), BadRequestException);
     });
 
     it('should reject zero limit', async () => {
-      await expect(ideasController.getIdeas('1', '0')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getIdeas('1', '0'), BadRequestException);
     });
 
     it('should reject limit exceeding 100', async () => {
-      await expect(ideasController.getIdeas('1', '101')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getIdeas('1', '101'), BadRequestException);
     });
 
     it('should accept limit equal to 100', async () => {
@@ -166,9 +167,7 @@ describe('IdeasController', () => {
     });
 
     it('should handle NaN page number gracefully', async () => {
-      // parseInt('abc') returns NaN, which fails isNaN validation
-      // Our validation will reject if page becomes NaN
-      await expect(ideasController.getIdeas('abc', '20')).rejects.toThrow();
+      await expectRejection(ideasController.getIdeas('abc', '20'));
     });
 
     it('should be public endpoint (no authentication required)', async () => {
@@ -207,19 +206,19 @@ describe('IdeasController', () => {
     });
 
     it('should reject null body', async () => {
-      await expect(ideasController.createIdea(null)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.createIdea(null), BadRequestException);
     });
 
     it('should reject undefined body', async () => {
-      await expect(ideasController.createIdea(undefined)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.createIdea(undefined), BadRequestException);
     });
 
     it('should reject non-object body', async () => {
-      await expect(ideasController.createIdea('invalid')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.createIdea('invalid'), BadRequestException);
     });
 
     it('should reject array body', async () => {
-      await expect(ideasController.createIdea([])).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.createIdea([]), BadRequestException);
     });
 
     it('should be public endpoint with rate limiting', async () => {
@@ -231,20 +230,18 @@ describe('IdeasController', () => {
       const result = await ideasController.createIdea(validIdeaData);
 
       expect(result).toBeDefined();
-      // Rate limit: 20 requests per 15 minutes (900000ms)
-      // This is applied at the decorator level
     });
 
     it('should validate data through service', async () => {
       mockIdeasService.createIdea.mockRejectedValue(new BadRequestException('Invalid email'));
 
-      await expect(ideasController.createIdea(validIdeaData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.createIdea(validIdeaData), BadRequestException);
     });
 
     it('should pass through service errors', async () => {
       mockIdeasService.createIdea.mockRejectedValue(new Error('Database error'));
 
-      await expect(ideasController.createIdea(validIdeaData)).rejects.toThrow();
+      await expectRejection(ideasController.createIdea(validIdeaData));
     });
 
     it('should handle minimal valid data', async () => {
@@ -273,21 +270,21 @@ describe('IdeasController', () => {
     });
 
     it('should reject empty id', async () => {
-      await expect(ideasController.deleteIdea('')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.deleteIdea(''), BadRequestException);
     });
 
     it('should reject null id', async () => {
-      await expect(ideasController.deleteIdea(null as unknown)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.deleteIdea(null), BadRequestException);
     });
 
     it('should reject whitespace-only id', async () => {
-      await expect(ideasController.deleteIdea('   ')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.deleteIdea('   '), BadRequestException);
     });
 
     it('should throw NotFoundException when idea not found', async () => {
       mockIdeasService.deleteIdea.mockRejectedValue(new NotFoundException('Idea not found'));
 
-      await expect(ideasController.deleteIdea('non-existent')).rejects.toThrow(NotFoundException);
+      await expectRejection(ideasController.deleteIdea('non-existent'), NotFoundException);
     });
 
     it('should require authentication (JwtAuthGuard)', async () => {
@@ -330,19 +327,15 @@ describe('IdeasController', () => {
     });
 
     it('should reject empty id', async () => {
-      await expect(ideasController.updateIdeaStatus('', { status: 'approved' })).rejects.toThrow(
-        BadRequestException
-      );
+      await expectRejection(ideasController.updateIdeaStatus('', { status: 'approved' }), BadRequestException);
     });
 
     it('should reject missing status in body', async () => {
-      await expect(ideasController.updateIdeaStatus('idea-123', {})).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.updateIdeaStatus('idea-123', {}), BadRequestException);
     });
 
     it('should reject null body', async () => {
-      await expect(ideasController.updateIdeaStatus('idea-123', null as unknown)).rejects.toThrow(
-        BadRequestException
-      );
+      await expectRejection(ideasController.updateIdeaStatus('idea-123', null), BadRequestException);
     });
 
     it('should validate status through service', async () => {
@@ -350,9 +343,7 @@ describe('IdeasController', () => {
         new BadRequestException('Invalid status')
       );
 
-      await expect(ideasController.updateIdeaStatus('idea-123', { status: 'invalid' })).rejects.toThrow(
-        BadRequestException
-      );
+      await expectRejection(ideasController.updateIdeaStatus('idea-123', { status: 'invalid' }), BadRequestException);
     });
 
     it('should allow valid status values', async () => {
@@ -386,9 +377,7 @@ describe('IdeasController', () => {
     it('should throw NotFoundException when idea not found', async () => {
       mockIdeasService.updateIdeaStatus.mockRejectedValue(new NotFoundException('Idea not found'));
 
-      await expect(ideasController.updateIdeaStatus('non-existent', { status: 'approved' })).rejects.toThrow(
-        NotFoundException
-      );
+      await expectRejection(ideasController.updateIdeaStatus('non-existent', { status: 'approved' }), NotFoundException);
     });
 
     it('should pass status as string to service', async () => {
@@ -417,7 +406,7 @@ describe('IdeasController', () => {
     });
 
     it('should reject empty id', async () => {
-      await expect(ideasController.getVotesByIdea('')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasController.getVotesByIdea(''), BadRequestException);
     });
 
     it('should return empty array when no votes', async () => {
@@ -475,19 +464,19 @@ describe('VotesController', () => {
     });
 
     it('should reject null body', async () => {
-      await expect(votesController.createVote(null)).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote(null), BadRequestException);
     });
 
     it('should reject undefined body', async () => {
-      await expect(votesController.createVote(undefined)).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote(undefined), BadRequestException);
     });
 
     it('should reject non-object body', async () => {
-      await expect(votesController.createVote('invalid')).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote('invalid'), BadRequestException);
     });
 
     it('should reject array body', async () => {
-      await expect(votesController.createVote([])).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote([]), BadRequestException);
     });
 
     it('should be public endpoint with rate limiting', async () => {
@@ -505,13 +494,13 @@ describe('VotesController', () => {
     it('should reject duplicate votes', async () => {
       mockIdeasService.createVote.mockRejectedValue(new BadRequestException('You have already voted'));
 
-      await expect(votesController.createVote(validVoteData)).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote(validVoteData), BadRequestException);
     });
 
     it('should validate data through service', async () => {
       mockIdeasService.createVote.mockRejectedValue(new BadRequestException('Invalid email'));
 
-      await expect(votesController.createVote(validVoteData)).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote(validVoteData), BadRequestException);
     });
 
     it('should handle missing required fields validation', async () => {
@@ -519,13 +508,13 @@ describe('VotesController', () => {
 
       const incompleteData = { voterName: 'Alice' };
 
-      await expect(votesController.createVote(incompleteData)).rejects.toThrow(BadRequestException);
+      await expectRejection(votesController.createVote(incompleteData), BadRequestException);
     });
 
     it('should pass through service errors', async () => {
       mockIdeasService.createVote.mockRejectedValue(new Error('Database error'));
 
-      await expect(votesController.createVote(validVoteData)).rejects.toThrow();
+      await expectRejection(votesController.createVote(validVoteData));
     });
   });
 });

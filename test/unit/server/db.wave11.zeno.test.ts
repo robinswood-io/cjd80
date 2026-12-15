@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -21,6 +21,6 @@ describe('server/db.js wave11 zeno branch coverage', () => {
 
     expect(setup.pgPools).toHaveLength(1);
     expect(setup.neonPools).toHaveLength(0);
-    expect(setup.pgPools[0].registeredEvents).toEqual(['connect', 'remove', 'error']);
+    expect(setup.pgPools[0]?.registeredEvents).toEqual(['connect', 'remove', 'error']);
   });
 });

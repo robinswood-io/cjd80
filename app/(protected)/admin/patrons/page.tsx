@@ -65,12 +65,12 @@ export default function AdminPatronsPage() {
         title: 'Sponsor supprime',
         description: 'Le sponsor a ete supprime avec succes',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -85,16 +85,6 @@ export default function AdminPatronsPage() {
   const handleEdit = (patron: Patron) => {
     setSelectedPatron(patron);
     setEditModalOpen(true);
-  };
-
-  // Note: Status toggle is not currently supported for patrons
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const handleStatusToggle = (_id: string, _currentStatus: string) => {
-    toast({
-      title: 'Non implemente',
-      description: 'La modification du statut n\'est pas encore disponible',
-      variant: 'destructive',
-    });
   };
 
   if (isLoading) {
@@ -114,7 +104,9 @@ export default function AdminPatronsPage() {
             <CardDescription>Impossible de charger les sponsors</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">
+              {error instanceof Error ? error.message : String(error)}
+            </p>
           </CardContent>
         </Card>
       </div>

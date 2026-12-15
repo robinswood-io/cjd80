@@ -1,5 +1,6 @@
 import { createHmac } from 'crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import { expectRejection } from '../utils/bun-test-compat';
 
 import {
   buildIcsCalendar,
@@ -29,18 +30,29 @@ import {
   hasPermission,
   insertIntegrationAccountSchema,
   insertIntegrationWebhookEventSchema,
-} from '../../shared/schema.ts';
+} from '../../shared/schema';
+
+function createJsonResponse(body: unknown, status = 200, statusText = 'OK'): Response {
+  return new Response(status === 204 ? null : JSON.stringify(body), {
+    status,
+    statusText,
+    headers: { 'content-type': 'application/json' },
+  });
+}
 
 describe('Intégrations — socle sécurisé', () => {
   it('chiffre les secrets, expose uniquement un fingerprint et fail-close avec une mauvaise clé', () => {
-    const env = { INTEGRATION_SECRET_ENCRYPTION_KEY: 'x'.repeat(48) } as NodeJS.ProcessEnv;
-    const wrongEnv = { INTEGRATION_SECRET_ENCRYPTION_KEY: 'y'.repeat(48) } as NodeJS.ProcessEnv;
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', INTEGRATION_SECRET_ENCRYPTION_KEY: 'x'.repeat(48) };
+    const wrongEnv: NodeJS.ProcessEnv = { NODE_ENV: 'test', INTEGRATION_SECRET_ENCRYPTION_KEY: 'y'.repeat(48) };
     const encrypted = encryptIntegrationSecret('helloasso-client-secret', env);
 
     expect(encrypted).toBeTruthy();
-    expect(encrypted?.encrypted).not.toContain('helloasso-client-secret');
-    expect(decryptIntegrationSecret(encrypted!.encrypted, env)).toBe('helloasso-client-secret');
-    expect(decryptIntegrationSecret(encrypted!.encrypted, wrongEnv)).toBeNull();
+    if (!encrypted) {
+      throw new Error('Expected encrypted secret');
+    }
+    expect(encrypted.encrypted).not.toContain('helloasso-client-secret');
+    expect(decryptIntegrationSecret(encrypted.encrypted, env)).toBe('helloasso-client-secret');
+    expect(decryptIntegrationSecret(encrypted.encrypted, wrongEnv)).toBeNull();
     expect(integrationSecretFingerprint('helloasso-client-secret')).toHaveLength(12);
   });
 
@@ -99,10 +111,16 @@ describe('Intégrations — socle sécurisé', () => {
   });
 
   it('authentifie HelloAsso sans exposer le secret dans le résultat', async () => {
-    const calls: Array<{ input: string; body?: string }> = [];
-    const fetchImpl = async (input: string, init?: RequestInit) => {
-      calls.push({ input, body: init?.body?.toString() });
-      return { ok: true, status: 200, statusText: 'OK', json: async () => ({ access_token: 'access-token', token_type: 'Bearer', expires_in: 1800 }) } as unknown;
+    const calls: Array<{ input: string; body?: string | undefined }> = [];
+    const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
+      const body =
+        init?.body instanceof URLSearchParams
+          ? init.body.toString()
+          : typeof init?.body === 'string'
+            ? init.body
+            : undefined;
+      calls.push({ input, body });
+      return createJsonResponse({ access_token: 'access-token', token_type: 'Bearer', expires_in: 1800 });
     };
 
     const result = await requestHelloAssoToken({
@@ -111,20 +129,20 @@ describe('Intégrations — socle sécurisé', () => {
       fetchImpl,
     });
 
-    expect(calls[0].input).toBe('https://api.helloasso-sandbox.com/oauth2/token');
-    expect(calls[0].body).toContain('grant_type=client_credentials');
-    expect(calls[0].body).toContain('client_id=client-id-123');
-    expect(calls[0].body).toContain('client_secret=client-secret-456');
+    expect(calls[0]?.input).toBe('https://api.helloasso-sandbox.com/oauth2/token');
+    expect(calls[0]?.body).toContain('grant_type=client_credentials');
+    expect(calls[0]?.body).toContain('client_id=client-id-123');
+    expect(calls[0]?.body).toContain('client_secret=client-secret-456');
     expect(result).toEqual({ accessToken: 'access-token', tokenType: 'Bearer', expiresIn: 1800, environment: 'sandbox' });
   });
 
   it('teste et synchronise HelloAsso en ne conservant que des métadonnées publiques/agrégées', async () => {
     const calls: string[] = [];
-    const fetchImpl = async (input: string) => {
+    const fetchImpl = async (input: string): Promise<Response> => {
       calls.push(input);
-      if (input.endsWith('/oauth2/token')) return { ok: true, status: 200, statusText: 'OK', json: async () => ({ access_token: 'access-token' }) } as unknown;
-      if (input.includes('/forms?')) return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data: [{ title: 'Billetterie', formSlug: 'billetterie', formType: 'Event', state: 'Public' }], pagination: { continuationToken: 'next-forms' } }) } as unknown;
-      if (input.includes('/orders?')) return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data: [{ payer: { email: 'pii@example.org' } }], pagination: { continuationToken: 'next-orders' } }) } as unknown;
+      if (input.endsWith('/oauth2/token')) return createJsonResponse({ access_token: 'access-token' });
+      if (input.includes('/forms?')) return createJsonResponse({ data: [{ title: 'Billetterie', formSlug: 'billetterie', formType: 'Event', state: 'Public' }], pagination: { continuationToken: 'next-forms' } });
+      if (input.includes('/orders?')) return createJsonResponse({ data: [{ payer: { email: 'pii@example.org' } }], pagination: { continuationToken: 'next-orders' } });
       throw new Error(`Unexpected call: ${input}`);
     };
 
@@ -132,7 +150,7 @@ describe('Intégrations — socle sécurisé', () => {
     const testResult = await testHelloAssoConnection({ settings, clientSecret: 'client-secret-456', fetchImpl });
     const syncResult = await syncHelloAssoCatalog({ settings, clientSecret: 'client-secret-456', fetchImpl });
 
-    expect(testResult.verifiedScopes).toEqual(['oauth_token', 'organization_forms']);
+    expect(testResult['verifiedScopes']).toEqual(['oauth_token', 'organization_forms']);
     expect(syncResult.formsCount).toBe(1);
     expect(syncResult.ordersCount).toBe(1);
     expect(JSON.stringify(syncResult)).not.toContain('pii@example.org');
@@ -141,11 +159,11 @@ describe('Intégrations — socle sécurisé', () => {
   });
 
   it('teste Brevo et synchronise uniquement les métadonnées de listes', async () => {
-    const calls: Array<{ input: string; apiKey?: string }> = [];
-    const fetchImpl = async (input: string, init?: RequestInit) => {
-      calls.push({ input, apiKey: init?.headers ? (init.headers as Record<string, string>)['api-key'] : undefined });
-      if (input.endsWith('/account')) return { ok: true, status: 200, statusText: 'OK', json: async () => ({ organization_id: 'org_1', companyName: 'Association', email: 'private@example.org', plan: [{}], relay: { enabled: true } }) } as unknown;
-      if (input.includes('/contacts/lists')) return { ok: true, status: 200, statusText: 'OK', json: async () => ({ count: 1, lists: [{ id: 12, name: 'Membres', totalSubscribers: 42, folderId: 3 }] }) } as unknown;
+    const calls: Array<{ input: string; apiKey?: string | null }> = [];
+    const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ input, apiKey: new Headers(init?.headers).get('api-key') });
+      if (input.endsWith('/account')) return createJsonResponse({ organization_id: 'org_1', companyName: 'Association', email: 'private@example.org', plan: [{}], relay: { enabled: true } });
+      if (input.includes('/contacts/lists')) return createJsonResponse({ count: 1, lists: [{ id: 12, name: 'Membres', totalSubscribers: 42, folderId: 3 }] });
       throw new Error(`Unexpected call: ${input}`);
     };
 
@@ -161,29 +179,24 @@ describe('Intégrations — socle sécurisé', () => {
   });
 
   it('teste Stripe et synchronise produits/prix sans payload client', async () => {
-    const calls: Array<{ input: string; authorization?: string }> = [];
-    const fetchImpl = async (input: string, init?: RequestInit) => {
-      calls.push({ input, authorization: init?.headers ? (init.headers as Record<string, string>).authorization : undefined });
+    const calls: Array<{ input: string; authorization?: string | null }> = [];
+    const fetchImpl = async (input: string, init?: RequestInit): Promise<Response> => {
+      calls.push({ input, authorization: new Headers(init?.headers).get('authorization') });
       if (input.endsWith('/v1/account')) {
-        return {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: async () => ({
-            id: 'acct_123',
-            country: 'FR',
-            default_currency: 'eur',
-            charges_enabled: true,
-            payouts_enabled: false,
-            email: 'owner@example.org',
-          }),
-        } as unknown;
+        return createJsonResponse({
+          id: 'acct_123',
+          country: 'FR',
+          default_currency: 'eur',
+          charges_enabled: true,
+          payouts_enabled: false,
+          email: 'owner@example.org',
+        });
       }
       if (input.includes('/v1/products')) {
-        return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data: [{ id: 'prod_1', name: 'Cotisation', active: true, type: 'service', created: 1770000000 }], has_more: false }) } as unknown;
+        return createJsonResponse({ data: [{ id: 'prod_1', name: 'Cotisation', active: true, type: 'service', created: 1770000000 }], has_more: false });
       }
       if (input.includes('/v1/prices')) {
-        return { ok: true, status: 200, statusText: 'OK', json: async () => ({ data: [{ id: 'price_1', product: 'prod_1', active: true, currency: 'eur', unit_amount: 3000, recurring: { interval: 'year' }, type: 'recurring' }], has_more: false }) } as unknown;
+        return createJsonResponse({ data: [{ id: 'price_1', product: 'prod_1', active: true, currency: 'eur', unit_amount: 3000, recurring: { interval: 'year' }, type: 'recurring' }], has_more: false });
       }
       if (input.includes('/v1/customers')) throw new Error('Customer payload must not be fetched by default');
       throw new Error(`Unexpected call: ${input}`);
@@ -193,7 +206,7 @@ describe('Intégrations — socle sécurisé', () => {
     const testResult = await testStripeConnection({ settings, apiKey: 'sk_test_secret', fetchImpl });
     const syncResult = await syncStripeCatalog({ settings, apiKey: 'sk_test_secret', fetchImpl });
 
-    expect(calls[0].authorization).toMatch(/^Basic /);
+    expect(calls[0]?.authorization).toMatch(/^Basic /);
     expect(testResult.verifiedScopes).toEqual(['account_read']);
     expect(JSON.stringify(testResult)).not.toContain('owner@example.org');
     expect(syncResult).toMatchObject({
@@ -206,7 +219,10 @@ describe('Intégrations — socle sécurisé', () => {
   });
 
   it('refuse Stripe si le mode configuré ne correspond pas à la clé', async () => {
-    await expect(testStripeConnection({ settings: { mode: 'live' }, apiKey: 'sk_test_secret', fetchImpl: async () => { throw new Error('no call'); } })).rejects.toThrow('Mode Stripe incohérent');
+    await expectRejection(
+      testStripeConnection({ settings: { mode: 'live' }, apiKey: 'sk_test_secret', fetchImpl: async () => { throw new Error('no call'); } }),
+      'Mode Stripe incohérent',
+    );
   });
 
   it('vérifie les signatures de webhooks entrants Stripe avec raw body exact', () => {
@@ -240,22 +256,32 @@ describe('Intégrations — socle sécurisé', () => {
     const signature = signOutboundWebhook(JSON.stringify(payload), parsedSecret.signingSecret, 1770000000);
     expect(signature.header).toMatch(/^t=1770000000,v1=[a-f0-9]{64}$/);
 
-    const calls: Array<{ input: string; headers?: Record<string, string>; body?: string }> = [];
+    const calls: Array<{ input: string; headers: Headers; body?: string | undefined }> = [];
     const result = await deliverOutboundWebhook({
       targetUrl: parsedSecret.targetUrl,
       signingSecret: parsedSecret.signingSecret,
       eventType: 'member.created',
       payload,
-      fetchImpl: async (input: string, init?: RequestInit) => {
-        calls.push({ input, headers: init?.headers as Record<string, string>, body: init?.body?.toString() });
-        return { ok: true, status: 204, statusText: 'No Content', json: async () => ({}), text: async () => '' } as unknown;
+      fetchImpl: async (input: string, init?: RequestInit): Promise<Response> => {
+        const body =
+          init?.body instanceof URLSearchParams
+            ? init.body.toString()
+            : typeof init?.body === 'string'
+              ? init.body
+              : undefined;
+        calls.push({
+          input,
+          headers: new Headers(init?.headers),
+          body,
+        });
+        return createJsonResponse(null, 204, 'No Content');
       },
     });
 
     expect(result).toEqual({ ok: true, status: 204, responseBody: '' });
-    expect(calls[0].headers?.['x-komuno-event']).toBe('member.created');
-    expect(calls[0].headers?.['x-komuno-signature']).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
-    expect(calls[0].body).toContain('member.created');
+    expect(calls[0]?.headers.get('x-komuno-event')).toBe('member.created');
+    expect(calls[0]?.headers.get('x-komuno-signature')).toMatch(/^t=\d+,v1=[a-f0-9]{64}$/);
+    expect(calls[0]?.body).toContain('member.created');
   });
 
   it('génère un calendrier ICS valide et échappe les champs texte', () => {

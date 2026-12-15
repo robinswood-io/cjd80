@@ -5,7 +5,20 @@
 
 import postgres from 'postgres';
 
-const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://cjd80_user:cjd80_pass@postgres:5432/cjd80_db';
+const DATABASE_URL = process.env['DATABASE_URL'] || 'postgresql://cjd80_user:cjd80_pass@postgres:5432/cjd80_db';
+
+function asStr(row: Record<string, unknown> | undefined, key: string): string {
+  const val = row?.[key];
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' || typeof val === 'boolean' || typeof val === 'bigint') return String(val);
+  return '';
+}
+
+function asNum(row: Record<string, unknown> | undefined, key: string): number {
+  const val = row?.[key];
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? n : 0;
+}
 
 async function addTestRelations() {
   const sql = postgres(DATABASE_URL);
@@ -36,80 +49,104 @@ async function addTestRelations() {
       FROM member_relations
     `;
 
-    console.log(`📊 Relations existantes: ${existingRelations[0].count}`);
+    console.log(`📊 Relations existantes: ${asNum(existingRelations[0], 'count')}`);
 
     // Créer un réseau de relations intéressant
-    const relations = [];
+    const relations: Array<{
+      memberEmail: string;
+      relatedMemberEmail: string;
+      relationType: string;
+      description: string;
+      createdBy: string;
+    }> = [];
 
     // Pattern 1: Chaîne de parrainages (5 relations)
     for (let i = 0; i < Math.min(5, members.length - 1); i++) {
+      const m1 = members[i];
+      const m2 = members[i + 1];
+      if (!m1 || !m2) continue;
       relations.push({
-        memberEmail: members[i].email,
-        relatedMemberEmail: members[i + 1].email,
+        memberEmail: asStr(m1, 'email'),
+        relatedMemberEmail: asStr(m2, 'email'),
         relationType: 'sponsor',
-        description: `${members[i].first_name} a parrainé ${members[i + 1].first_name}`,
+        description: `${asStr(m1, 'first_name')} a parrainé ${asStr(m2, 'first_name')}`,
         createdBy: 'admin@test.local',
       });
     }
 
     // Pattern 2: Équipes (groupes de 3-4 personnes)
     if (members.length >= 8) {
-      // Équipe 1
-      relations.push({
-        memberEmail: members[5].email,
-        relatedMemberEmail: members[6].email,
-        relationType: 'team',
-        description: 'Membres de la même équipe projet',
-        createdBy: 'admin@test.local',
-      });
-      relations.push({
-        memberEmail: members[6].email,
-        relatedMemberEmail: members[7].email,
-        relationType: 'team',
-        description: 'Membres de la même équipe projet',
-        createdBy: 'admin@test.local',
-      });
-      relations.push({
-        memberEmail: members[5].email,
-        relatedMemberEmail: members[7].email,
-        relationType: 'team',
-        description: 'Membres de la même équipe projet',
-        createdBy: 'admin@test.local',
-      });
+      const m5 = members[5];
+      const m6 = members[6];
+      const m7 = members[7];
+      if (m5 && m6 && m7) {
+        relations.push({
+          memberEmail: asStr(m5, 'email'),
+          relatedMemberEmail: asStr(m6, 'email'),
+          relationType: 'team',
+          description: 'Membres de la même équipe projet',
+          createdBy: 'admin@test.local',
+        });
+        relations.push({
+          memberEmail: asStr(m6, 'email'),
+          relatedMemberEmail: asStr(m7, 'email'),
+          relationType: 'team',
+          description: 'Membres de la même équipe projet',
+          createdBy: 'admin@test.local',
+        });
+        relations.push({
+          memberEmail: asStr(m5, 'email'),
+          relatedMemberEmail: asStr(m7, 'email'),
+          relationType: 'team',
+          description: 'Membres de la même équipe projet',
+          createdBy: 'admin@test.local',
+        });
+      }
     }
 
     // Pattern 3: Relations personnalisées (hub central)
     if (members.length >= 12) {
       const hubMember = members[10]; // Un membre central
-      for (let i = 0; i < 3; i++) {
-        if (members[i + 11]) {
-          relations.push({
-            memberEmail: hubMember.email,
-            relatedMemberEmail: members[i + 11].email,
-            relationType: 'custom',
-            description: 'Relation professionnelle',
-            createdBy: 'admin@test.local',
-          });
+      if (hubMember) {
+        for (let i = 0; i < 3; i++) {
+          const target = members[i + 11];
+          if (target) {
+            relations.push({
+              memberEmail: asStr(hubMember, 'email'),
+              relatedMemberEmail: asStr(target, 'email'),
+              relationType: 'custom',
+              description: 'Relation professionnelle',
+              createdBy: 'admin@test.local',
+            });
+          }
         }
       }
     }
 
     // Pattern 4: Connexions croisées pour densifier
     if (members.length >= 15) {
-      relations.push({
-        memberEmail: members[2].email,
-        relatedMemberEmail: members[8].email,
-        relationType: 'custom',
-        description: 'Anciens collègues',
-        createdBy: 'admin@test.local',
-      });
-      relations.push({
-        memberEmail: members[3].email,
-        relatedMemberEmail: members[12].email,
-        relationType: 'sponsor',
-        description: 'Parrainage',
-        createdBy: 'admin@test.local',
-      });
+      const m2 = members[2];
+      const m8 = members[8];
+      const m3 = members[3];
+      const m12 = members[12];
+      if (m2 && m8) {
+        relations.push({
+          memberEmail: asStr(m2, 'email'),
+          relatedMemberEmail: asStr(m8, 'email'),
+          relationType: 'custom',
+          description: 'Anciens collègues',
+          createdBy: 'admin@test.local',
+        });
+      }
+      if (m3 && m12) {
+        relations.push({
+          memberEmail: asStr(m3, 'email'),
+          relatedMemberEmail: asStr(m12, 'email'),
+          relationType: 'sponsor',
+          description: 'Parrainage',
+          createdBy: 'admin@test.local',
+        });
+      }
     }
 
     console.log(`\n📝 Création de ${relations.length} nouvelles relations...`);
@@ -180,9 +217,9 @@ async function addTestRelations() {
     `;
 
     console.log(`\n📊 RÉSUMÉ FINAL:`);
-    console.log(`   Total relations: ${finalCount[0].count}`);
-    byType.forEach((row: unknown) => {
-      console.log(`   - ${row.relation_type}: ${row.count}`);
+    console.log(`   Total relations: ${asNum(finalCount[0], 'count')}`);
+    byType.forEach((row) => {
+      console.log(`   - ${asStr(row, 'relation_type')}: ${asNum(row, 'count')}`);
     });
 
   } catch (error) {
@@ -192,4 +229,4 @@ async function addTestRelations() {
   }
 }
 
-addTestRelations();
+void addTestRelations();

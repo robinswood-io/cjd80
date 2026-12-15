@@ -1,8 +1,8 @@
-import { ArgumentsHost } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asArray, asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,16 +22,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 99', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('redacte récursivement objets imbriqués et tableaux', () => {
@@ -54,20 +48,20 @@ describe('http-exception.filter iteration 99', () => {
       },
     };
 
-    filter.catch(new Error('boom'), createHost(request, response));
+    filter.catch(new Error('boom'), createMockArgumentsHost(request, response));
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    const loggedQuery = metadata.query as Array<Record<string, unknown>>;
-    const loggedBody = metadata.body as {
-      nested: { refreshToken: string; profile: { secretValue: string } };
-      items: Array<Record<string, unknown>>;
-    };
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    const loggedQuery = asArray(metadata['query']);
+    const loggedBody = asRecord(metadata['body']);
+    const nested = asRecord(loggedBody['nested']);
+    const profile = asRecord(nested['profile']);
+    const items = asArray(loggedBody['items']);
 
-    expect(loggedQuery[0]?.passwordHash).toBe('[REDACTED]');
-    expect(loggedQuery[1]?.page).toBe(2);
-    expect(loggedBody.nested.refreshToken).toBe('[REDACTED]');
-    expect(loggedBody.nested.profile.secretValue).toBe('[REDACTED]');
-    expect(loggedBody.items[0]?.token).toBe('[REDACTED]');
-    expect(loggedBody.items[1]?.label).toBe('ok');
+    expect(asRecord(loggedQuery[0])['passwordHash']).toBe('[REDACTED]');
+    expect(asRecord(loggedQuery[1])['page']).toBe(2);
+    expect(nested['refreshToken']).toBe('[REDACTED]');
+    expect(profile['secretValue']).toBe('[REDACTED]');
+    expect(asRecord(items[0])['token']).toBe('[REDACTED]');
+    expect(asRecord(items[1])['label']).toBe('ok');
   });
 });

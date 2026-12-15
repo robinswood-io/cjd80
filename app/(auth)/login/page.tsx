@@ -54,17 +54,21 @@ export default function LoginPage() {
     loginMutation.mutate({ email, password });
   };
 
+  const orgFullName: string = branding?.organization?.fullName ?? '';
+
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <main className="min-h-screen bg-background flex">
       {/* Left side - Auth form */}
-      <div className="flex-1 flex items-center justify-center p-8">
+      <div className="flex-1 flex items-center justify-center p-6 sm:p-8">
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
-              <span className="text-white font-bold text-xl">CJD</span>
+            <div className="w-16 h-16 bg-primary text-primary-foreground rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
+              <span className="font-bold text-xl">CJD</span>
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">Administration {branding?.app?.shortName || ''}</h1>
-            <p className="text-gray-600">Connectez-vous pour accéder au back-office</p>
+            <h1 className="text-[32px] leading-tight font-bold text-foreground tracking-tight">
+              Administration {branding?.app?.shortName || ''}
+            </h1>
+            <p className="text-muted-foreground mt-1">Connectez-vous pour accéder au back-office</p>
           </div>
 
           <Card>
@@ -85,22 +89,22 @@ export default function LoginPage() {
                 )}
 
                 {/* Comptes de test en mode développement */}
-                {process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN === 'true' && (
+                {process.env.NODE_ENV === 'development' && process.env['NEXT_PUBLIC_ENABLE_DEV_LOGIN'] === 'true' && (
                   <Alert className="bg-info-light border-info">
                     <Shield className="h-4 w-4 text-info-dark" />
                     <AlertTitle className="text-info-dark">Mode Dev Login Actif</AlertTitle>
                     <AlertDescription className="text-info-dark text-xs space-y-1">
                       <div>Comptes de test (mot de passe: n'importe quoi):</div>
                       <div className="font-mono space-y-0.5 mt-1">
-                        <div className="cursor-pointer hover:bg-info-light p-1 rounded" onClick={() => setEmail('admin@test.local')}>
+                        <button type="button" className="block w-full text-left cursor-pointer hover:bg-info/15 p-1 rounded" onClick={() => setEmail('admin@test.local')}>
                           • admin@test.local (super_admin)
-                        </div>
-                        <div className="cursor-pointer hover:bg-info-light p-1 rounded" onClick={() => setEmail('manager@test.local')}>
+                        </button>
+                        <button type="button" className="block w-full text-left cursor-pointer hover:bg-info/15 p-1 rounded" onClick={() => setEmail('manager@test.local')}>
                           • manager@test.local (events_manager)
-                        </div>
-                        <div className="cursor-pointer hover:bg-info-light p-1 rounded" onClick={() => setEmail('reader@test.local')}>
+                        </button>
+                        <button type="button" className="block w-full text-left cursor-pointer hover:bg-info/15 p-1 rounded" onClick={() => setEmail('reader@test.local')}>
                           • reader@test.local (events_reader)
-                        </div>
+                        </button>
                       </div>
                     </AlertDescription>
                   </Alert>
@@ -109,7 +113,7 @@ export default function LoginPage() {
                 <div className="space-y-2">
                   <Label htmlFor="email">Email</Label>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="email"
                       name="email"
@@ -126,7 +130,7 @@ export default function LoginPage() {
                 <div className="space-y-2">
                   <Label htmlFor="password">Mot de passe</Label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+                    <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="password"
                       name="password"
@@ -162,7 +166,10 @@ export default function LoginPage() {
             </form>
 
             <CardFooter className="flex justify-center">
-              <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+              <Link
+                href="/forgot-password"
+                className="inline-flex min-h-[40px] items-center px-3 text-sm font-medium text-primary hover:underline rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
                 Mot de passe oublié ?
               </Link>
             </CardFooter>
@@ -172,21 +179,23 @@ export default function LoginPage() {
 
       {/* Right side - Hero section */}
       <div className="flex-1 bg-primary relative overflow-hidden hidden lg:block">
-        <div className="absolute inset-0 bg-gradient-to-br from-primary to-primary"></div>
-        <div className="relative z-10 flex flex-col justify-center items-center h-full text-white p-12">
-          <h2 className="text-4xl font-bold mb-6">{branding?.app?.ideaBoxName || 'Boîte à Kiffs'}</h2>
-          <p className="text-xl mb-8 text-center max-w-md">
-            La plateforme collaborative du {branding?.organization?.fullName || ""}
+        <div className="absolute inset-0 bg-gradient-to-br from-primary to-primary/90"></div>
+        <div className="relative z-10 flex flex-col justify-center items-center h-full text-primary-foreground p-12">
+          <h2 className="text-4xl font-bold mb-4 text-center">{branding?.app?.ideaBoxName || 'Boîte à Kiffs'}</h2>
+          <p className="text-lg mb-8 text-center max-w-md text-primary-foreground/95">
+            {orgFullName
+              ? `La plateforme collaborative du ${orgFullName}`
+              : 'La plateforme collaborative de votre organisation'}
           </p>
 
           <div className="space-y-6 max-w-sm">
             <div className="flex items-center space-x-4">
-              <div className="w-12 h-12 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
-                <Shield className="w-6 h-6" />
+              <div className="w-12 h-12 bg-primary-foreground/15 border border-primary-foreground/25 rounded-full flex items-center justify-center flex-shrink-0">
+                <Shield className="w-6 h-6 text-primary-foreground" />
               </div>
               <div>
                 <h3 className="font-semibold">Authentification sécurisée</h3>
-                <p className="text-sm opacity-90">
+                <p className="text-sm text-primary-foreground/95">
                   Connexion par email et mot de passe sécurisé
                 </p>
               </div>
@@ -194,6 +203,6 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

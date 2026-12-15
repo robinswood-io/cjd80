@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, createMockIStorage, loadIsolatedModule } from '../../utils/bun-test-compat';
 import type { IStorage } from '../../../server/storage';
 
 type EmailConfigData = {
@@ -66,7 +66,7 @@ type EmailServiceJsModule = {
   emailService: EmailServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const emailServiceModulePath = cjsRequire.resolve('../../../server/email-service.js');
 const nodemailerModulePath = cjsRequire.resolve('nodemailer');
 const brandingModulePath = cjsRequire.resolve('../../../lib/config/branding-core.js');
@@ -87,9 +87,9 @@ const loggerMock = {
 const originalEnv = { ...process.env };
 
 const makeStorage = (result: EmailConfigResult): IStorage => {
-  return {
-    getEmailConfig: vi.fn(async () => result),
-  } as unknown as IStorage;
+  const storage = createMockIStorage();
+  Reflect.set(storage, 'getEmailConfig', vi.fn(async () => result));
+  return storage;
 };
 
 const primeModuleCache = () => {
@@ -140,20 +140,20 @@ const primeModuleCache = () => {
 const loadEmailService = (): EmailServiceLike => {
   primeModuleCache();
   delete cjsRequire.cache[emailServiceModulePath];
-  const module = cjsRequire(emailServiceModulePath) as EmailServiceJsModule;
+  const module = loadIsolatedModule<EmailServiceJsModule>(cjsRequire, emailServiceModulePath, ['emailService']);
   return module.emailService;
 };
 
 describe('server/email-service.js', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
-    delete process.env.SMTP_HOST;
-    delete process.env.SMTP_PORT;
-    delete process.env.SMTP_SECURE;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASSWORD;
-    delete process.env.SMTP_FROM_NAME;
-    delete process.env.SMTP_FROM_EMAIL;
+    delete process.env['SMTP_HOST'];
+    delete process.env['SMTP_PORT'];
+    delete process.env['SMTP_SECURE'];
+    delete process.env['SMTP_USER'];
+    delete process.env['SMTP_PASSWORD'];
+    delete process.env['SMTP_FROM_NAME'];
+    delete process.env['SMTP_FROM_EMAIL'];
 
     verifyMock.mockReset();
     sendMailMock.mockReset();
@@ -219,13 +219,13 @@ describe('server/email-service.js', () => {
   });
 
   it('fallback sur les variables d’environnement si le chargement DB échoue', async () => {
-    process.env.SMTP_HOST = 'smtp.env.local';
-    process.env.SMTP_PORT = '587';
-    process.env.SMTP_SECURE = 'false';
-    process.env.SMTP_USER = 'env-user';
-    process.env.SMTP_PASSWORD = 'env-pass';
-    process.env.SMTP_FROM_NAME = 'Env Sender';
-    process.env.SMTP_FROM_EMAIL = 'env-sender@example.com';
+    process.env['SMTP_HOST'] = 'smtp.env.local';
+    process.env['SMTP_PORT'] = '587';
+    process.env['SMTP_SECURE'] = 'false';
+    process.env['SMTP_USER'] = 'env-user';
+    process.env['SMTP_PASSWORD'] = 'env-pass';
+    process.env['SMTP_FROM_NAME'] = 'Env Sender';
+    process.env['SMTP_FROM_EMAIL'] = 'env-sender@example.com';
 
     const emailService = loadEmailService();
     const storage = makeStorage({ success: false, error: new Error('db unavailable') });
@@ -317,6 +317,8 @@ describe('server/email-service.js', () => {
       subject: 'Sujet',
       html: '<p>Hello&nbsp;<strong>World</strong> &amp; team</p>',
       text: 'Hello World & team',
+      disableFileAccess: true,
+      disableUrlAccess: true,
     });
 
     expect(result.success).toBe(true);

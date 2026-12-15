@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -15,7 +15,7 @@ type SponsorshipRow = {
   status: string;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -72,17 +72,15 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 function setupSelectSequence(sequence: unknown[]): void {
@@ -107,7 +105,7 @@ function setupSelectFailure(error: Error): void {
 describe('server/storage.js - iteration 11d admin/logs/stats coverage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -126,7 +124,8 @@ describe('server/storage.js - iteration 11d admin/logs/stats coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({
         totalIdeas: 7,
         totalVotes: 42,
         upcomingEvents: 3,
@@ -166,7 +165,8 @@ describe('server/storage.js - iteration 11d admin/logs/stats coverage', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({
         members: {
           total: 100,
           active: 80,
@@ -225,14 +225,16 @@ describe('server/storage.js - iteration 11d admin/logs/stats coverage', () => {
     if (result.success) {
       expect(result.data.totalSponsorships).toBe(3);
       expect(result.data.totalAmount).toBe(10000);
-      expect(result.data.sponsorshipsByLevel).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.sponsorshipsByLevel,
+        expectArrayContaining([
           { level: 'gold', count: 2, totalAmount: 7000 },
           { level: 'silver', count: 1, totalAmount: 3000 },
         ]),
       );
-      expect(result.data.sponsorshipsByStatus).toEqual(
-        expect.arrayContaining([
+      expectEqualUnknown(
+        result.data.sponsorshipsByStatus,
+        expectArrayContaining([
           { status: 'confirmed', count: 1 },
           { status: 'pending', count: 1 },
           { status: 'completed', count: 1 },

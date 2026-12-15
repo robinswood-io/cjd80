@@ -162,7 +162,7 @@ export default function AdminMemberGroupsPage() {
   const memberSummaries = summaryResponse?.data.members ?? [];
 
   const invalidateGroups = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.members.groups.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.members.groups.all });
   };
 
   const createGroupMutation = useMutation({
@@ -495,7 +495,7 @@ export default function AdminMemberGroupsPage() {
               <Label>Couleur</Label>
               <div className="flex gap-2">
                 {GROUP_COLORS.map((color) => (
-                  <button key={color} type="button" className={`h-8 w-8 rounded-full border-2 ${groupForm.color === color ? 'border-foreground' : 'border-transparent'}`} style={{ backgroundColor: color }} onClick={() => setGroupForm({ ...groupForm, color })} />
+                  <button key={color} type="button" aria-label={`Choisir la couleur ${color}`} className={`h-8 w-8 rounded-full border-2 ${groupForm.color === color ? 'border-foreground' : 'border-transparent'}`} style={{ backgroundColor: color }} onClick={() => setGroupForm({ ...groupForm, color })} />
                 ))}
               </div>
             </div>

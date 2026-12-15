@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
 describe('server/storage.js iteration 48 - createForecast success/error paths', () => {
@@ -26,7 +26,7 @@ describe('server/storage.js iteration 48 - createForecast success/error paths', 
       year: 2028,
       forecastedAmountInCents: 8900,
       confidence: 'medium',
-      basedOn: 'manual',
+      basedOn: 'estimate',
       notes: 'manual forecast',
       createdBy: 'user-1',
     });
@@ -53,7 +53,7 @@ describe('server/storage.js iteration 48 - createForecast success/error paths', 
       year: 2028,
       forecastedAmountInCents: 1000,
       confidence: 'low',
-      basedOn: 'manual',
+      basedOn: 'estimate',
       notes: 'manual forecast',
       createdBy: 'user-2',
     });

@@ -83,36 +83,39 @@ export default function EventOperationsPage() {
       summary: planForm.summary || null,
       notes: planForm.notes || null,
     }),
-    onSuccess: () => { toast({ title: 'Plan mis à jour' }); invalidate(); },
+    onSuccess: () => { toast({ title: 'Plan mis à jour' }); void invalidate(); },
     onError: (error: Error) => toast({ title: 'Erreur plan', description: error.message, variant: 'destructive' }),
   });
 
   const createMutation = useMutation({
     mutationFn: async ({ kind, payload }: { kind: string; payload: unknown }) => api.post<ApiResponse<unknown>>(`/api/admin/events/${eventId}/operations/${kind}`, payload),
-    onSuccess: () => { toast({ title: 'Élément ajouté' }); invalidate(); },
+    onSuccess: () => { toast({ title: 'Élément ajouté' }); void invalidate(); },
     onError: (error: Error) => toast({ title: 'Création impossible', description: error.message, variant: 'destructive' }),
   });
 
   const deleteMutation = useMutation({
     mutationFn: async ({ kind, id }: { kind: string; id: string }) => api.delete<ApiResponse<unknown>>(`/api/admin/events/${eventId}/operations/${kind}/${id}`),
-    onSuccess: () => { toast({ title: 'Élément supprimé' }); invalidate(); },
+    onSuccess: () => { toast({ title: 'Élément supprimé' }); void invalidate(); },
     onError: (error: Error) => toast({ title: 'Suppression impossible', description: error.message, variant: 'destructive' }),
   });
 
   const ops = operationsQuery.data;
   const suppliers = ops?.suppliers || [];
+  const planData = ops?.plan;
 
   useEffect(() => {
-    if (!ops?.plan) return;
-    setPlanForm({
-      status: ops.plan.status || 'planning',
-      riskLevel: ops.plan.riskLevel || 'normal',
-      ownerEmail: ops.plan.ownerEmail || '',
-      dueDate: ops.plan.dueDate || '',
-      summary: ops.plan.summary || '',
-      notes: ops.plan.notes || '',
+    if (!planData) return;
+    queueMicrotask(() => {
+      setPlanForm({
+        status: planData.status || 'planning',
+        riskLevel: planData.riskLevel || 'normal',
+        ownerEmail: planData.ownerEmail || '',
+        dueDate: planData.dueDate || '',
+        summary: planData.summary || '',
+        notes: planData.notes || '',
+      });
     });
-  }, [ops?.plan?.id]);
+  }, [planData]);
 
   return (
     <div className="space-y-6">
@@ -125,7 +128,7 @@ export default function EventOperationsPage() {
           <p className="text-muted-foreground">{ops?.event.title || 'Chargement…'}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => invalidate()}><RefreshCw className="mr-2 h-4 w-4" /> Actualiser</Button>
+          <Button variant="outline" onClick={() => void invalidate()}><RefreshCw className="mr-2 h-4 w-4" /> Actualiser</Button>
           <Button variant="outline" onClick={() => { window.location.href = `/api/admin/events/${eventId}/operations/export.csv`; }}><Download className="mr-2 h-4 w-4" /> Export CSV</Button>
         </div>
       </div>
@@ -135,10 +138,10 @@ export default function EventOperationsPage() {
       {ops && (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Marge prévue</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{euros(ops.summary.budget.plannedMargin)}</CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Dépenses engagées</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{euros(ops.summary.budget.committedExpense)}</CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Prestataires retenus</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{ops.summary.counts.selectedSuppliers || 0}</CardContent></Card>
-            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Objectifs atteints</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{ops.summary.counts.achievedObjectives || 0}/{ops.summary.counts.objectives || 0}</CardContent></Card>
+            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Marge prévue</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{euros(ops.summary.budget['plannedMargin'])}</CardContent></Card>
+            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Dépenses engagées</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{euros(ops.summary.budget['committedExpense'])}</CardContent></Card>
+            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Prestataires retenus</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{ops.summary.counts['selectedSuppliers'] || 0}</CardContent></Card>
+            <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Objectifs atteints</CardTitle></CardHeader><CardContent className="text-2xl font-bold">{ops.summary.counts['achievedObjectives'] || 0}/{ops.summary.counts['objectives'] || 0}</CardContent></Card>
           </div>
 
           {ops.summary.warnings.length > 0 && (

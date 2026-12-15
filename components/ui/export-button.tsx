@@ -31,13 +31,13 @@ export function ExportButton({
 }: ExportButtonProps) {
   const { exportData, isExporting } = useExport({
     filename,
-    title,
+    ...(title !== undefined ? { title } : {}),
     columns,
     getData,
   });
 
   const handleExport = (format: ExportFormat) => {
-    exportData(format);
+    void exportData(format);
   };
 
   return (

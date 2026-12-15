@@ -12,7 +12,7 @@ import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiBody, ApiQuery } 
 import { JwtAuthGuard } from '../auth/guards/auth.guard';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationsGeneratorService } from '../notifications/notifications-generator.service';
-import { InsertNotification } from '../../../shared/schema';
+import type { InsertNotification } from '../../../shared/schema';
 
 interface CreateNotificationDto {
   userId: string;
@@ -204,7 +204,7 @@ export class AdminNotificationsController {
       success: true,
       type,
       ...result,
-      message: `${result.total} notification(s) de rappel générée(s)`,
+      message: `${result['total'] ?? 0} notification(s) de rappel générée(s)`,
     };
   }
 

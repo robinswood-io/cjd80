@@ -28,6 +28,7 @@ if [ ! -f "$ENV_FILE" ]; then
     exit 1
 fi
 
+# shellcheck source=/dev/null
 source "$ENV_FILE"
 
 # Vérifier que les variables nécessaires sont définies

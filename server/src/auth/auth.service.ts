@@ -66,7 +66,7 @@ export class AuthService {
    */
   getUserWithoutPassword(user: Admin | null | undefined): Omit<Admin, 'password'> | null {
     if (!user) return null;
-    const { password, ...userWithoutPassword } = user;
+    const { password: _password, ...userWithoutPassword } = user;
     return userWithoutPassword;
   }
 }

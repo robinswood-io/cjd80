@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
 import { db } from '../../db';
@@ -8,7 +8,6 @@ import { AutomationsService } from '../automations/automations.service';
 import {
   EVENT_BUDGET_LINE_TYPE,
   EVENT_COMMITMENT_STATUS,
-  EVENT_OPERATION_STATUS,
   EVENT_SUPPLIER_STATUS,
   EVENT_WORKSTREAM_STATUS,
   eventBudgetLines,
@@ -49,9 +48,20 @@ function zodToBadRequest(error: unknown) {
   return error;
 }
 
-function csvEscape(value: unknown) {
+function valueToCsvText(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const text = value instanceof Date ? value.toISOString() : String(value);
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function csvEscape(value: unknown) {
+  const text = valueToCsvText(value);
   return /[";\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
@@ -71,6 +81,12 @@ export class EventOperationsService {
     private readonly auditService: AuditService,
     private readonly automationsService: AutomationsService,
   ) {}
+
+  private requireRow<T>(rows: T[], label: string): T {
+    const row = rows[0];
+    if (!row) throw new NotFoundException(`${label} introuvable`);
+    return row;
+  }
 
   async getOperations(eventId: string) {
     const event = await this.ensureEvent(eventId);
@@ -97,9 +113,10 @@ export class EventOperationsService {
       const parsed = upsertEventOperationPlanSchema.parse(payload);
       const [existing] = await db.select().from(eventOperationPlans).where(eq(eventOperationPlans.eventId, eventId)).limit(1);
       const values = { ...parsed, eventId, updatedBy: actor ?? null, updatedAt: new Date() };
-      const [plan] = existing
+      const planRows = existing
         ? await db.update(eventOperationPlans).set(values).where(eq(eventOperationPlans.id, existing.id)).returning()
         : await db.insert(eventOperationPlans).values({ ...values, createdBy: actor ?? null }).returning();
+      const plan = this.requireRow(planRows, 'Plan opérationnel');
       await this.audit('event_ops.plan.updated', actor, 'event_operation_plan', plan.id, { eventId, status: plan.status, riskLevel: plan.riskLevel });
       await this.emitAutomation('event_ops.plan.updated', { id: plan.id, eventId, status: plan.status, riskLevel: plan.riskLevel });
       return plan;
@@ -113,14 +130,16 @@ export class EventOperationsService {
     try {
       if (kind === 'workstreams') {
         const parsed = insertEventWorkstreamSchema.parse(payload);
-        const [row] = await db.insert(eventWorkstreams).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const rows = await db.insert(eventWorkstreams).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const row = this.requireRow(rows, 'Lot/poste');
         await this.audit('event_ops.workstream.created', actor, 'event_workstream', row.id, { eventId, name: row.name });
         return row;
       }
       if (kind === 'suppliers') {
         const parsed = insertEventSupplierCandidateSchema.parse(payload);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.insert(eventSupplierCandidates).values({ ...parsed, eventId, selectedAt: parsed.status === EVENT_SUPPLIER_STATUS.SELECTED ? new Date() : null, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const rows = await db.insert(eventSupplierCandidates).values({ ...parsed, eventId, selectedAt: parsed.status === EVENT_SUPPLIER_STATUS.SELECTED ? new Date() : null, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const row = this.requireRow(rows, 'Prestataire');
         await this.audit('event_ops.supplier.created', actor, 'event_supplier_candidate', row.id, { eventId, name: row.name, status: row.status });
         if (row.status === EVENT_SUPPLIER_STATUS.SELECTED) await this.emitSupplierSelected(row);
         return row;
@@ -129,7 +148,8 @@ export class EventOperationsService {
         const parsed = insertEventSupplierQuoteSchema.parse(payload);
         await this.assertSupplierBelongsToEvent(eventId, parsed.supplierId);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.insert(eventSupplierQuotes).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const rows = await db.insert(eventSupplierQuotes).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const row = this.requireRow(rows, 'Devis');
         await this.audit('event_ops.quote.created', actor, 'event_supplier_quote', row.id, { eventId, supplierId: row.supplierId, amountInCents: row.amountInCents });
         return row;
       }
@@ -138,19 +158,22 @@ export class EventOperationsService {
         await this.assertSupplierBelongsToEvent(eventId, parsed.supplierId);
         await this.assertQuoteBelongsToEvent(eventId, parsed.quoteId ?? null);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.insert(eventSupplierCommitments).values({ ...parsed, eventId, paidAt: dateOrNull(parsed.paidAt), createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const rows = await db.insert(eventSupplierCommitments).values({ ...parsed, eventId, paidAt: dateOrNull(parsed.paidAt), createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const row = this.requireRow(rows, 'Engagement fournisseur');
         await this.audit('event_ops.commitment.created', actor, 'event_supplier_commitment', row.id, { eventId, supplierId: row.supplierId, amountInCents: row.committedAmountInCents });
         return row;
       }
       if (kind === 'objectives') {
         const parsed = insertEventObjectiveSchema.parse(payload);
-        const [row] = await db.insert(eventObjectives).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const rows = await db.insert(eventObjectives).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+        const row = this.requireRow(rows, 'Objectif');
         await this.audit('event_ops.objective.created', actor, 'event_objective', row.id, { eventId, type: row.type, targetValue: row.targetValue });
         return row;
       }
       const parsed = insertEventBudgetLineSchema.parse(payload);
       await this.assertOptionalLinksBelongToEvent(eventId, parsed);
-      const [row] = await db.insert(eventBudgetLines).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+      const rows = await db.insert(eventBudgetLines).values({ ...parsed, eventId, createdBy: actor ?? null, updatedBy: actor ?? null }).returning();
+      const row = this.requireRow(rows, 'Ligne budget');
       await this.audit('event_ops.budget_line.created', actor, 'event_budget_line', row.id, { eventId, type: row.type, plannedAmountInCents: row.plannedAmountInCents, committedAmountInCents: row.committedAmountInCents, actualAmountInCents: row.actualAmountInCents });
       await this.emitBudgetThresholdIfNeeded(row);
       return row;
@@ -166,7 +189,8 @@ export class EventOperationsService {
       if (kind === 'workstreams') {
         await this.assertWorkstreamBelongsToEvent(eventId, id);
         const parsed = updateEventWorkstreamSchema.parse(payload);
-        const [row] = await db.update(eventWorkstreams).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventWorkstreams.id, id)).returning();
+        const rows = await db.update(eventWorkstreams).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventWorkstreams.id, id)).returning();
+        const row = this.requireRow(rows, 'Lot/poste');
         await this.audit('event_ops.workstream.updated', actor, 'event_workstream', id, { eventId });
         return row;
       }
@@ -174,7 +198,8 @@ export class EventOperationsService {
         await this.assertSupplierBelongsToEvent(eventId, id);
         const parsed = updateEventSupplierCandidateSchema.parse(payload);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.update(eventSupplierCandidates).set({ ...parsed, selectedAt: parsed.status === EVENT_SUPPLIER_STATUS.SELECTED ? new Date() : undefined, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierCandidates.id, id)).returning();
+        const rows = await db.update(eventSupplierCandidates).set({ ...parsed, selectedAt: parsed.status === EVENT_SUPPLIER_STATUS.SELECTED ? new Date() : undefined, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierCandidates.id, id)).returning();
+        const row = this.requireRow(rows, 'Prestataire');
         await this.audit('event_ops.supplier.updated', actor, 'event_supplier_candidate', id, { eventId, status: row.status });
         if (row.status === EVENT_SUPPLIER_STATUS.SELECTED) await this.emitSupplierSelected(row);
         return row;
@@ -184,7 +209,8 @@ export class EventOperationsService {
         const parsed = updateEventSupplierQuoteSchema.parse(payload);
         if (parsed.supplierId) await this.assertSupplierBelongsToEvent(eventId, parsed.supplierId);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.update(eventSupplierQuotes).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierQuotes.id, id)).returning();
+        const rows = await db.update(eventSupplierQuotes).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierQuotes.id, id)).returning();
+        const row = this.requireRow(rows, 'Devis');
         await this.audit('event_ops.quote.updated', actor, 'event_supplier_quote', id, { eventId, status: row.status });
         return row;
       }
@@ -194,21 +220,24 @@ export class EventOperationsService {
         if (parsed.supplierId) await this.assertSupplierBelongsToEvent(eventId, parsed.supplierId);
         await this.assertQuoteBelongsToEvent(eventId, parsed.quoteId ?? null);
         await this.assertWorkstreamBelongsToEvent(eventId, parsed.workstreamId ?? null);
-        const [row] = await db.update(eventSupplierCommitments).set({ ...parsed, paidAt: parsed.paidAt !== undefined ? dateOrNull(parsed.paidAt) : undefined, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierCommitments.id, id)).returning();
+        const rows = await db.update(eventSupplierCommitments).set({ ...parsed, paidAt: parsed.paidAt !== undefined ? dateOrNull(parsed.paidAt) : undefined, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventSupplierCommitments.id, id)).returning();
+        const row = this.requireRow(rows, 'Engagement fournisseur');
         await this.audit('event_ops.commitment.updated', actor, 'event_supplier_commitment', id, { eventId, status: row.status });
         return row;
       }
       if (kind === 'objectives') {
         await this.assertObjectiveBelongsToEvent(eventId, id);
         const parsed = updateEventObjectiveSchema.parse(payload);
-        const [row] = await db.update(eventObjectives).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventObjectives.id, id)).returning();
+        const rows = await db.update(eventObjectives).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventObjectives.id, id)).returning();
+        const row = this.requireRow(rows, 'Objectif');
         await this.audit('event_ops.objective.updated', actor, 'event_objective', id, { eventId, status: row.status });
         return row;
       }
       await this.assertBudgetLineBelongsToEvent(eventId, id);
       const parsed = updateEventBudgetLineSchema.parse(payload);
       await this.assertOptionalLinksBelongToEvent(eventId, parsed);
-      const [row] = await db.update(eventBudgetLines).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventBudgetLines.id, id)).returning();
+      const rows = await db.update(eventBudgetLines).set({ ...parsed, updatedBy: actor ?? null, updatedAt: new Date() }).where(eq(eventBudgetLines.id, id)).returning();
+      const row = this.requireRow(rows, 'Ligne budget');
       await this.audit('event_ops.budget_line.updated', actor, 'event_budget_line', id, { eventId, type: row.type });
       await this.emitBudgetThresholdIfNeeded(row);
       return row;
@@ -393,11 +422,15 @@ export class EventOperationsService {
   }
 
   private async assertOptionalLinksBelongToEvent(eventId: string, payload: Record<string, unknown>) {
+    const workstreamId = typeof payload['workstreamId'] === 'string' ? payload['workstreamId'] : null;
+    const supplierId = typeof payload['supplierId'] === 'string' ? payload['supplierId'] : null;
+    const quoteId = typeof payload['quoteId'] === 'string' ? payload['quoteId'] : null;
+    const commitmentId = typeof payload['commitmentId'] === 'string' ? payload['commitmentId'] : null;
     await Promise.all([
-      this.assertWorkstreamBelongsToEvent(eventId, payload.workstreamId as string | null | undefined),
-      payload.supplierId ? this.assertSupplierBelongsToEvent(eventId, String(payload.supplierId)) : Promise.resolve(),
-      this.assertQuoteBelongsToEvent(eventId, payload.quoteId as string | null | undefined),
-      payload.commitmentId ? this.assertCommitmentBelongsToEvent(eventId, String(payload.commitmentId)) : Promise.resolve(),
+      this.assertWorkstreamBelongsToEvent(eventId, workstreamId),
+      supplierId ? this.assertSupplierBelongsToEvent(eventId, supplierId) : Promise.resolve(),
+      this.assertQuoteBelongsToEvent(eventId, quoteId),
+      commitmentId ? this.assertCommitmentBelongsToEvent(eventId, commitmentId) : Promise.resolve(),
     ]);
   }
 
@@ -411,7 +444,12 @@ export class EventOperationsService {
 
   private async emitAutomation(eventType: string, payload: Record<string, unknown>) {
     try {
-      await this.automationsService.emitEvent(eventType, payload, { source: 'event_operations', eventId: payload.id ? `${eventType}:${String(payload.id)}` : undefined });
+      const rawId = payload['id'];
+      const scalarId = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : null;
+      await this.automationsService.emitEvent(eventType, payload, {
+        source: 'event_operations',
+        ...(scalarId ? { eventId: `${eventType}:${scalarId}` } : {}),
+      });
     } catch (error) {
       this.logger.warn(`Automation EventOps non bloquante impossible: ${error instanceof Error ? error.message : String(error)}`);
     }

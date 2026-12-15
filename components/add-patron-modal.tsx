@@ -36,18 +36,20 @@ export default function AddPatronModal({ open, onOpenChange }: AddPatronModalPro
   // Reset form when modal opens/closes
   useEffect(() => {
     if (!open) {
-      setFirstName('');
-      setLastName('');
-      setEmail('');
-      setCompany('');
-      setPhone('');
-      setRole('');
-      setNotes('');
-      setCity('');
-      setPostalCode('');
-      setDepartment('');
-      setSector('');
-      setPendingConnections([]);
+      queueMicrotask(() => {
+        setFirstName('');
+        setLastName('');
+        setEmail('');
+        setCompany('');
+        setPhone('');
+        setRole('');
+        setNotes('');
+        setCity('');
+        setPostalCode('');
+        setDepartment('');
+        setSector('');
+        setPendingConnections([]);
+      });
     }
   }, [open]);
 
@@ -87,7 +89,7 @@ export default function AddPatronModal({ open, onOpenChange }: AddPatronModalPro
           }),
         ),
       );
-      queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.patrons.all });
       toast({
         title: 'Sponsor ajoute',
         description: 'Le nouveau sponsor a ete ajoute avec succes',
@@ -137,14 +139,14 @@ export default function AddPatronModal({ open, onOpenChange }: AddPatronModalPro
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: email.trim(),
-      company: company.trim() || undefined,
-      phone: phone.trim() || undefined,
-      role: role.trim() || undefined,
-      notes: notes.trim() || undefined,
-      city: city.trim() || undefined,
-      postalCode: postalCode.trim() || undefined,
-      department: department.trim() || undefined,
-      sector: sector.trim() || undefined,
+      ...(company.trim() ? { company: company.trim() } : {}),
+      ...(phone.trim() ? { phone: phone.trim() } : {}),
+      ...(role.trim() ? { role: role.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...(city.trim() ? { city: city.trim() } : {}),
+      ...(postalCode.trim() ? { postalCode: postalCode.trim() } : {}),
+      ...(department.trim() ? { department: department.trim() } : {}),
+      ...(sector.trim() ? { sector: sector.trim() } : {}),
     });
   };
 

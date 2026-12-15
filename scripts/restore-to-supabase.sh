@@ -41,6 +41,7 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 # Charger les variables d'environnement
+# shellcheck source=/dev/null
 source "$ENV_FILE"
 
 echo ""
@@ -64,7 +65,7 @@ echo "   ✅ PostgreSQL accessible"
 # Confirmation
 echo ""
 echo "⚠️  ATTENTION: Cette opération va écraser les données existantes!"
-read -p "   Continuer? (oui/non): " CONFIRM
+read -r -p "   Continuer? (oui/non): " CONFIRM
 if [ "$CONFIRM" != "oui" ]; then
     echo "   ❌ Opération annulée"
     exit 0

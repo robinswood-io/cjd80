@@ -31,13 +31,12 @@ interface IdeaVoteSummary {
 }
 
 function isIdeaVoteSummaryArray(value: unknown): value is IdeaVoteSummary[] {
-  return Array.isArray(value) && value.every((item) => {
-    if (!item || typeof item !== 'object') return false;
-    const vote = item as Record<string, unknown>;
-    return typeof vote.id === 'string'
-      && typeof vote.voterName === 'string'
-      && typeof vote.voterEmail === 'string'
-      && typeof vote.createdAt === 'string';
+  return Array.isArray(value) && value.every((item: unknown) => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return false;
+    return 'id' in item && typeof item.id === 'string'
+      && 'voterName' in item && typeof item.voterName === 'string'
+      && 'voterEmail' in item && typeof item.voterEmail === 'string'
+      && 'createdAt' in item && typeof item.createdAt === 'string';
   });
 }
 
@@ -119,19 +118,30 @@ export default function IdeaDetailModal({ open, onOpenChange, idea }: IdeaDetail
 
   // Charger les votes quand le modal s'ouvre - doit être AVANT le return null
   useEffect(() => {
-    if (open && idea) {
+    if (!open || !idea) return undefined;
+
+    let cancelled = false;
+    const loadVotes = async () => {
       setVotesLoading(true);
-      fetch(`/api/admin/ideas/${idea.id}/votes`)
-        .then(res => res.json())
-        .then((data: unknown) => {
+      try {
+        const res = await fetch(`/api/admin/ideas/${idea.id}/votes`);
+        const data: unknown = await res.json();
+        if (!cancelled) {
           setVotes(isIdeaVoteSummaryArray(data) ? data : []);
+        }
+      } catch (err) {
+        console.error('Erreur chargement votes:', err);
+      } finally {
+        if (!cancelled) {
           setVotesLoading(false);
-        })
-        .catch(err => {
-          console.error('Erreur chargement votes:', err);
-          setVotesLoading(false);
-        });
-    }
+        }
+      }
+    };
+
+    void loadVotes();
+    return () => {
+      cancelled = true;
+    };
   }, [open, idea]);
 
   if (!idea) return null;

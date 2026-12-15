@@ -1,0 +1,28 @@
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+index 73dcd300dd0d8e691b71ab64082961a40dd1569c..9921233e74d85e1b6163fabc289be811d4766d87 100644
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -826,10 +826,10 @@ type BaseThunkAPI<S, E, D extends Dispatch = Dispatch, RejectedValue = unknown,
+  * @public
+  */
+ interface SerializedError {
+-  name?: string;
+-  message?: string;
+-  stack?: string;
+-  code?: string;
++  name?: string | undefined;
++  message?: string | undefined;
++  stack?: string | undefined;
++  code?: string | undefined;
+ }
+ declare class RejectWithValue<Payload, RejectedMeta> {
+   readonly payload: Payload;
+@@ -1015,7 +1015,7 @@ type AsyncThunk<Returned, ThunkArg, ThunkApiConfig extends AsyncThunkConfig> = A
+   settled: (action: any) => action is ReturnType<AsyncThunkRejectedActionCreator<ThunkArg, ThunkApiConfig> | AsyncThunkFulfilledActionCreator<Returned, ThunkArg, ThunkApiConfig>>;
+   typePrefix: string;
+ };
+-type OverrideThunkApiConfigs<OldConfig, NewConfig> = Id<NewConfig & Omit<OldConfig, keyof NewConfig>>;
++type OverrideThunkApiConfigs<OldConfig, NewConfig> = NewConfig & Omit<OldConfig, keyof NewConfig>;
+ type CreateAsyncThunkFunction<CurriedThunkApiConfig extends AsyncThunkConfig> = {
+   /**
+    *

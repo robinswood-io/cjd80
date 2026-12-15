@@ -13,12 +13,11 @@ import { StorageService } from '../common/storage/storage.service';
 import { logger } from '../../lib/logger';
 
 // Déterminer le mode d'authentification (local uniquement)
-const authMode = 'local';
-const devLoginEnabled = process.env.ENABLE_DEV_LOGIN === 'true' && process.env.NODE_ENV !== 'production';
+const devLoginEnabled = process.env['ENABLE_DEV_LOGIN'] === 'true' && process.env.NODE_ENV !== 'production';
 
 function getSessionSecret(): string {
-  if (process.env.SESSION_SECRET) {
-    return process.env.SESSION_SECRET;
+  if (process.env['SESSION_SECRET']) {
+    return process.env['SESSION_SECRET'];
   }
   if (process.env.NODE_ENV === 'production') {
     throw new Error('SESSION_SECRET must be set in production');
@@ -62,7 +61,7 @@ if (devLoginEnabled) {
             sameSite: 'lax', // Nécessaire pour PATCH/POST requests
             maxAge: 24 * 60 * 60 * 1000, // 24 hours
             // Domain configuré via variable d'env ou auto-détecté par le navigateur
-            domain: process.env.COOKIE_DOMAIN || (
+            domain: process.env['COOKIE_DOMAIN'] || (
               process.env.NODE_ENV === 'production'
                 ? undefined // Laisser le navigateur utiliser le domaine actuel (cjd80.fr ou repicardie.fr)
                 : '.rbw.ovh' // Dev/test domain pour .rbw.ovh

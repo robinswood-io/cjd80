@@ -156,7 +156,7 @@ export default function StatusPage() {
                   <div className="bg-success/10 rounded-lg p-4">
                     <div className="text-sm text-gray-600 dark:text-gray-300 mb-1">Services actifs</div>
                     <div className="text-2xl font-bold text-success dark:text-success-light" data-testid="text-active-services">
-                      {Object.values(data.checks).filter(c => c.status === 'healthy').length} / {Object.keys(data.checks).length}
+                      {Object.values(data.checks).filter(c => c?.status === 'healthy').length} / {Object.keys(data.checks).length}
                     </div>
                   </div>
                 </div>
@@ -165,7 +165,9 @@ export default function StatusPage() {
 
             {/* Individual Service Checks */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {Object.entries(data.checks).map(([key, check]) => (
+              {Object.entries(data.checks).map(([key, check]) => {
+                if (!check) return null;
+                return (
                 <Card
                   key={key}
                   className={`border-l-4 ${
@@ -220,7 +222,11 @@ export default function StatusPage() {
                                 {detailKey.replace(/([A-Z])/g, ' $1').trim()} :
                               </span>
                               <span className="font-mono text-gray-800 dark:text-gray-200">
-                                {typeof detailValue === 'object' ? JSON.stringify(detailValue) : String(detailValue)}
+                                {typeof detailValue === 'object'
+                                  ? JSON.stringify(detailValue)
+                                  : typeof detailValue === 'string' || typeof detailValue === 'number' || typeof detailValue === 'boolean'
+                                    ? String(detailValue)
+                                    : ''}
                               </span>
                             </div>
                           ))}
@@ -229,7 +235,8 @@ export default function StatusPage() {
                     )}
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
             </div>
 
             {/* Footer Info */}

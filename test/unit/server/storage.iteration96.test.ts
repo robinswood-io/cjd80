@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { expectArrayContaining, expectEqualUnknown } from '../../utils/bun-test-compat';
 import { createStorage, mockDb, resetStorageTestState, schema, selectBuilder } from './storage.test-helpers';
 
 describe('server/storage.js iteration 96', () => {
@@ -29,8 +30,9 @@ describe('server/storage.js iteration 96', () => {
     if (result.success) {
       expect(result.data.totalBudgets).toBe(2);
       expect(result.data.totalAmount).toBe(300);
-      expect(result.data.byCategory).toEqual(
-        expect.arrayContaining([{ category: 'ops', count: 2, totalAmount: 300 }]),
+      expectEqualUnknown(
+        result.data.byCategory,
+        expectArrayContaining([{ category: 'ops', count: 2, totalAmount: 300 }]),
       );
     }
   });

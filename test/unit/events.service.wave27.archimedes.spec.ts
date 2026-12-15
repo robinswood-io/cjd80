@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'bun:test';
 import { EventsService } from '../../server/src/events/events.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
+import { FederationService } from '../../server/src/federation/federation.service';
 
 describe('EventsService wave27 archimedes', () => {
   it('returns inscriptions list in getEventInscriptions when storage succeeds', async () => {
@@ -12,19 +14,19 @@ describe('EventsService wave27 archimedes', () => {
       },
     ];
 
-    const storageService = {
-      instance: {
+    const storageService = createStubbedStorageService({
         getEventInscriptions: vi.fn(async () => ({
           success: true as const,
           data: inscriptionsList,
         })),
-      },
-    };
+      });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.getEventInscriptions('evt-wave27');
 
-    expect(result).toEqual(inscriptionsList);
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual(inscriptionsList);
   });
 });

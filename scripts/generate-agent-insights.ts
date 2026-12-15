@@ -4,16 +4,21 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DOCS_DIR = path.join(__dirname, "..", "docs");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const DOCS_DIR = path.join(currentDirname, "..", "docs");
 
 const METRICS_FILE = path.join(DOCS_DIR, "AGENT_METRICS.json");
 const EVENTS_FILE = path.join(DOCS_DIR, "AGENT_EVENTS.json");
 const INSIGHTS_FILE = path.join(DOCS_DIR, "AGENT_INSIGHTS.md");
 
-function loadJson<T>(filePath: string): T {
-  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readJsonRecord(filePath: string): Record<string, unknown> {
+  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return isRecord(raw) ? raw : {};
 }
 
 function formatPercent(value: number) {
@@ -38,7 +43,7 @@ function sparkline(values: number[]) {
   if (!values.length) return "";
   const min = Math.min(...values);
   const max = Math.max(...values);
-  if (min === max) return ticks[0].repeat(values.length);
+  if (min === max) return (ticks[0] ?? "▁").repeat(values.length);
   return values
     .map((v) => {
       const ratio = (v - min) / (max - min);
@@ -48,52 +53,75 @@ function sparkline(values: number[]) {
     .join("");
 }
 
+function asOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
 function buildInsights() {
-  const metrics = loadJson<unknown>(METRICS_FILE);
-  const events = loadJson<{ events: Array<{ type: string; timestamp: string }> }>(EVENTS_FILE);
+  const metricsRaw = readJsonRecord(METRICS_FILE);
+  const eventsRaw = readJsonRecord(EVENTS_FILE);
   const now = new Date().toISOString();
 
-  const summary = metrics.summary ?? {};
-  const history = metrics.history ?? {};
-  const roleStats = metrics.metrics?.byRole ?? {};
-  const phaseDurations = metrics.metrics?.phases ?? {};
+  const summaryRaw = isRecord(metricsRaw["summary"]) ? metricsRaw["summary"] : {};
+  const historyRaw = isRecord(metricsRaw["history"]) ? metricsRaw["history"] : {};
+  const nestedMetrics = isRecord(metricsRaw["metrics"]) ? metricsRaw["metrics"] : {};
+  const roleStatsRaw = isRecord(nestedMetrics["byRole"]) ? nestedMetrics["byRole"] : {};
+  const phaseDurationsRaw = isRecord(nestedMetrics["phases"]) ? nestedMetrics["phases"] : {};
+  const eventsMeta = isRecord(nestedMetrics["events"]) ? nestedMetrics["events"] : {};
 
-  const eventsPerDay = events.events.reduce<Record<string, number>>((acc, evt) => {
+  const eventsList = Array.isArray(eventsRaw["events"])
+    ? eventsRaw["events"].filter(isRecord).map((e) => ({
+        type: asOptionalString(e["type"]) ?? "",
+        timestamp: asOptionalString(e["timestamp"]) ?? "",
+      }))
+    : [];
+
+  const eventsPerDay = eventsList.reduce<Record<string, number>>((acc, evt) => {
     const day = evt.timestamp.slice(0, 10);
-    acc[day] = (acc[day] ?? 0) + 1;
+    if (day) {
+      acc[day] = (acc[day] ?? 0) + 1;
+    }
     return acc;
   }, {});
   const recentDays = Object.keys(eventsPerDay).sort().slice(-7);
-  const series = recentDays.map((day) => eventsPerDay[day]);
+  const series = recentDays.map((day) => eventsPerDay[day] ?? 0);
 
-  const topRoles = Object.entries(roleStats)
-    .map(([role, stats]: unknown) => ({
-      role,
-      completed: stats.completed ?? 0,
-      successRate: stats.successRate ?? 0,
-      averageLatencyMs: stats.averageLatencyMs ?? 0,
-    }))
+  const topRoles = Object.entries(roleStatsRaw)
+    .map(([role, statsVal]) => {
+      const stats = isRecord(statsVal) ? statsVal : {};
+      return {
+        role,
+        completed: asOptionalNumber(stats["completed"]) ?? 0,
+        successRate: asOptionalNumber(stats["successRate"]) ?? 0,
+        averageLatencyMs: asOptionalNumber(stats["averageLatencyMs"]) ?? 0,
+      };
+    })
     .sort((a, b) => b.completed - a.completed)
     .slice(0, 5);
 
-  const phaseTable = Object.entries(phaseDurations)
-    .map(([phase, entry]: unknown) => {
-      const durationMs = entry.durationMs ?? 0;
+  const phaseTable = Object.entries(phaseDurationsRaw)
+    .map(([phase, entryVal]) => {
+      const entry = isRecord(entryVal) ? entryVal : {};
+      const durationMs = asOptionalNumber(entry["durationMs"]) ?? 0;
       return `| ${phase} | ${formatDuration(durationMs)} |`;
     })
     .join("\n");
 
   const markdown = `# Agent Insights – ${now}
 
-- **Session courante** : ${summary.sessionId ?? "n/a"}
-- **Statut** : ${summary.status ?? "n/a"}
-- **Durée du run** : ${summary.runDurationHuman ?? formatDuration(summary.runDurationMs ?? 0)}
-- **Runs totaux** : ${history.totalRuns ?? 0} (succès: ${history.successRuns ?? 0}, échecs: ${history.failedRuns ?? 0}, taux: ${formatPercent(history.successRate ?? 0)})
-- **Conversations synchronisées** : ${summary.syncedConversations ?? 0}
+- **Session courante** : ${asOptionalString(summaryRaw["sessionId"]) ?? "n/a"}
+- **Statut** : ${asOptionalString(summaryRaw["status"]) ?? "n/a"}
+- **Durée du run** : ${asOptionalString(summaryRaw["runDurationHuman"]) ?? formatDuration(asOptionalNumber(summaryRaw["runDurationMs"]) ?? 0)}
+- **Runs totaux** : ${asOptionalNumber(historyRaw["totalRuns"]) ?? 0} (succès: ${asOptionalNumber(historyRaw["successRuns"]) ?? 0}, échecs: ${asOptionalNumber(historyRaw["failedRuns"]) ?? 0}, taux: ${formatPercent(asOptionalNumber(historyRaw["successRate"]) ?? 0)})
+- **Conversations synchronisées** : ${asOptionalNumber(summaryRaw["syncedConversations"]) ?? 0}
 
 ## Activité récente
 - **Événements (7 derniers jours)** : ${sparkline(series)} (${recentDays.join(", ")})
-- **Total événements** : ${metrics.metrics?.events?.total ?? 0}
+- **Total événements** : ${asOptionalNumber(eventsMeta["total"]) ?? 0}
 
 ## Phases
 | Phase | Durée |

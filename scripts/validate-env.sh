@@ -15,7 +15,10 @@ WARNINGS=0
 
 # Charger .env si existe
 if [ -f .env ]; then
-  export $(grep -v '^#' .env | xargs)
+  set -a
+  # shellcheck source=/dev/null
+  . ./.env
+  set +a
   echo "✅ Fichier .env chargé"
 else
   echo "⚠️  Fichier .env non trouvé (utilisation variables système)"
@@ -71,6 +74,7 @@ for var in "${IMPORTANT_VARS[@]}"; do
     echo "   ✅ $var: Définie"
     # Vérifications spécifiques
     if [ "$var" = "SESSION_SECRET" ]; then
+      SESSION_SECRET="${SESSION_SECRET:-}"
       LENGTH=${#SESSION_SECRET}
       if [ "$LENGTH" -lt 32 ]; then
         echo "      ⚠️  Longueur: $LENGTH caractères (recommandé: 32+)"

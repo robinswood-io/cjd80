@@ -1,4 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import webPush from 'web-push';
+import {
+  asRecord,
+  createIsolatedRequire,
+  getSpyArg,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type SubscriptionInput = {
   endpoint: string;
@@ -17,7 +26,7 @@ type NotificationPayload = {
   actions?: Array<{ action: string; title: string }>;
 };
 
-type RuntimeNotificationPayload = NotificationPayload & {
+type RuntimeNotificationPayload = Omit<NotificationPayload, 'data' | 'actions'> & {
   data?: unknown;
   actions?: unknown;
 };
@@ -33,7 +42,7 @@ type PushSubscriptionInternal = {
 type NotificationServiceLike = {
   sendToSubscription: (
     subscription: SubscriptionInput,
-    payload: NotificationPayload,
+    payload: RuntimeNotificationPayload,
   ) => Promise<boolean>;
   sendToAll: (payload: NotificationPayload) => Promise<{ sent: number; failed: number }>;
   removeSubscription: (endpoint: string) => Promise<boolean>;
@@ -46,13 +55,15 @@ type NotificationServiceInternal = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternal;
 };
 
 type PreparedModules = {
   serviceModule: NotificationServiceModule;
-  sendNotificationSpy: ReturnType<typeof vi.spyOn>;
+  sendNotificationSpy: ReturnType<typeof vi.fn>;
 };
+
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const baseSubscription: SubscriptionInput = {
   endpoint: 'https://push.example/subscription/123',
@@ -67,51 +78,64 @@ const basePayload: NotificationPayload = {
   data: { type: 'test' },
 };
 
-const asInternal = (service: NotificationServiceLike): NotificationServiceInternal => {
-  return service as unknown as NotificationServiceInternal;
+const asInternal = (service: NotificationServiceInternal): NotificationServiceInternal => {
+  return service;
 };
 
-const configureVapidEnv = async (enabled: boolean): Promise<void> => {
+const configureVapidEnv = (enabled: boolean): void => {
   if (!enabled) {
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
     return;
   }
 
-  const webPushModule = await import('web-push');
-  const vapidKeys = webPushModule.default.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  process.env.VAPID_SUBJECT = 'mailto:test@example.com';
+  const vapidKeys = webPush.generateVAPIDKeys();
+  stubEnv('VAPID_PUBLIC_KEY', vapidKeys.publicKey);
+  stubEnv('VAPID_PRIVATE_KEY', vapidKeys.privateKey);
+  stubEnv('VAPID_SUBJECT', 'mailto:test@example.com');
 };
 
 const prepareModules = async (
   vapidEnabled: boolean,
   batchSize?: string,
 ): Promise<PreparedModules> => {
-  vi.resetModules();
-  await configureVapidEnv(vapidEnabled);
+  cjsRequire.resetModules();
+  configureVapidEnv(vapidEnabled);
+  stubEnv('PUSH_BATCH_SIZE', batchSize);
 
-  if (batchSize === undefined) {
-    delete process.env.PUSH_BATCH_SIZE;
-  } else {
-    process.env.PUSH_BATCH_SIZE = batchSize;
-  }
+  const sendNotificationSpy = vi.fn(async () => undefined);
 
-  const loggerModule = await import('../../../server/lib/logger.js');
-  const webPushModule = await import('web-push');
+  cjsRequire.mockModule('../../../server/db.js', () => ({
+    runDbQuery: vi.fn(async () => []),
+    db: {
+      select: vi.fn(() => ({ from: vi.fn(() => []) })),
+      insert: vi.fn(() => ({ values: vi.fn(async () => undefined) })),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
+      delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+    },
+  }));
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
+    logger: {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    },
+  }));
+  cjsRequire.mockModule('web-push', () => ({
+    default: {
+      setVapidDetails: vi.fn(),
+      sendNotification: sendNotificationSpy,
+      generateVAPIDKeys: webPush.generateVAPIDKeys,
+    },
+  }));
 
-  const sendNotificationSpy = vi
-    .spyOn(webPushModule.default, 'sendNotification')
-    .mockResolvedValue(undefined);
-  vi.spyOn(webPushModule.default, 'setVapidDetails').mockImplementation(() => undefined);
-
-  vi.spyOn(loggerModule.logger, 'info').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'warn').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'error').mockImplementation(() => undefined);
-
-  const serviceModule = (await import('../../../server/notification-service.js')) as NotificationServiceModule;
+  const serviceModule = loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    '../../../server/notification-service.js',
+    ['NotificationService'],
+  );
 
   return {
     serviceModule,
@@ -122,7 +146,13 @@ const prepareModules = async (
 describe('server/notification-service.js - iteration 5 targeted tests', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    delete process.env.PUSH_BATCH_SIZE;
+    unstubAllEnvs();
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('normalizes empty icon, badge, tag and invalid data/actions payloads', async () => {
@@ -141,28 +171,24 @@ describe('server/notification-service.js - iteration 5 targeted tests', () => {
 
     const result = await service.sendToSubscription(
       baseSubscription,
-      runtimePayload as unknown as NotificationPayload,
+      runtimePayload,
     );
 
     expect(result).toBe(true);
     expect(sendNotificationSpy).toHaveBeenCalledTimes(1);
 
-    const secondArg = sendNotificationSpy.mock.calls[0]?.[1];
+    const secondArg = getSpyArg(sendNotificationSpy.mock.calls, 0, 1);
     expect(typeof secondArg).toBe('string');
-    const serialized = secondArg as string;
-    const parsedPayload = JSON.parse(serialized) as {
-      icon: string;
-      badge: string;
-      tag: string;
-      data: Record<string, unknown>;
-      actions: unknown[];
-    };
+    if (typeof secondArg !== 'string') {
+      throw new Error('Expected serialized JSON string payload');
+    }
+    const parsedPayload = asRecord(JSON.parse(secondArg));
 
-    expect(parsedPayload.icon).toBe('/icon-192.svg');
-    expect(parsedPayload.badge).toBe('/icon-192.svg');
-    expect(parsedPayload.tag).toBe('default');
-    expect(parsedPayload.data).toEqual({});
-    expect(parsedPayload.actions).toEqual([]);
+    expect(parsedPayload['icon']).toBe('/icon-192.svg');
+    expect(parsedPayload['badge']).toBe('/icon-192.svg');
+    expect(parsedPayload['tag']).toBe('default');
+    expect(parsedPayload['data']).toEqual({});
+    expect(parsedPayload['actions']).toEqual([]);
   });
 
   it('removes subscription when statusCode is a numeric string', async () => {

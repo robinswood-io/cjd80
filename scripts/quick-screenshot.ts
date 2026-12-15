@@ -44,4 +44,4 @@ async function takeQuickScreenshot() {
   }
 }
 
-takeQuickScreenshot();
+void takeQuickScreenshot();

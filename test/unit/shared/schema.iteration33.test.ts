@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 33 - focused coverage around financial + config blocks', () => {
@@ -22,8 +26,9 @@ describe('shared/schema.js iteration 33 - focused coverage around financial + co
   it('covers financial forecasts table indexes and foreign key callback branch', () => {
     const forecastsConfig = getTableConfig(schema.financialForecasts);
 
-    expect(forecastsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      forecastsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'financial_forecasts_category_idx',
         'financial_forecasts_period_idx',
         'financial_forecasts_year_idx',
@@ -42,8 +47,9 @@ describe('shared/schema.js iteration 33 - focused coverage around financial + co
   it('covers financial expenses dual foreign keys and related indexes', () => {
     const expensesConfig = getTableConfig(schema.financialExpenses);
 
-    expect(expensesConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      expensesConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'financial_expenses_category_idx',
         'financial_expenses_expense_date_idx',
         'financial_expenses_budget_id_idx',
@@ -54,10 +60,10 @@ describe('shared/schema.js iteration 33 - focused coverage around financial + co
     expect(expensesConfig.foreignKeys).toHaveLength(2);
 
     const foreignTables = expensesConfig.foreignKeys.map((fk) => fk.reference()?.foreignTable);
-    expect(foreignTables).toEqual(expect.arrayContaining([schema.financialCategories, schema.financialBudgets]));
+    expectEqualUnknown(foreignTables, expectArrayContaining([schema.financialCategories, schema.financialBudgets]));
 
     const foreignColumns = expensesConfig.foreignKeys.map((fk) => fk.reference()?.foreignColumns.map((c) => c.name));
-    expect(foreignColumns).toEqual(expect.arrayContaining([['id'], ['id']]));
+    expectEqualUnknown(foreignColumns, expectArrayContaining([['id'], ['id']]));
   });
 
   it('covers branding JSON refine success/failure and nearby config schema paths', () => {

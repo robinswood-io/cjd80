@@ -19,7 +19,10 @@ export class AutomationsController {
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'triggerType', required: false })
   async listWorkflows(@Query('status') status?: string, @Query('triggerType') triggerType?: string) {
-    return await this.automationsService.listWorkflows({ status, triggerType });
+    return await this.automationsService.listWorkflows({
+      ...(status !== undefined ? { status } : {}),
+      ...(triggerType !== undefined ? { triggerType } : {}),
+    });
   }
 
   @Post()
@@ -36,7 +39,11 @@ export class AutomationsController {
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'limit', required: false })
   async listRuns(@Query('workflowId') workflowId?: string, @Query('status') status?: string, @Query('limit') limit?: string) {
-    return await this.automationsService.listRuns({ workflowId, status, limit: limit ? Number(limit) : undefined });
+    return await this.automationsService.listRuns({
+      ...(workflowId !== undefined ? { workflowId } : {}),
+      ...(status !== undefined ? { status } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
   }
 
   @Post('run-due')

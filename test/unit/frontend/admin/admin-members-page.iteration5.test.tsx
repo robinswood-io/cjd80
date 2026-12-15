@@ -1,9 +1,20 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import AdminMembersPage from '@/app/(protected)/admin/members/page';
-import { api } from '@/lib/api/client';
+import type AdminMembersPageType from '@/app/(protected)/admin/members/page';
+import * as realApiClient from '@/lib/api/client';
+import {
+  asRecord,
+  createIsolatedRequire,
+  expectAny,
+  loadIsolatedModule,
+  patchMethod,
+  restorePatchedMethods,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../../utils/bun-test-compat';
 
 interface TestMember {
   email: string;
@@ -35,12 +46,16 @@ interface TestSubscriptionType {
 
 const toastMock = vi.fn();
 const routerReplaceMock = vi.fn();
+const apiGetMock = vi.fn<() => Promise<{ success: boolean }>>();
+const apiPostMock = vi.fn<(url: string, body?: unknown) => Promise<{ success: boolean }>>();
+const apiPatchMock = vi.fn<(url: string, body?: unknown) => Promise<{ success: boolean }>>();
+const apiDeleteMock = vi.fn<(url: string) => Promise<{ success: boolean }>>();
 
 let editQueryParam: string | null = null;
 let queryCallIndex = 0;
 let queryPlan: QueryResult[] = [];
 
-const resetQueryPlan = (plan: QueryResult[]) => {
+const resetQueryPlan = (plan: QueryResult[]): void => {
   queryPlan = plan;
   queryCallIndex = 0;
 };
@@ -65,173 +80,164 @@ const makePlan = (params?: {
   ];
 };
 
-vi.mock('next/link', () => ({
-  default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
-}));
+const SelectContext = React.createContext<{
+  value?: string | undefined;
+  onValueChange?: ((value: string) => void) | undefined;
+}>({});
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    replace: routerReplaceMock,
+const IconMock = ({ className }: { className?: string }): ReactNode => (
+  <svg data-testid="icon" className={className} />
+);
+
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/link': () => ({
+    default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a>,
   }),
-  useSearchParams: () => ({
-    get: (key: string) => (key === 'edit' ? editQueryParam : null),
+  'next/navigation': () => ({
+    useRouter: () => ({
+      replace: routerReplaceMock,
+    }),
+    useSearchParams: () => ({
+      get: (key: string) => (key === 'edit' ? editQueryParam : null),
+    }),
   }),
-}));
-
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: toastMock }),
-}));
-
-vi.mock('@/components/ui/card', () => ({
-  Card: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  CardHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  CardTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  CardDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
-  CardContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    disabled,
-    type,
-    className,
-  }: {
-    children: ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-    type?: 'button' | 'submit' | 'reset';
-    className?: string;
-  }) => (
-    <button type={type ?? 'button'} onClick={onClick} disabled={disabled} className={className}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/table', () => ({
-  Table: ({ children }: { children: ReactNode }) => <table>{children}</table>,
-  TableHeader: ({ children }: { children: ReactNode }) => <thead>{children}</thead>,
-  TableBody: ({ children }: { children: ReactNode }) => <tbody>{children}</tbody>,
-  TableRow: ({
-    children,
-    onClick,
-    className,
-  }: {
-    children: ReactNode;
-    onClick?: () => void;
-    className?: string;
-  }) => (
-    <tr onClick={onClick} className={className}>
-      {children}
-    </tr>
-  ),
-  TableHead: ({ children }: { children: ReactNode }) => <th>{children}</th>,
-  TableCell: ({
-    children,
-    onClick,
-    colSpan,
-    className,
-    title,
-  }: {
-    children: ReactNode;
-    onClick?: (event: React.MouseEvent<HTMLTableCellElement>) => void;
-    colSpan?: number;
-    className?: string;
-    title?: string;
-  }) => (
-    <td onClick={onClick} colSpan={colSpan} className={className} title={title}>
-      {children}
-    </td>
-  ),
-}));
-
-vi.mock('@/components/ui/badge', () => ({
-  Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-}));
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    value,
-    onChange,
-    placeholder,
-    id,
-    type,
-  }: {
-    value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
-    placeholder?: string;
-    id?: string;
-    type?: string;
-  }) => <input value={value} onChange={onChange} placeholder={placeholder} id={id} type={type} />,
-}));
-
-vi.mock('@/components/ui/label', () => ({
-  Label: ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
-    <label htmlFor={htmlFor}>{children}</label>
-  ),
-}));
-
-vi.mock('@/components/ui/checkbox', () => ({
-  Checkbox: ({
-    checked,
-    onCheckedChange,
-    'aria-label': ariaLabel,
-  }: {
-    checked?: boolean | 'indeterminate';
-    onCheckedChange?: (value: boolean | 'indeterminate') => void;
-    'aria-label'?: string;
-  }) => (
-    <input
-      type="checkbox"
-      aria-label={ariaLabel}
-      checked={checked === true}
-      onChange={(event) => onCheckedChange?.(event.target.checked)}
-    />
-  ),
-}));
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: ({ open, children }: { open?: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
-  DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/components/ui/alert-dialog', () => ({
-  AlertDialog: ({ open, children }: { open?: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
-  AlertDialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AlertDialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AlertDialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AlertDialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AlertDialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AlertDialogAction: ({
-    children,
-    onClick,
-    disabled,
-  }: {
-    children: ReactNode;
-    onClick?: () => void;
-    disabled?: boolean;
-  }) => (
-    <button type="button" onClick={onClick} disabled={disabled}>
-      {children}
-    </button>
-  ),
-  AlertDialogCancel: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
-}));
-
-vi.mock('@/components/ui/select', async () => {
-  const reactModule = await vi.importActual<typeof import('react')>('react');
-  const SelectContext = reactModule.createContext<{
-    value?: string;
-    onValueChange?: (value: string) => void;
-  }>({});
-
-  return {
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: toastMock }),
+  }),
+  '@/components/ui/card': () => ({
+    Card: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    CardHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    CardTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+    CardDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+    CardContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      onClick,
+      disabled,
+      type,
+      className,
+    }: {
+      children: ReactNode;
+      onClick?: () => void;
+      disabled?: boolean;
+      type?: 'button' | 'submit' | 'reset';
+      className?: string;
+    }) => (
+      <button type={type ?? 'button'} onClick={onClick} disabled={disabled} className={className}>
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/table': () => ({
+    Table: ({ children }: { children: ReactNode }) => <table>{children}</table>,
+    TableHeader: ({ children }: { children: ReactNode }) => <thead>{children}</thead>,
+    TableBody: ({ children }: { children: ReactNode }) => <tbody>{children}</tbody>,
+    TableRow: ({
+      children,
+      onClick,
+      className,
+    }: {
+      children: ReactNode;
+      onClick?: () => void;
+      className?: string;
+    }) => (
+      <tr onClick={onClick} className={className}>
+        {children}
+      </tr>
+    ),
+    TableHead: ({ children }: { children: ReactNode }) => <th>{children}</th>,
+    TableCell: ({
+      children,
+      onClick,
+      colSpan,
+      className,
+      title,
+    }: {
+      children: ReactNode;
+      onClick?: (event: React.MouseEvent<HTMLTableCellElement>) => void;
+      colSpan?: number;
+      className?: string;
+      title?: string;
+    }) => (
+      <td onClick={onClick} colSpan={colSpan} className={className} title={title}>
+        {children}
+      </td>
+    ),
+  }),
+  '@/components/ui/badge': () => ({
+    Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  }),
+  '@/components/ui/input': () => ({
+    Input: ({
+      value,
+      onChange,
+      placeholder,
+      id,
+      type,
+    }: {
+      value?: string;
+      onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+      placeholder?: string;
+      id?: string;
+      type?: string;
+    }) => <input value={value} onChange={onChange} placeholder={placeholder} id={id} type={type} />,
+  }),
+  '@/components/ui/label': () => ({
+    Label: ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+  }),
+  '@/components/ui/checkbox': () => ({
+    Checkbox: ({
+      checked,
+      onCheckedChange,
+      'aria-label': ariaLabel,
+    }: {
+      checked?: boolean | 'indeterminate';
+      onCheckedChange?: (value: boolean | 'indeterminate') => void;
+      'aria-label'?: string;
+    }) => (
+      <input
+        type="checkbox"
+        aria-label={ariaLabel}
+        checked={checked === true}
+        onChange={(event) => onCheckedChange?.(event.target.checked)}
+      />
+    ),
+  }),
+  '@/components/ui/dialog': () => ({
+    Dialog: ({ open, children }: { open?: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
+    DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  }),
+  '@/components/ui/alert-dialog': () => ({
+    AlertDialog: ({ open, children }: { open?: boolean; children: ReactNode }) => (open ? <div>{children}</div> : null),
+    AlertDialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AlertDialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AlertDialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AlertDialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AlertDialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AlertDialogAction: ({
+      children,
+      onClick,
+      disabled,
+    }: {
+      children: ReactNode;
+      onClick?: () => void;
+      disabled?: boolean;
+    }) => (
+      <button type="button" onClick={onClick} disabled={disabled}>
+        {children}
+      </button>
+    ),
+    AlertDialogCancel: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
+  }),
+  '@/components/ui/select': () => ({
     Select: ({
       value,
       onValueChange,
@@ -243,74 +249,70 @@ vi.mock('@/components/ui/select', async () => {
     }) => <SelectContext.Provider value={{ value, onValueChange }}>{children}</SelectContext.Provider>,
     SelectTrigger: ({ children }: { children: ReactNode }) => <button type="button">{children}</button>,
     SelectValue: ({ placeholder }: { placeholder?: string }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return <span>{ctx.value ?? placeholder ?? ''}</span>;
     },
     SelectContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     SelectItem: ({ value, children }: { value: string; children: ReactNode }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return (
         <button type="button" onClick={() => ctx.onValueChange?.(value)}>
           {children}
         </button>
       );
     },
-  };
-});
-
-vi.mock('@/app/(protected)/admin/members/add-member-dialog', () => ({
-  AddMemberDialog: (): ReactNode => null,
-}));
-
-vi.mock('@/app/(protected)/admin/members/member-details-sheet', () => ({
-  MemberDetailsSheet: (): ReactNode => null,
-}));
-
-vi.mock('lucide-react', () => {
-  const Icon = ({ className }: { className?: string }) => <svg data-testid="icon" className={className} />;
-  return {
-    Loader2: Icon,
-    Plus: Icon,
-    Pencil: Icon,
-    Trash2: Icon,
-    Search: Icon,
-    UserCheck: Icon,
-    UserPlus: Icon,
-    Eye: Icon,
-    Download: Icon,
-    BarChart3: Icon,
-    Tag: Icon,
-    List: Icon,
-    LayoutGrid: Icon,
-    UserSearch: Icon,
-  };
-});
-
-vi.mock('@/lib/api/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/api/client')>();
-  return {
-    ...actual,
+  }),
+  '@/app/(protected)/admin/members/add-member-dialog': () => ({
+    AddMemberDialog: (): ReactNode => null,
+  }),
+  '@/app/(protected)/admin/members/member-details-sheet': () => ({
+    MemberDetailsSheet: (): ReactNode => null,
+  }),
+  'lucide-react': () => ({
+    Loader2: IconMock,
+    Plus: IconMock,
+    Pencil: IconMock,
+    Trash2: IconMock,
+    Search: IconMock,
+    UserCheck: IconMock,
+    UserPlus: IconMock,
+    Eye: IconMock,
+    Download: IconMock,
+    BarChart3: IconMock,
+    Tag: IconMock,
+    List: IconMock,
+    LayoutGrid: IconMock,
+    UserSearch: IconMock,
+  }),
+  '@/lib/api/client': () => ({
+    ...realApiClient,
     api: {
-      ...actual.api,
-      get: vi.fn(actual.api.get),
-      post: vi.fn(actual.api.post),
-      patch: vi.fn(actual.api.patch),
-      delete: vi.fn(actual.api.delete),
+      ...realApiClient.api,
+      get: apiGetMock,
+      post: apiPostMock,
+      patch: apiPatchMock,
+      delete: apiDeleteMock,
     },
-  };
-});
-
-vi.mock('@tanstack/react-query', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
-
-  return {
-    ...actual,
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: vi.fn(),
       refetchQueries: vi.fn(),
     }),
-    useQuery: vi.fn(() => {
-      const index = queryPlan.length > 0 ? queryCallIndex % queryPlan.length : 0;
+    useQuery: vi.fn((options: { queryKey: readonly unknown[] }) => {
+      const key = options.queryKey;
+      let index = queryPlan.length > 0 ? queryCallIndex % queryPlan.length : 0;
+      if (key[0] === 'administrators') {
+        index = 0;
+      } else if (key[0] === 'members' && key[1] === 'list') {
+        const params = typeof key[2] === 'object' && key[2] !== null ? asRecord(key[2]) : undefined;
+        index = params?.['kanban'] === true ? 3 : 1;
+      } else if (key[0] === 'subscription-types') {
+        index = 2;
+      } else if (key[0] === 'members' && key[1] === 'tags') {
+        index = 4;
+      }
       queryCallIndex += 1;
       const current = queryPlan[index] ?? { isLoading: false, error: null };
       return {
@@ -323,30 +325,45 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       mutate: vi.fn(),
       isPending: false,
     })),
-  };
+  }),
 });
+
+const { default: AdminMembersPage } = loadIsolatedModule<{ default: typeof AdminMembersPageType }>(
+  cjsRequire,
+  '@/app/(protected)/admin/members/page',
+  ['default'],
+);
 
 describe('AdminMembersPage iteration5', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     toastMock.mockReset();
     routerReplaceMock.mockReset();
+    apiGetMock.mockReset();
+    apiPostMock.mockReset();
+    apiPatchMock.mockReset();
+    apiDeleteMock.mockReset();
     editQueryParam = null;
     queryCallIndex = 0;
 
-    vi.stubGlobal('confirm', vi.fn(() => true));
-    vi.stubGlobal('open', vi.fn());
-    vi.stubGlobal('fetch', vi.fn());
+    stubGlobal('confirm', vi.fn(() => true));
+    stubGlobal('open', vi.fn());
+    stubGlobal('fetch', vi.fn());
 
     const createObjectUrlMock = vi.fn(() => 'blob:mocked-url');
-    vi.stubGlobal('URL', { ...URL, createObjectURL: createObjectUrlMock });
+    patchMethod(URL, 'createObjectURL', createObjectUrlMock);
 
     resetQueryPlan(makePlan());
 
-    vi.mocked(api.patch).mockResolvedValue({ success: true } as never);
-    vi.mocked(api.post).mockResolvedValue({ success: true } as never);
-    vi.mocked(api.get).mockResolvedValue({ success: true } as never);
-    vi.mocked(api.delete).mockResolvedValue({ success: true } as never);
+    apiPatchMock.mockResolvedValue({ success: true });
+    apiPostMock.mockResolvedValue({ success: true });
+    apiGetMock.mockResolvedValue({ success: true });
+    apiDeleteMock.mockResolvedValue({ success: true });
+  });
+
+  afterEach(() => {
+    restorePatchedMethods();
+    unstubAllGlobals();
   });
 
   it('couvre la pagination suivante/précédente et le reset de page sur filtre département', () => {
@@ -451,7 +468,7 @@ describe('AdminMembersPage iteration5', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer 1 membre(s)' }));
 
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/api/admin/members/bulk-delete', {
+      expect(apiPostMock).toHaveBeenCalledWith('/api/admin/members/bulk-delete', {
         emails: ['bulk@example.com'],
       });
     });
@@ -482,10 +499,10 @@ describe('AdminMembersPage iteration5', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Assigner la cotisation' }));
 
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/api/admin/members/bulk-subscription', {
+      expect(apiPostMock).toHaveBeenCalledWith('/api/admin/members/bulk-subscription', {
         emails: ['sub@example.com'],
         subscriptionTypeId: 'st-1',
-        startDate: expect.any(String),
+        startDate: expectAny(String),
         paymentMethod: undefined,
       });
     });

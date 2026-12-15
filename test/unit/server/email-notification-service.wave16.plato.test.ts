@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type SendMailOutput = {
   messageId: string;
@@ -18,65 +18,47 @@ type EmailServiceLike = {
   sendEmail: (emailData: { to: string[]; subject: string; html: string; text?: string }) => Promise<SendEmailResult>;
 };
 
-type EmailServiceInternals = EmailServiceLike & {
-  transporter: {
-    sendMail: ReturnType<typeof vi.fn<(input: Record<string, unknown>) => Promise<SendMailOutput>>>;
-    verify: () => Promise<void>;
-  } | null;
-  config:
-    | {
-        host: string;
-        port: number;
-        secure: boolean;
-        auth: { user: string; pass: string };
-        fromName: string;
-        fromEmail: string;
-      }
-    | null;
-};
-
 type EmailServiceModule = { emailService: EmailServiceLike };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-service.js');
 
 function loadServiceModule(): EmailServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailServiceModule;
+  return loadIsolatedModule<EmailServiceModule>(cjsRequire, modulePath, ['emailService']);
 }
 
 beforeEach(() => {
-  process.env.SMTP_USER = '';
-  process.env.SMTP_PASSWORD = '';
+  process.env['SMTP_USER'] = '';
+  process.env['SMTP_PASSWORD'] = '';
 });
 
 describe('server/email-service.js wave16 plato', () => {
   it('sendEmail normalizes recipients and maps transporter accepted/rejected values to strings', async () => {
     const { emailService } = loadServiceModule();
-    const service = emailService as EmailServiceInternals;
 
-    const sendMailMock = vi.fn(async () => ({
+    const sendMailMock = vi.fn(async (_input: Record<string, unknown>): Promise<SendMailOutput> => ({
       messageId: 'wave16-message-id',
       accepted: [{ address: 'admin@example.com' }],
       rejected: [{ code: 550 }],
       response: '250 queued',
     }));
 
-    service.transporter = {
+    Reflect.set(emailService, 'transporter', {
       sendMail: sendMailMock,
       verify: async () => undefined,
-    };
+    });
 
-    service.config = {
+    Reflect.set(emailService, 'config', {
       host: 'smtp.example.com',
       port: 465,
       secure: true,
       auth: { user: 'noreply@example.com', pass: 'secret' },
       fromName: 'Komuno',
       fromEmail: 'noreply@example.com',
-    };
+    });
 
-    const result = await service.sendEmail({
+    const result = await emailService.sendEmail({
       to: ['  ADMIN@EXAMPLE.COM ', 'admin@example.com', ''],
       subject: 'Wave 16',
       html: '<p>Micro-test</p>',
@@ -85,7 +67,7 @@ describe('server/email-service.js wave16 plato', () => {
     expect(sendMailMock).toHaveBeenCalledTimes(1);
 
     const sendPayload = sendMailMock.mock.calls[0]?.[0];
-    expect(sendPayload?.to).toBe('admin@example.com');
+    expect(sendPayload?.['to']).toBe('admin@example.com');
 
     expect(result).toEqual({
       success: true,

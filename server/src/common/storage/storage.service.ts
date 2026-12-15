@@ -21,7 +21,7 @@ export class StorageService {
 
   // Exposer l'instance comme IStorage pour l'injection
   get instance(): IStorage {
-    return this.storage as IStorage;
+    return this.storage;
   }
 
   // Exposer la base de données Drizzle pour les services qui en ont besoin

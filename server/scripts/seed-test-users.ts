@@ -90,7 +90,7 @@ async function seedTestUsers() {
 
 seedTestUsers()
   .then(() => process.exit(0))
-  .catch((error) => {
+  .catch((error: unknown) => {
     console.error('Fatal error:', error);
     process.exit(1);
   });

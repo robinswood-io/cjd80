@@ -58,7 +58,7 @@ export class GitHubController {
   }
 
   private verifySignature(req: RawBodyRequest, signature: string | undefined): void {
-    const secret = process.env.GITHUB_WEBHOOK_SECRET;
+    const secret = process.env['GITHUB_WEBHOOK_SECRET'];
     if (!secret) {
       throw new UnauthorizedException('Webhook GitHub non configuré');
     }

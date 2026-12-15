@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertIdeaInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -11,11 +12,11 @@ describe('server/storage.js wave35 locke', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'isDuplicateIdea').mockResolvedValue(true);
 
-    const result = await storage.createIdea({
+    const result = await storage.createIdea(makeInsertIdeaInput({
       title: 'Wave35 duplicate',
       proposedBy: 'Locke',
       proposedByEmail: 'wave35@example.com',
-    } as unknown as import('../../../shared/schema').InsertIdea);
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

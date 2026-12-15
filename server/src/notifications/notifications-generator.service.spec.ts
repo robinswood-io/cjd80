@@ -1,75 +1,90 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { NotificationsGeneratorService } from './notifications-generator.service';
-import { NotificationsService } from './notifications.service';
-import type { Database } from '../common/database/database.providers';
-import { members, memberTasks, events, admins } from '../../../shared/schema';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool as PgPool } from 'pg';
+import * as schema from '../../../shared/schema';
+import type { Notification } from '../../../shared/schema';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../../test/utils/bun-test-compat';
+import type { DrizzleDb } from '../common/database/types';
+import type { NotificationsGeneratorService as NotificationsGeneratorServiceType } from './notifications-generator.service';
+import type { NotificationsService as NotificationsServiceType } from './notifications.service';
 
-// Mock the schema module
-vi.mock('../../../shared/schema', () => ({
-  members: {
-    id: {},
-    email: {},
-    firstName: {},
-    lastName: {},
-    status: {},
-    subscriptionEndDate: {},
-  },
-  memberTasks: {
-    id: {},
-    title: {},
-    description: {},
-    assignedTo: {},
-    status: {},
-    dueDate: {},
-    priority: {},
-  },
-  events: {
-    id: {},
-    title: {},
-    location: {},
-    date: {},
-    status: {},
-  },
-  admins: {
-    email: {},
-    role: {},
-    isActive: {},
-  },
-}));
+const { events, admins } = schema;
+
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+function makeNotification(overrides: Partial<Notification> = {}): Notification {
+  const now = new Date();
+  return {
+    id: 'notif-1',
+    userId: 'user-1',
+    type: 'idea_update',
+    title: 'Title',
+    body: 'Body',
+    icon: null,
+    isRead: false,
+    metadata: {},
+    entityType: null,
+    entityId: null,
+    relatedProjectId: null,
+    relatedOfferId: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
 
 describe('NotificationsGeneratorService', () => {
-  let service: NotificationsGeneratorService;
-  let notificationsService: {
-    createNotification: ReturnType<typeof vi.fn>;
-    searchNotifications: ReturnType<typeof vi.fn>;
-  };
-  let mockDb: {
-    select: ReturnType<typeof vi.fn>;
-  };
+  let service: NotificationsGeneratorServiceType;
+  let notificationsService: NotificationsServiceType;
+  let createNotificationSpy: ReturnType<typeof spyOn<NotificationsServiceType, 'createNotification'>>;
+  let searchNotificationsSpy: ReturnType<typeof spyOn<NotificationsServiceType, 'searchNotifications'>>;
+  let mockDb: DrizzleDb;
 
-  beforeEach(async () => {
-    // Mock NotificationsService
-    notificationsService = {
-      createNotification: vi.fn().mockResolvedValue({ id: 'notif-1' }),
-      searchNotifications: vi.fn().mockResolvedValue({ notifications: [], total: 0 }),
-    };
+  beforeEach(() => {
+    cjsRequire.resetModules();
+    cjsRequire.mockModule('../common/database/database.providers', () => ({
+      DATABASE: 'DATABASE',
+    }));
+    cjsRequire.mockModule('../../../shared/schema', () => schema);
 
-    // Mock the database
-    mockDb = {
-      select: vi.fn().mockReturnValue({
+    const { NotificationsService } = loadIsolatedModule<{
+      NotificationsService: typeof NotificationsServiceType;
+    }>(cjsRequire, './notifications.service', ['NotificationsService']);
+    const { NotificationsGeneratorService } = loadIsolatedModule<{
+      NotificationsGeneratorService: typeof NotificationsGeneratorServiceType;
+    }>(cjsRequire, './notifications-generator.service', ['NotificationsGeneratorService']);
+
+    const pool = new PgPool({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:5432/komuno' });
+    mockDb = drizzle(pool, { schema });
+    patchMethod(
+      mockDb,
+      'select',
+      vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockResolvedValue([]),
         }),
       }),
-    };
-
-    service = new NotificationsGeneratorService(
-      mockDb as unknown as Database,
-      notificationsService as unknown as NotificationsService
     );
+
+    notificationsService = new NotificationsService(mockDb);
+    createNotificationSpy = spyOn(notificationsService, 'createNotification').mockResolvedValue(
+      makeNotification({ id: 'notif-1' }),
+    );
+    searchNotificationsSpy = spyOn(notificationsService, 'searchNotifications').mockResolvedValue({
+      notifications: [],
+      total: 0,
+    });
+
+    service = new NotificationsGeneratorService(mockDb, notificationsService);
   });
 
   afterEach(() => {
+    restorePatchedMethods();
     vi.clearAllMocks();
   });
 
@@ -95,18 +110,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(
-            table === admins ? mockAdmins : mockMembers
-          ),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateMemberSubscriptionReminders();
 
       expect(result).toBeGreaterThan(0);
-      expect(notificationsService.createNotification).toHaveBeenCalled();
+      expect(createNotificationSpy).toHaveBeenCalled();
     });
 
     it('should not create duplicate notifications on same day', async () => {
@@ -124,22 +141,24 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(
-            table === admins ? mockAdmins : mockMembers
-          ),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+          })),
         })),
-      }));
+      );
 
       // Mock existing notification from today
-      notificationsService.searchNotifications = vi.fn().mockResolvedValue({
+      searchNotificationsSpy.mockResolvedValue({
         notifications: [
-          {
+          makeNotification({
             id: 'notif-1',
             createdAt: new Date(),
             entityId: 'member@test.com',
-          },
+          }),
         ],
         total: 1,
       });
@@ -151,11 +170,15 @@ describe('NotificationsGeneratorService', () => {
     });
 
     it('should handle errors gracefully', async () => {
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockRejectedValue(new Error('DB Error')),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation(() => ({
+            where: vi.fn().mockRejectedValue(new Error('DB Error')),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateMemberSubscriptionReminders();
 
@@ -184,16 +207,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateMemberSubscriptionReminders();
 
       expect(result).toBe(0);
-      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(createNotificationSpy).not.toHaveBeenCalled();
     });
 
     it('should create notification when previous notification is from another day', async () => {
@@ -212,21 +239,27 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === admins ? mockAdmins : mockMembers),
+          })),
         })),
-      }));
+      );
 
-      notificationsService.searchNotifications = vi.fn().mockResolvedValue({
-        notifications: [{ id: 'notif-old', createdAt: yesterday, entityId: 'member@test.com' }],
+      searchNotificationsSpy.mockResolvedValue({
+        notifications: [
+          makeNotification({ id: 'notif-old', createdAt: yesterday, entityId: 'member@test.com' }),
+        ],
         total: 1,
       });
 
       const result = await service.generateMemberSubscriptionReminders();
 
       expect(result).toBe(1);
-      expect(notificationsService.createNotification).toHaveBeenCalledTimes(1);
+      expect(createNotificationSpy).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -247,16 +280,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
       const result = await service.generateUpcomingTaskReminders();
 
       expect(result).toBeGreaterThan(0);
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user@test.com',
           type: 'task_reminder',
@@ -281,19 +318,23 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
-      notificationsService.searchNotifications = vi.fn().mockResolvedValue({
+      searchNotificationsSpy.mockResolvedValue({
         notifications: [
-          {
+          makeNotification({
             id: 'notif-1',
             createdAt: new Date(),
             entityId: 'task-1',
-          },
+          }),
         ],
         total: 1,
       });
@@ -328,25 +369,33 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
       const result = await service.generateUpcomingTaskReminders();
 
       expect(result).toBe(0);
-      expect(notificationsService.searchNotifications).not.toHaveBeenCalled();
-      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(searchNotificationsSpy).not.toHaveBeenCalled();
+      expect(createNotificationSpy).not.toHaveBeenCalled();
     });
 
     it('should return 0 when upcoming task reminder generation fails', async () => {
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockRejectedValue(new Error('Upcoming tasks query failed')),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation(() => ({
+            where: vi.fn().mockRejectedValue(new Error('Upcoming tasks query failed')),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateUpcomingTaskReminders();
 
@@ -371,16 +420,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
       const result = await service.generateOverdueTaskReminders();
 
       expect(result).toBeGreaterThan(0);
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user@test.com',
           type: 'task_reminder',
@@ -414,16 +467,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
       const result = await service.generateOverdueTaskReminders();
 
       expect(result).toBe(0);
-      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(createNotificationSpy).not.toHaveBeenCalled();
     });
 
     it('should skip duplicate overdue reminder created the same day', async () => {
@@ -442,29 +499,37 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockTasks),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockTasks),
+          }),
         }),
-      });
+      );
 
-      notificationsService.searchNotifications = vi.fn().mockResolvedValue({
-        notifications: [{ id: 'today-notif', createdAt: new Date(), entityId: 'overdue-1' }],
+      searchNotificationsSpy.mockResolvedValue({
+        notifications: [makeNotification({ id: 'today-notif', createdAt: new Date(), entityId: 'overdue-1' })],
         total: 1,
       });
 
       const result = await service.generateOverdueTaskReminders();
 
       expect(result).toBe(0);
-      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(createNotificationSpy).not.toHaveBeenCalled();
     });
 
     it('should return 0 when overdue task reminder generation fails', async () => {
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockRejectedValue(new Error('Overdue tasks query failed')),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation(() => ({
+            where: vi.fn().mockRejectedValue(new Error('Overdue tasks query failed')),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateOverdueTaskReminders();
 
@@ -488,18 +553,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(
-            table === events ? mockEvents : mockAdmins
-          ),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateUpcomingEventReminders();
 
       expect(result).toBeGreaterThan(0);
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'admin@test.com',
           type: 'event_update',
@@ -524,13 +591,15 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(
-            table === events ? mockEvents : mockAdmins
-          ),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateUpcomingEventReminders();
 
@@ -553,21 +622,25 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+          })),
         })),
-      }));
+      );
 
-      notificationsService.searchNotifications = vi.fn().mockResolvedValue({
-        notifications: [{ id: 'notif-today', createdAt: new Date(), entityId: 'event-same-day' }],
+      searchNotificationsSpy.mockResolvedValue({
+        notifications: [makeNotification({ id: 'notif-today', createdAt: new Date(), entityId: 'event-same-day' })],
         total: 1,
       });
 
       const result = await service.generateUpcomingEventReminders();
 
       expect(result).toBe(0);
-      expect(notificationsService.createNotification).not.toHaveBeenCalled();
+      expect(createNotificationSpy).not.toHaveBeenCalled();
     });
 
     it('should use fallback event location when location is missing', async () => {
@@ -585,16 +658,20 @@ describe('NotificationsGeneratorService', () => {
         },
       ];
 
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation((table: unknown) => ({
-          where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation((table: unknown) => ({
+            where: vi.fn().mockResolvedValue(table === events ? mockEvents : mockAdmins),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateUpcomingEventReminders();
 
       expect(result).toBe(1);
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           body: 'No Location Event - Lieu non spécifié',
         }),
@@ -602,11 +679,15 @@ describe('NotificationsGeneratorService', () => {
     });
 
     it('should return 0 when event reminder generation fails', async () => {
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockRejectedValue(new Error('Events query failed')),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation(() => ({
+            where: vi.fn().mockRejectedValue(new Error('Events query failed')),
+          })),
         })),
-      }));
+      );
 
       const result = await service.generateUpcomingEventReminders();
 
@@ -621,16 +702,20 @@ describe('NotificationsGeneratorService', () => {
         { email: 'admin2@test.com', role: 'ideas_manager', isActive: true },
       ];
 
-      mockDb.select = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(mockAdmins),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockReturnValue({
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue(mockAdmins),
+          }),
         }),
-      });
+      );
 
       await service.notifyNewIdea('idea-123', 'New Innovation', 'john@test.com');
 
-      expect(notificationsService.createNotification).toHaveBeenCalledTimes(2);
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledTimes(2);
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'idea_update',
           icon: '💡',
@@ -641,15 +726,18 @@ describe('NotificationsGeneratorService', () => {
     });
 
     it('should not throw when notifyNewIdea fails', async () => {
-      mockDb.select = vi.fn().mockImplementation(() => ({
-        from: vi.fn().mockImplementation(() => ({
-          where: vi.fn().mockRejectedValue(new Error('Admins query failed')),
+      patchMethod(
+        mockDb,
+        'select',
+        vi.fn().mockImplementation(() => ({
+          from: vi.fn().mockImplementation(() => ({
+            where: vi.fn().mockRejectedValue(new Error('Admins query failed')),
+          })),
         })),
-      }));
+      );
 
-      await expect(
-        service.notifyNewIdea('idea-fail', 'Broken Idea', 'proposer@test.com'),
-      ).resolves.toBeUndefined();
+      const result = await service.notifyNewIdea('idea-fail', 'Broken Idea', 'proposer@test.com');
+      expect(result).toBeUndefined();
     });
   });
 
@@ -663,7 +751,7 @@ describe('NotificationsGeneratorService', () => {
         'proposer@test.com'
       );
 
-      expect(notificationsService.createNotification).toHaveBeenCalledWith(
+      expect(createNotificationSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'proposer@test.com',
           type: 'idea_update',
@@ -675,28 +763,25 @@ describe('NotificationsGeneratorService', () => {
     });
 
     it('should not throw when notifyIdeaStatusChange fails', async () => {
-      notificationsService.createNotification = vi
-        .fn()
-        .mockRejectedValue(new Error('Notification send failed'));
+      createNotificationSpy.mockRejectedValue(new Error('Notification send failed'));
 
-      await expect(
-        service.notifyIdeaStatusChange(
-          'idea-fail',
-          'Failing Idea',
-          'pending',
-          'rejected',
-          'proposer@test.com',
-        ),
-      ).resolves.toBeUndefined();
+      const result = await service.notifyIdeaStatusChange(
+        'idea-fail',
+        'Failing Idea',
+        'pending',
+        'rejected',
+        'proposer@test.com',
+      );
+      expect(result).toBeUndefined();
     });
   });
 
   describe('generateAllNotifications', () => {
     it('should call all generation methods and return totals', async () => {
-      vi.spyOn(service, 'generateMemberSubscriptionReminders').mockResolvedValue(2);
-      vi.spyOn(service, 'generateUpcomingTaskReminders').mockResolvedValue(3);
-      vi.spyOn(service, 'generateOverdueTaskReminders').mockResolvedValue(1);
-      vi.spyOn(service, 'generateUpcomingEventReminders').mockResolvedValue(4);
+      spyOn(service, 'generateMemberSubscriptionReminders').mockResolvedValue(2);
+      spyOn(service, 'generateUpcomingTaskReminders').mockResolvedValue(3);
+      spyOn(service, 'generateOverdueTaskReminders').mockResolvedValue(1);
+      spyOn(service, 'generateUpcomingEventReminders').mockResolvedValue(4);
 
       const result = await service.generateAllNotifications();
 

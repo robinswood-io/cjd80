@@ -1,51 +1,39 @@
-import { describe, expect, it, vi } from 'vitest';
-import { EventsService } from '../../server/src/events/events.service';
-import { notificationService } from '../../server/notification-service';
+import { afterEach, describe, expect, it, spyOn, vi } from 'bun:test';
 import { emailNotificationService } from '../../server/email-notification-service';
-
-vi.mock('../../server/lib/logger', () => ({
-  logger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  },
-}));
-
-vi.mock('../../server/notification-service', () => ({
-  notificationService: {
-    notifyNewEvent: vi.fn(),
-  },
-}));
-
-vi.mock('../../server/email-notification-service', () => ({
-  emailNotificationService: {
-    notifyNewEvent: vi.fn(),
-  },
-}));
+import { logger } from '../../server/lib/logger';
+import { notificationService } from '../../server/notification-service';
+import { EventsService } from '../../server/src/events/events.service';
+import { FederationService } from '../../server/src/federation/federation.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('EventsService wave14 archimedes', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('uses Date toISOString and full organizer name in createEvent notifications', async () => {
-    vi.mocked(notificationService.notifyNewEvent).mockResolvedValueOnce(undefined);
-    vi.mocked(emailNotificationService.notifyNewEvent).mockResolvedValueOnce(undefined);
+    spyOn(logger, 'info').mockImplementation(() => logger);
+    spyOn(logger, 'warn').mockImplementation(() => logger);
+    spyOn(logger, 'error').mockImplementation(() => logger);
+    spyOn(logger, 'debug').mockImplementation(() => logger);
+    const notifSpy = spyOn(notificationService, 'notifyNewEvent').mockResolvedValueOnce(undefined);
+    const emailNotifySpy = spyOn(emailNotificationService, 'notifyNewEvent').mockResolvedValueOnce({ success: true, data: undefined });
 
     const eventDate = new Date('2099-11-14T10:30:00.000Z');
 
-    const storageService = {
-      instance: {
-        createEvent: vi.fn(async () => ({
-          success: true as const,
-          data: {
-            id: 'evt-wave14',
-            title: 'Evenement Wave14',
-            date: eventDate,
-            location: undefined,
-          },
-        })),
-      },
-    };
+    const storageService = createStubbedStorageService({
+      createEvent: vi.fn(async () => ({
+        success: true as const,
+        data: {
+          id: 'evt-wave14',
+          title: 'Evenement Wave14',
+          date: eventDate,
+          location: undefined,
+        },
+      })),
+    });
 
-    const service = new EventsService(storageService as never);
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.createEvent(
       {
@@ -61,12 +49,12 @@ describe('EventsService wave14 archimedes', () => {
     );
 
     expect(result.id).toBe('evt-wave14');
-    expect(vi.mocked(notificationService.notifyNewEvent)).toHaveBeenCalledWith({
+    expect(notifSpy).toHaveBeenCalledWith({
       title: 'Evenement Wave14',
       date: '2099-11-14T10:30:00.000Z',
       location: 'Lieu à définir',
     });
-    expect(vi.mocked(emailNotificationService.notifyNewEvent)).toHaveBeenCalledWith(
+    expect(emailNotifySpy).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'evt-wave14' }),
       'Ada Lovelace',
     );

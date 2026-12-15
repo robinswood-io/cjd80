@@ -57,20 +57,14 @@ function formatHSL(hex: string): string {
 }
 
 /**
- * Calcule une couleur de texte qui contraste avec le fond
- * Retourne blanc ou noir selon la luminosité du fond
+ * Calcule le contraste pour une couleur HSL directe (sans hex)
  */
-function getContrastingTextColor(bgHex: string): string {
+export function getContrastingTextColor(bgHex: string): string {
   const { l } = hexToHSL(bgHex);
-  // Si la luminosité est > 50%, le fond est clair -> texte foncé
-  // Sinon, le fond est foncé -> texte clair
   return l > 50 ? '0 0% 0%' : '0 0% 100%';
 }
 
-/**
- * Calcule le contraste pour une couleur HSL directe (sans hex)
- */
-function getContrastingTextColorFromHSL(h: number, s: number, l: number): string {
+export function getContrastingTextColorFromHSL(_h: number, _s: number, l: number): string {
   return l > 50 ? '0 0% 0%' : '0 0% 100%';
 }
 

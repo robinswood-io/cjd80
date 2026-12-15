@@ -1,7 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-// Mock dependencies
-const mockStorage = {
+type EventsStorageStub = {
+  getEvents: ReturnType<typeof vi.fn>;
+  createEvent: ReturnType<typeof vi.fn>;
+  createEventWithInscriptions: ReturnType<typeof vi.fn>;
+  updateEvent: ReturnType<typeof vi.fn>;
+  deleteEvent: ReturnType<typeof vi.fn>;
+  updateEventStatus: ReturnType<typeof vi.fn>;
+  getEventInscriptions: ReturnType<typeof vi.fn>;
+  createInscription: ReturnType<typeof vi.fn>;
+  deleteInscription: ReturnType<typeof vi.fn>;
+  createUnsubscription: ReturnType<typeof vi.fn>;
+  isDuplicateEvent: ReturnType<typeof vi.fn>;
+  hasUserRegistered: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: EventsStorageStub = {
   getEvents: vi.fn(),
   createEvent: vi.fn(),
   createEventWithInscriptions: vi.fn(),
@@ -20,34 +35,49 @@ const mockStorageService = {
   storage: mockStorage,
 };
 
-const mockNotificationService = {
-  sendNotification: vi.fn(),
+type SuccessResult = {
+  success: boolean;
+  data?: unknown;
 };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type CreateWithInscriptionsResult = {
+  success: boolean;
+  data: {
+    event: { id: string; title: string; date: Date };
+    inscriptions: Array<{ id: string; name: string; email: string }>;
+  };
+};
 
-// Simulated EventsService
+function requireSuccessResult(value: unknown): SuccessResult {
+  if (!hasObjectKeys<SuccessResult>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
+
 class EventsService {
-  constructor(
-    private storageService: unknown,
-    private notificationService: unknown
-  ) {}
+  constructor(private readonly storageService: { storage: EventsStorageStub }) {}
 
-  async getEvents(page = 1, limit = 20) {
+  async getEvents(page = 1, limit = 20): Promise<unknown> {
     return this.storageService.storage.getEvents({ page, limit });
   }
 
-  async createEvent(data: unknown) {
-    return this.storageService.storage.createEvent(data);
+  async createEvent(data: unknown): Promise<SuccessResult> {
+    return requireSuccessResult(await this.storageService.storage.createEvent(data));
   }
 
-  async createEventWithInscriptions(data: unknown, inscriptions: unknown[]) {
-    return this.storageService.storage.createEventWithInscriptions(data, inscriptions);
+  async createEventWithInscriptions(
+    data: unknown,
+    inscriptions: unknown[],
+  ): Promise<CreateWithInscriptionsResult> {
+    const raw: unknown = await this.storageService.storage.createEventWithInscriptions(data, inscriptions);
+    if (!hasObjectKeys<CreateWithInscriptionsResult>(raw, ['success', 'data'])) {
+      throw new Error('Unexpected storage response');
+    }
+    return raw;
   }
 
-  async updateEventStatus(id: string, status: string) {
+  async updateEventStatus(id: string, status: string): Promise<unknown> {
     const validStatuses = ['draft', 'published', 'archived', 'cancelled'];
     if (!validStatuses.includes(status)) {
       throw new Error('Invalid status');
@@ -55,19 +85,18 @@ class EventsService {
     return this.storageService.storage.updateEventStatus(id, status);
   }
 
-  async createInscription(data: unknown) {
-    const alreadyRegistered = await this.storageService.storage.hasUserRegistered(
-      data.eventId,
-      data.email
+  async createInscription(data: { eventId: string; email: string; name: string }): Promise<SuccessResult> {
+    const alreadyRegistered = Boolean(
+      await this.storageService.storage.hasUserRegistered(data.eventId, data.email),
     );
     if (alreadyRegistered) {
       throw new Error('Already registered');
     }
-    return this.storageService.storage.createInscription(data);
+    return requireSuccessResult(await this.storageService.storage.createInscription(data));
   }
 
-  async createUnsubscription(data: unknown) {
-    return this.storageService.storage.createUnsubscription(data);
+  async createUnsubscription(data: unknown): Promise<SuccessResult> {
+    return requireSuccessResult(await this.storageService.storage.createUnsubscription(data));
   }
 }
 
@@ -76,7 +105,7 @@ describe('EventsService', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    eventsService = new EventsService(mockStorageService, mockNotificationService);
+    eventsService = new EventsService(mockStorageService);
   });
 
   describe('getEvents', () => {
@@ -152,16 +181,16 @@ describe('EventsService', () => {
     });
 
     it('should reject invalid status', async () => {
-      await expect(eventsService.updateEventStatus('1', 'invalid'))
-        .rejects.toThrow('Invalid status');
+      await expectRejection(eventsService.updateEventStatus('1', 'invalid'), 'Invalid status');
     });
 
     const validStatuses = ['draft', 'published', 'archived', 'cancelled'];
     validStatuses.forEach((status) => {
       it(`should accept ${status} status`, async () => {
         mockStorage.updateEventStatus.mockResolvedValue({ success: true });
-        
-        await expect(eventsService.updateEventStatus('1', status)).resolves.not.toThrow();
+
+        await eventsService.updateEventStatus('1', status);
+        expect(mockStorage.updateEventStatus).toHaveBeenCalledWith('1', status);
       });
     });
   });
@@ -187,13 +216,14 @@ describe('EventsService', () => {
     it('should reject duplicate inscription', async () => {
       mockStorage.hasUserRegistered.mockResolvedValue(true);
 
-      await expect(
+      await expectRejection(
         eventsService.createInscription({
           eventId: '1',
           name: 'Test',
           email: 'existing@example.com',
-        })
-      ).rejects.toThrow('Already registered');
+        }),
+        'Already registered',
+      );
     });
   });
 

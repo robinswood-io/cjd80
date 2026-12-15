@@ -7,7 +7,6 @@ import {
   createEventWithInscriptionsSchema,
   insertInscriptionSchema,
   insertUnsubscriptionSchema,
-  type Event,
   type Inscription,
   events,
   inscriptions,
@@ -33,13 +32,13 @@ export class EventsService {
   ) {}
 
   private emitOutboundEventBestEffort(eventType: string, data: Record<string, unknown>) {
-    void this.integrationsService?.emitOutboundEvent(eventType, data).catch((error) => {
+    void this.integrationsService?.emitOutboundEvent(eventType, data).catch((error: unknown) => {
       logger.warn('Outbound webhook emission failed', { eventType, error });
     });
   }
 
   private emitAutomationEventBestEffort(eventType: string, data: Record<string, unknown>) {
-    void this.automationsService?.emitEvent(eventType, data).catch((error) => {
+    void this.automationsService?.emitEvent(eventType, data).catch((error: unknown) => {
       logger.warn('Automation event emission failed', { eventType, error });
     });
   }
@@ -65,7 +64,12 @@ export class EventsService {
   }
 
   private publicEventUrl(eventId: string): string | null {
-    const baseUrl = process.env.PUBLIC_APP_URL || process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || (process.env.DOMAIN ? `https://${process.env.DOMAIN}` : null);
+    const domain = process.env['DOMAIN'];
+    const baseUrl =
+      process.env['PUBLIC_APP_URL'] ||
+      process.env['NEXT_PUBLIC_APP_URL'] ||
+      process.env['APP_URL'] ||
+      (domain ? `https://${domain}` : null);
     return baseUrl ? `${baseUrl.replace(/\/$/, '')}/events#${eventId}` : null;
   }
 
@@ -326,13 +330,13 @@ export class EventsService {
       // Récupérer le total des inscriptions
       const [inscriptionsCount] = await db.select({ count: count() }).from(inscriptions);
 
-      const total = eventsStats.total;
-      const totalInscriptions = Number(inscriptionsCount.count);
+      const total = eventsStats?.total ?? 0;
+      const totalInscriptions = inscriptionsCount?.count ?? 0;
 
       return {
         total,
-        upcoming: eventsStats.upcoming,
-        past: eventsStats.past,
+        upcoming: eventsStats?.upcoming ?? 0,
+        past: eventsStats?.past ?? 0,
         totalInscriptions,
         averageInscriptions: total > 0 ? Math.round(totalInscriptions / total) : 0,
       };

@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 53 - stubborn line proofs + useful behavior', () => {
@@ -30,25 +34,25 @@ describe('shared/schema.js iteration 53 - stubborn line proofs + useful behavior
 
     expect(tableConfig.foreignKeys).toHaveLength(1);
 
-    const sentinelA = { name: 'iteration53-id-a' } as unknown as typeof originalId;
-    const sentinelB = { name: 'iteration53-id-b' } as unknown as typeof originalId;
+    const sentinelA = { name: 'iteration53-id-a' };
+    const sentinelB = { name: 'iteration53-id-b' };
 
-    schema.financialCategories.id = sentinelA;
+    Reflect.set(schema.financialCategories, 'id', sentinelA);
     const refA = foreignKey?.reference();
-    schema.financialCategories.id = sentinelB;
+    Reflect.set(schema.financialCategories, 'id', sentinelB);
     const refB = foreignKey?.reference();
-    schema.financialCategories.id = originalId;
+    Reflect.set(schema.financialCategories, 'id', originalId);
     const refOriginal = foreignKey?.reference();
 
-    expect(refA?.foreignColumns[0]).toBe(sentinelA);
-    expect(refB?.foreignColumns[0]).toBe(sentinelB);
+    expect(Object.is(refA?.foreignColumns[0], sentinelA)).toBe(true);
+    expect(Object.is(refB?.foreignColumns[0], sentinelB)).toBe(true);
     expect(refOriginal?.foreignColumns[0]).toBe(originalId);
     expect(refA?.columns[0]?.name).toBe('category');
   });
 
   it('proves lines 1600-1605 by executing JSON.parse success and catch branches', () => {
-    const nativeParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const nativeParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration53-force-catch') {
         throw new Error('iteration53 forced catch');
       }

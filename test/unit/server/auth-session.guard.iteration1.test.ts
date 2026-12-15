@@ -1,28 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
-
-vi.mock('../../../server/lib/logger', () => ({
-  logger: {
-    debug: vi.fn(),
-    warn: vi.fn(),
-    info: vi.fn(),
-    error: vi.fn(),
-  },
-}));
-
-import { JwtAuthGuard } from '../../../server/src/auth/guards/auth.guard';
-import { logger } from '../../../server/lib/logger';
-
-type GuardRequest = {
-  headers: Record<string, string | undefined>;
-  method: string;
-  url: string;
-  user?: { id?: string; email?: string } | undefined;
-  isAuthenticated?: (() => boolean) | unknown;
-  session?: {
-    id?: string | number;
-  };
-};
+import { ExecutionContextHost } from '@nestjs/core/helpers/execution-context-host';
+import type { JwtAuthGuard as JwtAuthGuardType } from '../../../server/src/auth/guards/auth.guard';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
@@ -31,28 +11,25 @@ type LoggerMock = {
   error: ReturnType<typeof vi.fn>;
 };
 
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
+type GuardModule = {
+  JwtAuthGuard: new () => JwtAuthGuardType;
+};
+
+type GuardRequest = {
+  headers: Record<string, string | undefined>;
+  method: string;
+  url: string;
+  user?: { id?: string; email?: string } | undefined;
+  isAuthenticated?: unknown;
+  session?: {
+    id?: string | number;
+  } | undefined;
+};
+
 function createExecutionContext(request: GuardRequest): ExecutionContext {
-  return {
-    switchToHttp: () => ({
-      getRequest: () => request,
-      getResponse: () => ({}),
-      getNext: () => undefined,
-    }),
-    switchToRpc: () => ({
-      getContext: () => undefined,
-      getData: () => undefined,
-    }),
-    switchToWs: () => ({
-      getClient: () => undefined,
-      getData: () => undefined,
-      getPattern: () => undefined,
-    }),
-    getClass: () => class TestClass {},
-    getHandler: () => () => undefined,
-    getArgs: () => [request],
-    getArgByIndex: () => request,
-    getType: () => 'http',
-  } as unknown as ExecutionContext;
+  return new ExecutionContextHost([request, {}]);
 }
 
 function createRequest(overrides: Partial<GuardRequest> = {}): GuardRequest {
@@ -67,16 +44,30 @@ function createRequest(overrides: Partial<GuardRequest> = {}): GuardRequest {
   };
 }
 
-function getLoggerMock(): LoggerMock {
-  return logger as unknown as LoggerMock;
-}
-
 describe('auth session guard iteration 1 (JwtAuthGuard)', () => {
-  let guard: JwtAuthGuard;
+  let guard: JwtAuthGuardType;
+  let loggerMock: LoggerMock;
 
   beforeEach(() => {
-    guard = new JwtAuthGuard();
     vi.clearAllMocks();
+    cjsRequire.resetModules();
+    loggerMock = {
+      debug: vi.fn(),
+      warn: vi.fn(),
+      info: vi.fn(),
+      error: vi.fn(),
+    };
+    cjsRequire.mockModule('../../../server/lib/logger', () => ({ logger: loggerMock }));
+    const { JwtAuthGuard } = loadIsolatedModule<GuardModule>(
+      cjsRequire,
+      '../../../server/src/auth/guards/auth.guard',
+      ['JwtAuthGuard'],
+    );
+    guard = new JwtAuthGuard();
+  });
+
+  afterEach(() => {
+    cjsRequire.resetModules();
   });
 
   it('allows request when isAuthenticated returns true', () => {
@@ -90,7 +81,7 @@ describe('auth session guard iteration 1 (JwtAuthGuard)', () => {
     const result = guard.canActivate(createExecutionContext(request));
 
     expect(result).toBe(true);
-    expect(getLoggerMock().debug).toHaveBeenCalledWith(
+    expect(loggerMock.debug).toHaveBeenCalledWith(
       '[AuthGuard] Request check',
       expect.objectContaining({
         isAuthenticated: true,
@@ -111,7 +102,7 @@ describe('auth session guard iteration 1 (JwtAuthGuard)', () => {
     const result = guard.canActivate(createExecutionContext(request));
 
     expect(result).toBe(true);
-    expect(getLoggerMock().warn).not.toHaveBeenCalled();
+    expect(loggerMock.warn).not.toHaveBeenCalled();
   });
 
   it('denies request with UnauthorizedException when neither user nor auth flag exists', () => {
@@ -124,7 +115,7 @@ describe('auth session guard iteration 1 (JwtAuthGuard)', () => {
 
     expect(() => guard.canActivate(createExecutionContext(request))).toThrow(UnauthorizedException);
     expect(() => guard.canActivate(createExecutionContext(request))).toThrow('Authentication required');
-    expect(getLoggerMock().warn).toHaveBeenCalledWith(
+    expect(loggerMock.warn).toHaveBeenCalledWith(
       '[AuthGuard] Rejected - not authenticated',
       expect.objectContaining({
         method: 'GET',

@@ -1,49 +1,185 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ZodError } from 'zod';
+import { describe, it, expect, beforeEach, vi } from 'bun:test';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { expectRejection } from '../../../test/utils/bun-test-compat';
+
+interface StorageResult<T = unknown> {
+  success: boolean;
+  data?: T;
+  error?: Error;
+}
+
+function getStorageErrorMessage(result: StorageResult): string {
+  return result.error?.message ?? 'Unknown error';
+}
 
 /**
  * Tests unitaires pour PatronsService
  * Couvre: Patrons CRUD, Donations, Updates, Sponsorships, Proposals
  */
 
+type StorageMockFn = ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<StorageResult>>>;
+const makeStorageMock = (): StorageMockFn =>
+  vi.fn<(...args: unknown[]) => Promise<StorageResult>>();
+
 // Mock StorageService
 class MockStorageInstance {
-  proposePatron = vi.fn();
-  getPatrons = vi.fn();
-  getPatronByEmail = vi.fn();
-  getPatronById = vi.fn();
-  createPatron = vi.fn();
-  updatePatron = vi.fn();
-  deletePatron = vi.fn();
-  createPatronDonation = vi.fn();
-  getPatronDonations = vi.fn();
-  getAllDonations = vi.fn();
-  updatePatronDonation = vi.fn();
-  deletePatronDonation = vi.fn();
-  getPatronProposals = vi.fn();
-  createPatronUpdate = vi.fn();
-  getPatronUpdates = vi.fn();
-  createEventSponsorship = vi.fn();
-  getPatronSponsorships = vi.fn();
-  updateIdeaPatronProposal = vi.fn();
-  deleteIdeaPatronProposal = vi.fn();
-  updatePatronUpdate = vi.fn();
-  deletePatronUpdate = vi.fn();
-  getAllSponsorships = vi.fn();
-  getSponsorshipStats = vi.fn();
-  updateEventSponsorship = vi.fn();
-  deleteEventSponsorship = vi.fn();
-  createTrackingMetric = vi.fn();
+  proposePatron = makeStorageMock();
+  getPatrons = makeStorageMock();
+  getPatronByEmail = makeStorageMock();
+  getPatronById = makeStorageMock();
+  createPatron = makeStorageMock();
+  updatePatron = makeStorageMock();
+  deletePatron = makeStorageMock();
+  createPatronDonation = makeStorageMock();
+  getPatronDonations = makeStorageMock();
+  getAllDonations = makeStorageMock();
+  updatePatronDonation = makeStorageMock();
+  deletePatronDonation = makeStorageMock();
+  getPatronProposals = makeStorageMock();
+  createPatronUpdate = makeStorageMock();
+  getPatronUpdates = makeStorageMock();
+  createEventSponsorship = makeStorageMock();
+  getPatronSponsorships = makeStorageMock();
+  updateIdeaPatronProposal = makeStorageMock();
+  deleteIdeaPatronProposal = makeStorageMock();
+  updatePatronUpdate = makeStorageMock();
+  deletePatronUpdate = makeStorageMock();
+  getAllSponsorships = makeStorageMock();
+  getSponsorshipStats = makeStorageMock();
+  updateEventSponsorship = makeStorageMock();
+  deleteEventSponsorship = makeStorageMock();
+  createTrackingMetric = makeStorageMock();
 }
 
 class MockStorageService {
   instance = new MockStorageInstance();
 }
 
+function createPatronsServiceHarness(storageService: MockStorageService) {
+  return {
+    storageService,
+    getPatrons: async (page = 1, limit = 20, status?: string, search?: string) => {
+      const result: StorageResult = await storageService.instance.getPatrons({
+        page,
+        limit,
+        ...(status && status !== 'all' ? { status } : {}),
+        ...(search && search.trim() ? { search } : {}),
+      });
+
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+
+      return result.data;
+    },
+
+    searchPatronByEmail: async (email: string | null) => {
+      if (!email) {
+        throw new BadRequestException('Email requis');
+      }
+
+      const result: StorageResult = await storageService.instance.getPatronByEmail(email);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+
+      return result.data;
+    },
+
+    getPatronById: async (id: string) => {
+      const result: StorageResult = await storageService.instance.getPatronById(id);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      if (!result.data) {
+        throw new NotFoundException('Mécène non trouvé');
+      }
+      return result.data;
+    },
+
+    deletePatron: async (id: string) => {
+      const result: StorageResult = await storageService.instance.deletePatron(id);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+    },
+
+    getPatronDonations: async (patronId: string) => {
+      const result: StorageResult = await storageService.instance.getPatronDonations(patronId);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    getAllDonations: async () => {
+      const result: StorageResult = await storageService.instance.getAllDonations();
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    updatePatronDonation: async (id: string, data: unknown) => {
+      const result: StorageResult = await storageService.instance.updatePatronDonation(id, data);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    deletePatronDonation: async (id: string) => {
+      const result: StorageResult = await storageService.instance.deletePatronDonation(id);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+    },
+
+    getPatronProposals: async (patronId: string) => {
+      const result: StorageResult = await storageService.instance.getPatronProposals(patronId);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    getPatronUpdates: async (patronId: string) => {
+      const result: StorageResult = await storageService.instance.getPatronUpdates(patronId);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    getPatronSponsorships: async (patronId: string) => {
+      const result: StorageResult = await storageService.instance.getPatronSponsorships(patronId);
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    getAllSponsorships: async () => {
+      const result: StorageResult = await storageService.instance.getAllSponsorships();
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+
+    getSponsorshipStats: async () => {
+      const result: StorageResult = await storageService.instance.getSponsorshipStats();
+      if (!result.success) {
+        throw new BadRequestException(getStorageErrorMessage(result));
+      }
+      return result.data;
+    },
+  };
+}
+
 describe('PatronsService (Unit Tests)', () => {
   let storageService: MockStorageService;
-  let patronsService: unknown;
+  let patronsService: ReturnType<typeof createPatronsServiceHarness>;
 
   // Données mock
   const mockPatron = {
@@ -100,151 +236,7 @@ describe('PatronsService (Unit Tests)', () => {
     storageService = new MockStorageService();
 
     // Créer un service simple sans dépendances d'injection
-    patronsService = {
-      storageService,
-      getPatrons: async (page = 1, limit = 20, status?: string, search?: string) => {
-        const result = await storageService.instance.getPatrons({
-          page,
-          limit,
-          ...(status && status !== 'all' ? { status } : {}),
-          ...(search && search.trim() ? { search } : {}),
-        });
-
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-
-        return result.data;
-      },
-
-      searchPatronByEmail: async (email: string) => {
-        if (!email) {
-          throw new BadRequestException('Email requis');
-        }
-
-        const result = await storageService.instance.getPatronByEmail(email);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-
-        return result.data;
-      },
-
-      getPatronById: async (id: string) => {
-        const result = await storageService.instance.getPatronById(id);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        if (!result.data) {
-          throw new NotFoundException('Mécène non trouvé');
-        }
-        return result.data;
-      },
-
-      deletePatron: async (id: string) => {
-        const result = await storageService.instance.deletePatron(id);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-      },
-
-      getPatronDonations: async (patronId: string) => {
-        const result = await storageService.instance.getPatronDonations(patronId);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      getAllDonations: async () => {
-        const result = await storageService.instance.getAllDonations();
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      updatePatronDonation: async (id: string, data: unknown) => {
-        const result = await storageService.instance.updatePatronDonation(id, data);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      deletePatronDonation: async (id: string) => {
-        const result = await storageService.instance.deletePatronDonation(id);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-      },
-
-      getPatronProposals: async (patronId: string) => {
-        const result = await storageService.instance.getPatronProposals(patronId);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      getPatronUpdates: async (patronId: string) => {
-        const result = await storageService.instance.getPatronUpdates(patronId);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      getPatronSponsorships: async (patronId: string) => {
-        const result = await storageService.instance.getPatronSponsorships(patronId);
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      getAllSponsorships: async () => {
-        const result = await storageService.instance.getAllSponsorships();
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-
-      getSponsorshipStats: async () => {
-        const result = await storageService.instance.getSponsorshipStats();
-        if (!result.success) {
-          throw new BadRequestException(
-            ('error' in result ? result.error : new Error('Unknown error')).message,
-          );
-        }
-        return result.data;
-      },
-    };
+    patronsService = createPatronsServiceHarness(storageService);
   });
 
   describe('Patrons - Read Operations (R)', () => {
@@ -340,7 +332,7 @@ describe('PatronsService (Unit Tests)', () => {
         error: new Error('Database error'),
       });
 
-      await expect(patronsService.getPatrons(1, 20)).rejects.toThrow(BadRequestException);
+      await expectRejection(patronsService.getPatrons(1, 20), BadRequestException);
     });
 
     it('should throw NotFoundException when patron not found', async () => {
@@ -349,11 +341,11 @@ describe('PatronsService (Unit Tests)', () => {
         data: null,
       });
 
-      await expect(patronsService.getPatronById('invalid-id')).rejects.toThrow(NotFoundException);
+      await expectRejection(patronsService.getPatronById('invalid-id'), NotFoundException);
     });
 
     it('should throw BadRequestException when email is empty', async () => {
-      await expect(patronsService.searchPatronByEmail('')).rejects.toThrow(BadRequestException);
+      await expectRejection(patronsService.searchPatronByEmail(''), BadRequestException);
     });
 
     it('should throw BadRequestException on email search error', async () => {
@@ -362,7 +354,8 @@ describe('PatronsService (Unit Tests)', () => {
         error: new Error('Database error'),
       });
 
-      await expect(patronsService.searchPatronByEmail('test@example.com')).rejects.toThrow(
+      await expectRejection(
+        patronsService.searchPatronByEmail('test@example.com'),
         BadRequestException,
       );
     });
@@ -509,17 +502,17 @@ describe('PatronsService (Unit Tests)', () => {
         error: new Error('Cannot delete'),
       });
 
-      await expect(patronsService.deletePatron('patron-123')).rejects.toThrow(BadRequestException);
+      await expectRejection(patronsService.deletePatron('patron-123'), BadRequestException);
     });
   });
 
   describe('Validation - Email Requirements', () => {
     it('should require email for patron search', async () => {
-      await expect(patronsService.searchPatronByEmail('')).rejects.toThrow('Email requis');
+      await expectRejection(patronsService.searchPatronByEmail(''), 'Email requis');
     });
 
     it('should accept null and treat as empty', async () => {
-      await expect(patronsService.searchPatronByEmail(null)).rejects.toThrow(BadRequestException);
+      await expectRejection(patronsService.searchPatronByEmail(null), BadRequestException);
     });
   });
 });

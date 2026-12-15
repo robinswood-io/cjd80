@@ -61,7 +61,7 @@ export function saveIdentity(identity: UserIdentity): void {
     localStorage.setItem(LOCALSTORAGE_EMAIL_KEY, identity.email.trim().toLowerCase());
   } catch (error) {
     console.error('Failed to save user identity:', error);
-    throw new Error('Could not save user identity');
+    throw new Error('Could not save user identity', { cause: error });
   }
 }
 
@@ -74,7 +74,7 @@ export function clearIdentity(): void {
     localStorage.removeItem(LOCALSTORAGE_EMAIL_KEY);
   } catch (error) {
     console.error('Failed to clear user identity:', error);
-    throw new Error('Could not clear user identity');
+    throw new Error('Could not clear user identity', { cause: error });
   }
 }
 

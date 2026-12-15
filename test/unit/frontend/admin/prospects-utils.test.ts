@@ -1,34 +1,40 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { createElement } from 'react';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
-import ProspectsPage, { formatDate, getStageColor, getStageConfig } from '@/app/(protected)/admin/prospects/page';
+import type * as ProspectsPageModule from '@/app/(protected)/admin/prospects/page';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 const pushMock = vi.fn();
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: pushMock }),
-}));
-
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: vi.fn() }),
-}));
-
-vi.mock('@/contexts/FeatureConfigContext', () => ({
-  useFeatureConfig: () => ({
-    isFeatureEnabled: () => false,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/navigation': () => ({
+    useRouter: () => ({ push: pushMock }),
   }),
-}));
-
-vi.mock('@tanstack/react-query', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
-  return {
-    ...actual,
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: vi.fn() }),
+  }),
+  '@/contexts/FeatureConfigContext': () => ({
+    useFeatureConfig: () => ({
+      isFeatureEnabled: () => false,
+    }),
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({ invalidateQueries: vi.fn() }),
     useQuery: () => ({ data: undefined, isLoading: false }),
     useMutation: () => ({ mutate: vi.fn(), isPending: false }),
-  };
+  }),
 });
+
+const { default: ProspectsPage, formatDate, getStageColor, getStageConfig } = loadIsolatedModule<
+  typeof ProspectsPageModule
+>(cjsRequire, '@/app/(protected)/admin/prospects/page', [
+  'default',
+  'formatDate',
+  'getStageColor',
+  'getStageConfig',
+]);
 
 describe('prospects helpers', () => {
   beforeEach(() => {

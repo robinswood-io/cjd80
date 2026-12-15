@@ -37,6 +37,48 @@ function toTitleCase(str: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isApiResultRecord(value: unknown): value is ApiResult {
+  return isRecord(value);
+}
+
+function parseSiretSearchResults(raw: unknown): SiretCompanyData[] {
+  if (!isRecord(raw)) return [];
+  const results: unknown = raw['results'];
+  if (!isUnknownArray(results)) return [];
+
+  const mapped: SiretCompanyData[] = [];
+  for (const item of results) {
+    if (!isApiResultRecord(item) || typeof item.nom_complet !== 'string' || !item.nom_complet) {
+      continue;
+    }
+    const city = item.siege?.libelle_commune ? toTitleCase(item.siege.libelle_commune) : undefined;
+    const postalCode = item.siege?.code_postal;
+    const department = item.siege?.departement;
+    const sector = item.siege?.activite_principale_registre_metier
+      ? toTitleCase(item.siege.activite_principale_registre_metier)
+      : undefined;
+    const siren = item.siren;
+
+    mapped.push({
+      company: toTitleCase(item.nom_complet),
+      ...(city !== undefined ? { city } : {}),
+      ...(postalCode !== undefined ? { postalCode } : {}),
+      ...(department !== undefined ? { department } : {}),
+      ...(sector !== undefined ? { sector } : {}),
+      ...(siren !== undefined ? { siren } : {}),
+    });
+  }
+  return mapped;
+}
+
 export function SiretSearch({ onSelect, disabled }: SiretSearchProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -57,20 +99,8 @@ export function SiretSearch({ onSelect, disabled }: SiretSearchProps) {
         `https://recherche-entreprises.api.gouv.fr/search?q=${encodeURIComponent(q)}&per_page=8`,
       );
       if (!res.ok) throw new Error('Erreur API');
-      const json = await res.json() as { results?: ApiResult[] };
-      const mapped: SiretCompanyData[] = (json.results ?? [])
-        .filter((r): r is ApiResult & { nom_complet: string } => Boolean(r.nom_complet))
-        .map((r) => ({
-          company: toTitleCase(r.nom_complet),
-          city: r.siege?.libelle_commune ? toTitleCase(r.siege.libelle_commune) : undefined,
-          postalCode: r.siege?.code_postal,
-          department: r.siege?.departement ?? undefined,
-          sector: r.siege?.activite_principale_registre_metier
-            ? toTitleCase(r.siege.activite_principale_registre_metier)
-            : undefined,
-          siren: r.siren,
-        }));
-      setResults(mapped);
+      const json: unknown = await res.json();
+      setResults(parseSiretSearchResults(json));
     } catch {
       setError('Impossible de contacter l\'API SIRET');
     } finally {
@@ -81,7 +111,9 @@ export function SiretSearch({ onSelect, disabled }: SiretSearchProps) {
   const handleQueryChange = (value: string) => {
     setQuery(value);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => search(value), 350);
+    debounceRef.current = setTimeout(() => {
+      void search(value);
+    }, 350);
   };
 
   const handleSelect = (item: SiretCompanyData) => {
@@ -113,7 +145,6 @@ export function SiretSearch({ onSelect, disabled }: SiretSearchProps) {
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              autoFocus
               placeholder="Nom de l'entreprise, SIRET, SIREN..."
               value={query}
               onChange={(e) => handleQueryChange(e.target.value)}

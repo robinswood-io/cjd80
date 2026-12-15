@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { and, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte, or } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
 import { db } from '../../db';
@@ -26,7 +26,6 @@ import {
   publishAutomationWorkflowSchema,
   updateAutomationWorkflowSchema,
   updateAutomationWorkflowStatusSchema,
-  type AutomationDefinition,
   type AutomationStep,
 } from '../../../shared/schema';
 
@@ -44,11 +43,39 @@ type EmitOptions = {
 
 const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|cookie|api[-_]?key|rawbody|signature)/i;
 
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function asJsonObject(value: unknown): JsonObject {
+  return isJsonObject(value) ? value : {};
+}
+
+function unknownToText(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  return JSON.stringify(value) ?? '';
+}
+
+function requireRow<T>(rows: T[], message: string): T {
+  const row = rows[0];
+  if (!row) throw new NotFoundException(message);
+  return row;
+}
+
 function stableStringify(value: unknown): string {
   if (value === undefined) return '"[undefined]"';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+  if (isUnknownArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (!isJsonObject(value)) return JSON.stringify(value);
+  const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`).join(',')}}`;
 }
 
@@ -57,19 +84,24 @@ function sha256(value: unknown): string {
 }
 
 function maskSensitive(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(maskSensitive);
-  if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [
-    key,
-    SENSITIVE_KEY_PATTERN.test(key) ? '[REDACTED]' : maskSensitive(item),
-  ]));
+  if (isUnknownArray(value)) return value.map(maskSensitive);
+  if (!isJsonObject(value)) return value;
+  return maskSensitiveObject(value);
+}
+
+function maskSensitiveObject(value: JsonObject): JsonObject {
+  const masked: JsonObject = {};
+  for (const [key, item] of Object.entries(value)) {
+    masked[key] = SENSITIVE_KEY_PATTERN.test(key) ? '[REDACTED]' : maskSensitive(item);
+  }
+  return masked;
 }
 
 function getPath(source: unknown, path: string): unknown {
   return path.split('.').filter(Boolean).reduce<unknown>((current, part) => {
     if (current === null || current === undefined) return undefined;
     if (Array.isArray(current) && /^\d+$/.test(part)) return current[Number(part)];
-    if (typeof current === 'object') return (current as Record<string, unknown>)[part];
+    if (isJsonObject(current)) return current[part];
     return undefined;
   }, source);
 }
@@ -83,13 +115,19 @@ function renderTemplate(input: string, context: JsonObject): string {
   });
 }
 
-function renderValue<T = unknown>(input: T, context: JsonObject): T {
-  if (typeof input === 'string') return renderTemplate(input, context) as T;
-  if (Array.isArray(input)) return input.map((item) => renderValue(item, context)) as T;
-  if (input && typeof input === 'object') {
-    return Object.fromEntries(Object.entries(input as Record<string, unknown>).map(([key, value]) => [key, renderValue(value, context)])) as T;
-  }
+function renderUnknown(input: unknown, context: JsonObject): unknown {
+  if (typeof input === 'string') return renderTemplate(input, context);
+  if (isUnknownArray(input)) return input.map((item) => renderUnknown(item, context));
+  if (isJsonObject(input)) return renderJsonObject(input, context);
   return input;
+}
+
+function renderJsonObject(input: JsonObject, context: JsonObject): JsonObject {
+  const rendered: JsonObject = {};
+  for (const [key, value] of Object.entries(input)) {
+    rendered[key] = renderUnknown(value, context);
+  }
+  return rendered;
 }
 
 function compareValues(actual: unknown, operator: string, expected?: unknown): boolean {
@@ -99,14 +137,14 @@ function compareValues(actual: unknown, operator: string, expected?: unknown): b
     case 'not_exists':
       return actual === undefined || actual === null || actual === '';
     case 'equals':
-      return String(actual ?? '') === String(expected ?? '');
+      return unknownToText(actual) === unknownToText(expected);
     case 'not_equals':
-      return String(actual ?? '') !== String(expected ?? '');
+      return unknownToText(actual) !== unknownToText(expected);
     case 'contains':
-      if (Array.isArray(actual)) return actual.map(String).includes(String(expected ?? ''));
-      return String(actual ?? '').includes(String(expected ?? ''));
+      if (Array.isArray(actual)) return actual.map(unknownToText).includes(unknownToText(expected));
+      return unknownToText(actual).includes(unknownToText(expected));
     case 'in':
-      return Array.isArray(expected) && expected.map(String).includes(String(actual ?? ''));
+      return Array.isArray(expected) && expected.map(unknownToText).includes(unknownToText(actual));
     case 'gt':
       return Number(actual) > Number(expected);
     case 'gte':
@@ -121,7 +159,7 @@ function compareValues(actual: unknown, operator: string, expected?: unknown): b
 }
 
 function buildContext(event: AutomationEvent): JsonObject {
-  const data = (event.payload ?? {}) as JsonObject;
+  const data = asJsonObject(event.payload);
   return {
     event: {
       id: event.eventId,
@@ -195,15 +233,18 @@ export class AutomationsService {
       if (validated.triggerType !== validated.draftDefinition.trigger.type) {
         throw new BadRequestException('Le triggerType doit correspondre au trigger de la définition');
       }
-      const [workflow] = await db.insert(automationWorkflows).values({
-        organizationId: validated.organizationId ?? null,
-        name: validated.name,
-        description: validated.description ?? null,
-        triggerType: validated.triggerType,
-        draftDefinition: validated.draftDefinition,
-        createdBy: userEmail ?? null,
-        updatedBy: userEmail ?? null,
-      }).returning();
+      const workflow = requireRow(
+        await db.insert(automationWorkflows).values({
+          organizationId: validated.organizationId ?? null,
+          name: validated.name,
+          description: validated.description ?? null,
+          triggerType: validated.triggerType,
+          draftDefinition: validated.draftDefinition,
+          createdBy: userEmail ?? null,
+          updatedBy: userEmail ?? null,
+        }).returning(),
+        'Workflow non créé',
+      );
       this.audit({
         actorEmail: userEmail ?? null,
         action: 'automations.workflow.create',
@@ -230,14 +271,17 @@ export class AutomationsService {
       }
       const patch: Partial<typeof automationWorkflows.$inferInsert> = {
         updatedBy: userEmail ?? null,
-        updatedAt: sql`NOW()` as unknown as Date,
+        updatedAt: new Date(),
       };
       if (validated.name !== undefined) patch.name = validated.name;
       if (validated.description !== undefined) patch.description = validated.description ?? null;
       if (validated.organizationId !== undefined) patch.organizationId = validated.organizationId ?? null;
       if (nextTriggerType !== undefined) patch.triggerType = nextTriggerType;
       if (nextDefinition !== undefined) patch.draftDefinition = nextDefinition;
-      const [workflow] = await db.update(automationWorkflows).set(patch).where(eq(automationWorkflows.id, id)).returning();
+      const workflow = requireRow(
+        await db.update(automationWorkflows).set(patch).where(eq(automationWorkflows.id, id)).returning(),
+        'Workflow introuvable',
+      );
       this.audit({
         actorEmail: userEmail ?? null,
         action: 'automations.workflow.update',
@@ -262,20 +306,26 @@ export class AutomationsService {
       }
       const nextVersion = workflow.currentVersion + 1;
       const definitionHash = sha256(definition);
-      const [version] = await db.insert(automationWorkflowVersions).values({
-        workflowId: workflow.id,
-        version: nextVersion,
-        triggerType: definition.trigger.type,
-        definitionHash,
-        definition,
-        publishedBy: userEmail ?? null,
-      }).returning();
-      const [updated] = await db.update(automationWorkflows).set({
-        currentVersion: nextVersion,
-        draftDefinition: definition,
-        updatedBy: userEmail ?? null,
-        updatedAt: sql`NOW()`,
-      }).where(eq(automationWorkflows.id, id)).returning();
+      const version = requireRow(
+        await db.insert(automationWorkflowVersions).values({
+          workflowId: workflow.id,
+          version: nextVersion,
+          triggerType: definition.trigger.type,
+          definitionHash,
+          definition,
+          publishedBy: userEmail ?? null,
+        }).returning(),
+        'Version de workflow non créée',
+      );
+      const updated = requireRow(
+        await db.update(automationWorkflows).set({
+          currentVersion: nextVersion,
+          draftDefinition: definition,
+          updatedBy: userEmail ?? null,
+          updatedAt: new Date(),
+        }).where(eq(automationWorkflows.id, id)).returning(),
+        'Workflow introuvable',
+      );
       this.audit({
         actorEmail: userEmail ?? null,
         action: 'automations.workflow.publish',
@@ -297,11 +347,14 @@ export class AutomationsService {
       if (status === AUTOMATION_WORKFLOW_STATUS.ACTIVE && workflow.currentVersion <= 0) {
         throw new BadRequestException('Publiez une version avant activation');
       }
-      const [updated] = await db.update(automationWorkflows).set({
-        status,
-        updatedBy: userEmail ?? null,
-        updatedAt: sql`NOW()`,
-      }).where(eq(automationWorkflows.id, id)).returning();
+      const updated = requireRow(
+        await db.update(automationWorkflows).set({
+          status,
+          updatedBy: userEmail ?? null,
+          updatedAt: new Date(),
+        }).where(eq(automationWorkflows.id, id)).returning(),
+        'Workflow introuvable',
+      );
       this.audit({
         actorEmail: userEmail ?? null,
         action: `automations.workflow.${status}`,
@@ -337,8 +390,9 @@ export class AutomationsService {
   }
 
   async emitEvent(eventType: string, payload: JsonObject = {}, options: EmitOptions = {}) {
-    const sanitizedPayload = maskSensitive(payload) as JsonObject;
-    const rawEventId = options.eventId ?? `${eventType}:${String(payload.id ?? sha256(payload)).slice(0, 180)}`;
+    const sanitizedPayload = maskSensitiveObject(payload);
+    const payloadId = unknownToText(payload['id']);
+    const rawEventId = options.eventId ?? `${eventType}:${(payloadId || sha256(payload)).slice(0, 180)}`;
     const eventId = `${options.organizationId ?? 'global'}:${rawEventId}`.slice(0, 240);
     const payloadHash = sha256(sanitizedPayload);
     const validatedEvent = insertAutomationEventSchema.parse({
@@ -352,12 +406,18 @@ export class AutomationsService {
 
     let event: AutomationEvent;
     try {
-      [event] = await db.insert(automationEvents).values(validatedEvent).returning();
+      event = requireRow(
+        await db.insert(automationEvents).values(validatedEvent).returning(),
+        'Événement d’automatisation non créé',
+      );
     } catch (error) {
       if (hasErrorCode(error, '23505')) {
-        [event] = await db.select().from(automationEvents)
-          .where(and(eq(automationEvents.eventType, eventType), eq(automationEvents.eventId, eventId)))
-          .limit(1);
+        event = requireRow(
+          await db.select().from(automationEvents)
+            .where(and(eq(automationEvents.eventType, eventType), eq(automationEvents.eventId, eventId)))
+            .limit(1),
+          'Événement d’automatisation introuvable',
+        );
       } else {
         throw error;
       }
@@ -380,7 +440,7 @@ export class AutomationsService {
   async testWorkflow(id: string, body: unknown, userEmail?: string) {
     const workflow = await this.getWorkflowRow(id);
     if (workflow.currentVersion <= 0) throw new BadRequestException('Publiez une version avant test');
-    const payload = body && typeof body === 'object' && !Array.isArray(body) ? body as JsonObject : {};
+    const payload = asJsonObject(body);
     const result = await this.emitEvent(workflow.triggerType, { ...payload, test: true }, {
       eventId: `manual:${workflow.id}:${Date.now()}`,
       organizationId: workflow.organizationId,
@@ -439,15 +499,18 @@ export class AutomationsService {
   }
 
   private async createRunForEvent(workflow: Workflow, version: WorkflowVersion, event: AutomationEvent) {
-    const input = maskSensitive({ eventType: event.eventType, eventId: event.eventId, payload: event.payload }) as JsonObject;
+    const input = maskSensitiveObject({ eventType: event.eventType, eventId: event.eventId, payload: event.payload });
     try {
-      const [run] = await db.insert(automationRuns).values({
-        workflowId: workflow.id,
-        workflowVersionId: version.id,
-        automationEventId: event.id,
-        status: AUTOMATION_RUN_STATUS.QUEUED,
-        input,
-      }).returning();
+      const run = requireRow(
+        await db.insert(automationRuns).values({
+          workflowId: workflow.id,
+          workflowVersionId: version.id,
+          automationEventId: event.id,
+          status: AUTOMATION_RUN_STATUS.QUEUED,
+          input,
+        }).returning(),
+        'Run non créé',
+      );
       return { workflowId: workflow.id, runId: run.id, status: run.status, duplicate: false };
     } catch (error) {
       if (hasErrorCode(error, '23505')) {
@@ -480,7 +543,7 @@ export class AutomationsService {
       status: AUTOMATION_RUN_STATUS.RUNNING,
       attemptCount,
       startedAt: run.startedAt ?? new Date(),
-      updatedAt: sql`NOW()`,
+      updatedAt: new Date(),
     }).where(eq(automationRuns.id, run.id));
 
     const definition = automationDefinitionSchema.parse(version.definition);
@@ -491,25 +554,31 @@ export class AutomationsService {
       for (const step of definition.steps) {
         const result = await this.executeStep(run, workflow, event, step, context);
         stepOutputs[step.id] = result.output;
-        context.steps = { ...(context.steps as JsonObject | undefined), [step.id]: result.output };
+        context['steps'] = { ...asJsonObject(context['steps']), [step.id]: result.output };
         if (result.halt) {
-          const [updated] = await db.update(automationRuns).set({
-            status: AUTOMATION_RUN_STATUS.SKIPPED,
-            output: maskSensitive({ reason: result.reason, steps: stepOutputs }) as JsonObject,
-            finishedAt: new Date(),
-            updatedAt: sql`NOW()`,
-          }).where(eq(automationRuns.id, run.id)).returning();
+          const updated = requireRow(
+            await db.update(automationRuns).set({
+              status: AUTOMATION_RUN_STATUS.SKIPPED,
+              output: maskSensitiveObject({ reason: result.reason, steps: stepOutputs }),
+              finishedAt: new Date(),
+              updatedAt: new Date(),
+            }).where(eq(automationRuns.id, run.id)).returning(),
+            'Run introuvable',
+          );
           return updated;
         }
       }
-      const [updated] = await db.update(automationRuns).set({
-        status: AUTOMATION_RUN_STATUS.SUCCEEDED,
-        output: maskSensitive({ steps: stepOutputs }) as JsonObject,
-        error: null,
-        nextAttemptAt: null,
-        finishedAt: new Date(),
-        updatedAt: sql`NOW()`,
-      }).where(eq(automationRuns.id, run.id)).returning();
+      const updated = requireRow(
+        await db.update(automationRuns).set({
+          status: AUTOMATION_RUN_STATUS.SUCCEEDED,
+          output: maskSensitiveObject({ steps: stepOutputs }),
+          error: null,
+          nextAttemptAt: null,
+          finishedAt: new Date(),
+          updatedAt: new Date(),
+        }).where(eq(automationRuns.id, run.id)).returning(),
+        'Run introuvable',
+      );
       this.audit({
         actorEmail: null,
         action: 'automations.run.succeeded',
@@ -523,13 +592,16 @@ export class AutomationsService {
       const message = error instanceof Error ? error.message : 'automation_run_failed';
       this.logger.warn('Automation run failed', { runId: run.id, workflowId: workflow.id, error: message });
       const shouldRetry = attemptCount < run.maxAttempts;
-      const [updated] = await db.update(automationRuns).set({
-        status: shouldRetry ? AUTOMATION_RUN_STATUS.QUEUED : AUTOMATION_RUN_STATUS.FAILED,
-        error: message,
-        nextAttemptAt: shouldRetry ? this.nextRetryDate(attemptCount) : null,
-        finishedAt: shouldRetry ? null : new Date(),
-        updatedAt: sql`NOW()`,
-      }).where(eq(automationRuns.id, run.id)).returning();
+      const updated = requireRow(
+        await db.update(automationRuns).set({
+          status: shouldRetry ? AUTOMATION_RUN_STATUS.QUEUED : AUTOMATION_RUN_STATUS.FAILED,
+          error: message,
+          nextAttemptAt: shouldRetry ? this.nextRetryDate(attemptCount) : null,
+          finishedAt: shouldRetry ? null : new Date(),
+          updatedAt: new Date(),
+        }).where(eq(automationRuns.id, run.id)).returning(),
+        'Run introuvable',
+      );
       this.audit({
         actorEmail: null,
         action: shouldRetry ? 'automations.run.retry_scheduled' : 'automations.run.failed',
@@ -543,22 +615,25 @@ export class AutomationsService {
   }
 
   private async executeStep(run: AutomationRun, workflow: Workflow, event: AutomationEvent, step: AutomationStep, context: JsonObject) {
-    const renderedConfig = renderValue(step.config, context) as JsonObject;
-    const [stepRun] = await db.insert(automationStepRuns).values({
-      runId: run.id,
-      stepId: step.id,
-      stepType: step.type,
-      status: AUTOMATION_STEP_STATUS.RUNNING,
-      input: maskSensitive(renderedConfig) as JsonObject,
-      startedAt: new Date(),
-    }).returning();
+    const renderedConfig = renderJsonObject(asJsonObject(step.config), context);
+    const stepRun = requireRow(
+      await db.insert(automationStepRuns).values({
+        runId: run.id,
+        stepId: step.id,
+        stepType: step.type,
+        status: AUTOMATION_STEP_STATUS.RUNNING,
+        input: maskSensitiveObject(renderedConfig),
+        startedAt: new Date(),
+      }).returning(),
+      'Étape d’automatisation non créée',
+    );
 
     try {
       const output = await this.executeStepAction(workflow, event, step, renderedConfig, context);
       const status = output.halt ? AUTOMATION_STEP_STATUS.SKIPPED : AUTOMATION_STEP_STATUS.SUCCEEDED;
       await db.update(automationStepRuns).set({
         status,
-        output: maskSensitive(output.output ?? {}) as JsonObject,
+        output: maskSensitiveObject(output.output ?? {}),
         finishedAt: new Date(),
       }).where(eq(automationStepRuns.id, stepRun.id));
       return output;
@@ -576,8 +651,8 @@ export class AutomationsService {
 
   private async executeStepAction(workflow: Workflow, event: AutomationEvent, step: AutomationStep, config: JsonObject, context: JsonObject): Promise<{ output: JsonObject; halt?: boolean; reason?: string }> {
     if (step.type === AUTOMATION_STEP_TYPE.CONDITION) {
-      const all = Array.isArray(config.all) ? config.all : [];
-      const anyConditions = Array.isArray(config.any) ? config.any : [];
+      const all = isUnknownArray(config['all']) ? config['all'] : [];
+      const anyConditions = isUnknownArray(config['any']) ? config['any'] : [];
       const allOk = all.length === 0 || all.every((item) => this.evaluateCondition(item, context));
       const anyOk = anyConditions.length === 0 || anyConditions.some((item) => this.evaluateCondition(item, context));
       const passed = allOk && anyOk;
@@ -587,8 +662,8 @@ export class AutomationsService {
     }
 
     if (step.type === AUTOMATION_STEP_TYPE.WEBHOOK_EMIT) {
-      const eventType = typeof config.eventType === 'string' ? config.eventType : `automation.${workflow.id}.${step.id}`;
-      const data = config.data && typeof config.data === 'object' && !Array.isArray(config.data) ? config.data as JsonObject : { workflowId: workflow.id, runEventId: event.eventId };
+      const eventType = typeof config['eventType'] === 'string' ? config['eventType'] : `automation.${workflow.id}.${step.id}`;
+      const data = isJsonObject(config['data']) ? config['data'] : { workflowId: workflow.id, runEventId: event.eventId };
       const result = await this.integrationsService.emitOutboundEvent(eventType, {
         workflowId: workflow.id,
         stepId: step.id,
@@ -601,14 +676,14 @@ export class AutomationsService {
 
     if (step.type === AUTOMATION_STEP_TYPE.MEMBER_TASK_CREATE) {
       const task = insertMemberTaskSchema.parse({
-        memberEmail: config.memberEmail,
-        title: config.title,
-        description: config.description,
-        taskType: config.taskType ?? 'custom',
-        status: config.status ?? 'todo',
-        dueDate: config.dueDate,
-        assignedTo: config.assignedTo,
-        createdBy: config.createdBy ?? 'automation@komuno.local',
+        memberEmail: config['memberEmail'],
+        title: config['title'],
+        description: config['description'],
+        taskType: config['taskType'] ?? 'custom',
+        status: config['status'] ?? 'todo',
+        dueDate: config['dueDate'],
+        assignedTo: config['assignedTo'],
+        createdBy: config['createdBy'] ?? 'automation@komuno.local',
       });
       const result = await this.storageService.instance.createTask(task);
       if (!result.success) throw ('error' in result ? result.error : new Error('Task creation failed'));
@@ -618,26 +693,27 @@ export class AutomationsService {
     if (step.type === AUTOMATION_STEP_TYPE.AUDIT_RECORD) {
       this.audit({
         actorEmail: null,
-        action: typeof config.action === 'string' ? config.action : 'automations.step.audit_record',
-        entityType: typeof config.entityType === 'string' ? config.entityType : 'automation_workflow',
-        entityId: typeof config.entityId === 'string' ? config.entityId : workflow.id,
+        action: typeof config['action'] === 'string' ? config['action'] : 'automations.step.audit_record',
+        entityType: typeof config['entityType'] === 'string' ? config['entityType'] : 'automation_workflow',
+        entityId: typeof config['entityId'] === 'string' ? config['entityId'] : workflow.id,
         organizationId: workflow.organizationId,
         metadata: {
           workflowId: workflow.id,
           stepId: step.id,
           sourceEventType: event.eventType,
           sourceEventId: event.eventId,
-          ...(config.metadata && typeof config.metadata === 'object' && !Array.isArray(config.metadata) ? config.metadata as JsonObject : {}),
+          ...asJsonObject(config['metadata']),
         },
       });
       return { output: { recorded: true } };
     }
 
     if (step.type === AUTOMATION_STEP_TYPE.NOOP) {
-      return { output: { noop: true, message: typeof config.message === 'string' ? config.message : undefined } };
+      return { output: { noop: true, message: typeof config['message'] === 'string' ? config['message'] : undefined } };
     }
 
-    throw new BadRequestException(`Type d’étape non supporté: ${step.type}`);
+    const exhaustiveStepType: never = step.type;
+    throw new BadRequestException(`Type d’étape non supporté: ${String(exhaustiveStepType)}`);
   }
 
   private evaluateCondition(input: unknown, context: JsonObject) {

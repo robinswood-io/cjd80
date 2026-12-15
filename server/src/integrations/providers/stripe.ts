@@ -45,7 +45,11 @@ export function parseStripeCredentials(secret: string | null | undefined): Strip
     } catch {
       throw new BadRequestException('Secret Stripe JSON invalide: utilisez {"apiKey":"sk_/rk_...","webhookSigningSecret":"whsec_..."}.');
     }
-    return { apiKey: ensureApiKey(parsed.apiKey), webhookSigningSecret: parsed.webhookSigningSecret, secretMode: 'json' };
+    return {
+      apiKey: ensureApiKey(parsed.apiKey),
+      ...(parsed.webhookSigningSecret ? { webhookSigningSecret: parsed.webhookSigningSecret } : {}),
+      secretMode: 'json',
+    };
   }
   return { apiKey: ensureApiKey(trimmed), secretMode: 'api_key' };
 }
@@ -102,18 +106,22 @@ function buildUrl(baseUrl: string, path: string, params?: Record<string, string 
   return url.toString();
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return isPlainRecord(value) ? value : {};
 }
 
 async function stripeGet(options: {
   settings: StripeSettings;
   apiKey: string;
   path: string;
-  params?: Record<string, string | number | boolean | undefined>;
-  fetchImpl?: FetchLike;
+  params?: Record<string, string | number | boolean | undefined> | undefined;
+  fetchImpl?: FetchLike | undefined;
 }) {
-  const fetchImpl = options.fetchImpl ?? fetch as FetchLike;
+  const fetchImpl: FetchLike = options.fetchImpl ?? fetch;
   const auth = Buffer.from(`${options.apiKey}:`, 'utf8').toString('base64');
   const response = await fetchImpl(buildUrl(options.settings.baseUrl, options.path, options.params), {
     method: 'GET',
@@ -121,8 +129,9 @@ async function stripeGet(options: {
   });
   const data: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = asRecord(asRecord(data).error);
-    const message = typeof error.message === 'string' ? `: ${error.message}` : '';
+    const error = asRecord(asRecord(data)['error']);
+    const errorMessage = error['message'];
+    const message = typeof errorMessage === 'string' ? `: ${errorMessage}` : '';
     throw new BadRequestException(`Appel Stripe échoué (${response.status} ${response.statusText})${message}`);
   }
   return data;
@@ -131,51 +140,54 @@ async function stripeGet(options: {
 function accountSummary(account: unknown) {
   const data = asRecord(account);
   return {
-    id: data.id ?? null,
-    country: data.country ?? null,
-    defaultCurrency: data.default_currency ?? null,
-    chargesEnabled: Boolean(data.charges_enabled),
-    payoutsEnabled: Boolean(data.payouts_enabled),
-    detailsSubmitted: Boolean(data.details_submitted),
-    businessType: data.business_type ?? null,
+    id: data['id'] ?? null,
+    country: data['country'] ?? null,
+    defaultCurrency: data['default_currency'] ?? null,
+    chargesEnabled: Boolean(data['charges_enabled']),
+    payoutsEnabled: Boolean(data['payouts_enabled']),
+    detailsSubmitted: Boolean(data['details_submitted']),
+    businessType: data['business_type'] ?? null,
   };
 }
 
 function listData(payload: unknown): unknown[] {
   const data = asRecord(payload);
-  return Array.isArray(data.data) ? data.data : [];
+  const items = data['data'];
+  return Array.isArray(items) ? items : [];
 }
 
 function productSummary(product: unknown) {
   const data = asRecord(product);
   return {
-    id: data.id ?? null,
-    name: data.name ?? null,
-    active: Boolean(data.active),
-    type: data.type ?? null,
-    created: data.created ?? null,
+    id: data['id'] ?? null,
+    name: data['name'] ?? null,
+    active: Boolean(data['active']),
+    type: data['type'] ?? null,
+    created: data['created'] ?? null,
   };
 }
 
 function priceSummary(price: unknown) {
   const data = asRecord(price);
-  const product = asRecord(data.product);
-  const recurring = asRecord(data.recurring);
+  const product = asRecord(data['product']);
+  const recurring = asRecord(data['recurring']);
+  const rawProduct = data['product'];
+  const unitAmount = data['unit_amount'];
   return {
-    id: data.id ?? null,
-    product: typeof data.product === 'string' ? data.product : product.id ?? null,
-    active: Boolean(data.active),
-    currency: data.currency ?? null,
-    unitAmount: typeof data.unit_amount === 'number' ? data.unit_amount : null,
-    recurringInterval: recurring.interval ?? null,
-    type: data.type ?? null,
+    id: data['id'] ?? null,
+    product: typeof rawProduct === 'string' ? rawProduct : product['id'] ?? null,
+    active: Boolean(data['active']),
+    currency: data['currency'] ?? null,
+    unitAmount: typeof unitAmount === 'number' ? unitAmount : null,
+    recurringInterval: recurring['interval'] ?? null,
+    type: data['type'] ?? null,
   };
 }
 
 export async function testStripeConnection(options: {
   settings: Record<string, unknown>;
   apiKey: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseStripeSettings(options.settings);
   const credentials = parseStripeCredentials(options.apiKey);
@@ -196,7 +208,7 @@ export async function testStripeConnection(options: {
 export async function syncStripeCatalog(options: {
   settings: Record<string, unknown>;
   apiKey: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseStripeSettings(options.settings);
   const credentials = parseStripeCredentials(options.apiKey);
@@ -216,25 +228,25 @@ export async function syncStripeCatalog(options: {
     const productsPayload = await stripeGet({ settings, apiKey, path: '/v1/products', params: { limit: settings.pageSize }, fetchImpl: options.fetchImpl });
     const products = listData(productsPayload).map(productSummary);
     const productsRecord = asRecord(productsPayload);
-    metadata.productsCount = products.length;
-    metadata.productsHasMore = Boolean(productsRecord.has_more);
-    metadata.products = products;
+    metadata['productsCount'] = products.length;
+    metadata['productsHasMore'] = Boolean(productsRecord['has_more']);
+    metadata['products'] = products;
   }
 
   if (settings.syncPricesEnabled) {
     const pricesPayload = await stripeGet({ settings, apiKey, path: '/v1/prices', params: { limit: settings.pageSize }, fetchImpl: options.fetchImpl });
     const prices = listData(pricesPayload).map(priceSummary);
     const pricesRecord = asRecord(pricesPayload);
-    metadata.pricesCount = prices.length;
-    metadata.pricesHasMore = Boolean(pricesRecord.has_more);
-    metadata.prices = prices;
+    metadata['pricesCount'] = prices.length;
+    metadata['pricesHasMore'] = Boolean(pricesRecord['has_more']);
+    metadata['prices'] = prices;
   }
 
   if (settings.syncCustomersEnabled) {
     const customersPayload = await stripeGet({ settings, apiKey, path: '/v1/customers', params: { limit: Math.min(settings.pageSize, 25) }, fetchImpl: options.fetchImpl });
     const customersRecord = asRecord(customersPayload);
-    metadata.customersCount = listData(customersPayload).length;
-    metadata.customersHasMore = Boolean(customersRecord.has_more);
+    metadata['customersCount'] = listData(customersPayload).length;
+    metadata['customersHasMore'] = Boolean(customersRecord['has_more']);
   }
 
   return metadata;

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 interface OwnershipRow {
   memberEmail: string;
@@ -13,7 +13,7 @@ describe('Wave32 Leibniz - MembersService.getMemberOwnershipHistory success forw
 
   beforeEach(() => {
     historyMock = vi.fn();
-    const mockedStorage = { instance: { getMemberOwnershipHistory: historyMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ getMemberOwnershipHistory: historyMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -23,7 +23,9 @@ describe('Wave32 Leibniz - MembersService.getMemberOwnershipHistory success forw
 
     const result = await service.getMemberOwnershipHistory('member@example.com');
 
-    expect(result).toEqual({ success: true, data: rows });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: rows });
     expect(historyMock).toHaveBeenCalledWith('member@example.com');
   });
 });

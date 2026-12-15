@@ -1,8 +1,9 @@
-import { ArgumentsHost, HttpStatus } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpStatus } from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,16 +23,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 96', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('gère une exception non Error/non HttpException avec fallback 500', () => {
@@ -41,18 +36,18 @@ describe('http-exception.filter iteration 96', () => {
     const response = createResponse();
     const request: RequestShape = { method: 'GET', path: '/api/unknown', query: {}, body: {} };
 
-    filter.catch({ type: 'mystery' }, createHost(request, response));
+    filter.catch({ type: 'mystery' }, createMockArgumentsHost(request, response));
 
     expect(response.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
 
-    const payload = response.json.mock.calls[0]?.[0] as Record<string, unknown>;
+    const payload = asRecord(response.json.mock.calls[0]?.[0]);
     expect(payload).toMatchObject({
       success: false,
       message: 'Une erreur interne est survenue. Réessayez ou contactez le support avec l’identifiant indiqué.',
     });
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(metadata.errorName).toBe('Unknown');
-    expect(metadata.stack).toBeUndefined();
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    expect(metadata['errorName']).toBe('Unknown');
+    expect(metadata['stack']).toBeUndefined();
   });
 });

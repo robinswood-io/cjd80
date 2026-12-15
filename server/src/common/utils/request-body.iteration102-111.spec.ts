@@ -1,15 +1,34 @@
-import type { Request } from 'express';
-import { describe, expect, it } from 'vitest';
+import express, { type Request } from 'express';
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'bun:test';
 
 import { resolveRequestBody } from './request-body';
 
 type BodyInput = Record<string, unknown> | unknown[] | string | number | boolean | null | undefined;
 
-function makeRequest(rawBody?: string | Buffer | unknown): Request {
-  return { rawBody } as Request;
+let baseReq: Request | undefined;
+
+function makeRequest(rawBody?: unknown): Request {
+  if (!baseReq) {
+    throw new Error('Express request fixture not initialized');
+  }
+  if (rawBody === undefined) {
+    Reflect.deleteProperty(baseReq, 'rawBody');
+  } else {
+    Reflect.set(baseReq, 'rawBody', rawBody);
+  }
+  return baseReq;
 }
 
 describe('resolveRequestBody iteration102-111', () => {
+  beforeAll(async () => {
+    const app = express();
+    app.post('/probe', (req, res) => {
+      baseReq = req;
+      res.status(200).end();
+    });
+    await request(app).post('/probe');
+  });
   it('iteration102: retourne body si rawBody string ne contient que des espaces', () => {
     const body: BodyInput = [];
     const req = makeRequest('   ');
@@ -65,7 +84,7 @@ describe('resolveRequestBody iteration102-111', () => {
   });
 
   it('iteration108: traite un objet Date (sans clés propres) comme body vide et parse rawBody', () => {
-    const body: BodyInput = new Date('2026-01-01T00:00:00.000Z') as unknown as Record<string, unknown>;
+    const body: unknown = new Date('2026-01-01T00:00:00.000Z');
     const req = makeRequest('{"fromDate":true}');
 
     const result = resolveRequestBody(body, req);
@@ -74,8 +93,8 @@ describe('resolveRequestBody iteration102-111', () => {
   });
 
   it('iteration109: traite un objet avec props héritées uniquement comme body vide', () => {
-    const proto = { inherited: 'value' };
-    const body = Object.create(proto) as Record<string, unknown>;
+    const body: Record<string, unknown> = {};
+    Object.setPrototypeOf(body, { inherited: 'value' });
     const req = makeRequest('{"fromProtoOnly":1}');
 
     const result = resolveRequestBody(body, req);

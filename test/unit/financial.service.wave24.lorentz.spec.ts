@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error: Error };
 
@@ -12,7 +12,7 @@ type ForecastOptions = {
 };
 
 type StorageMock = {
-  getForecasts: ReturnType<typeof vi.fn<[ForecastOptions], Promise<FailureResult>>>;
+  getForecasts: ReturnType<typeof vi.fn<(arg0: ForecastOptions) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave24 lorentz - getForecasts explicit-error branch', () => {
@@ -21,14 +21,14 @@ describe('FinancialService wave24 lorentz - getForecasts explicit-error branch',
 
   beforeEach(() => {
     storageMock = { getForecasts: vi.fn() };
-    const storageService = { instance: storageMock } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
     service = new FinancialService(storageService);
   });
 
   it('throws BadRequestException with storage error message', async () => {
     storageMock.getForecasts.mockResolvedValue({ success: false, error: new Error('Prévisions indisponibles') });
 
-    await expect(service.getForecasts({ period: 'monthly', year: 2029 })).rejects.toThrow(BadRequestException);
-    await expect(service.getForecasts({ period: 'monthly', year: 2029 })).rejects.toThrow('Prévisions indisponibles');
+    await expectRejection(service.getForecasts({ period: 'monthly', year: 2029 }), BadRequestException);
+    await expectRejection(service.getForecasts({ period: 'monthly', year: 2029 }), 'Prévisions indisponibles');
   });
 });

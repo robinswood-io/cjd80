@@ -52,13 +52,19 @@ detect_compose() {
 
 COMPOSE_CMD=$(detect_compose)
 
+run_compose() {
+  local -a compose_parts=()
+  read -ra compose_parts <<< "$COMPOSE_CMD"
+  "${compose_parts[@]}" "$@"
+}
+
 # Initialiser un projet
 init_project() {
   echo "🚀 Initialisation d'un nouveau projet Docker..."
   
   if [ -f "docker-compose.yml" ]; then
     echo "⚠️  docker-compose.yml existe déjà"
-    read -p "Continuer? (y/N): " confirm
+    read -r -p "Continuer? (y/N): " confirm
     if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
       exit 0
     fi
@@ -109,7 +115,7 @@ start_dev() {
   fi
   
   echo "🔧 Démarrage de l'environnement de développement..."
-  $COMPOSE_CMD -f $compose_file up -d --build
+  run_compose -f "$compose_file" up -d --build
   
   echo ""
   echo "✅ Environnement démarré"
@@ -128,9 +134,9 @@ run_tests() {
   fi
   
   echo "🧪 Exécution des tests..."
-  $COMPOSE_CMD -f $compose_file exec "$service" npm test || \
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run test || \
-  $COMPOSE_CMD -f $compose_file exec "$service" yarn test
+  run_compose -f "$compose_file" exec "$service" npm test || \
+  run_compose -f "$compose_file" exec "$service" npm run test || \
+  run_compose -f "$compose_file" exec "$service" yarn test
 }
 
 # Linter le code
@@ -144,9 +150,9 @@ run_lint() {
   fi
   
   echo "🔍 Linting du code..."
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run lint || \
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run check || \
-  $COMPOSE_CMD -f $compose_file exec "$service" yarn lint
+  run_compose -f "$compose_file" exec "$service" npm run lint || \
+  run_compose -f "$compose_file" exec "$service" npm run check || \
+  run_compose -f "$compose_file" exec "$service" yarn lint
 }
 
 # Construire pour le développement
@@ -159,7 +165,7 @@ build_dev() {
   fi
   
   echo "🔨 Construction pour le développement..."
-  $COMPOSE_CMD -f $compose_file build --no-cache
+  run_compose -f "$compose_file" build --no-cache
 }
 
 # Reconstruire complètement
@@ -175,19 +181,19 @@ rebuild_all() {
   echo ""
   
   echo "1️⃣ Arrêt des conteneurs..."
-  $COMPOSE_CMD -f $compose_file down
+  run_compose -f "$compose_file" down
   
   echo ""
   echo "2️⃣ Suppression des images..."
-  $COMPOSE_CMD -f $compose_file down --rmi all
+  run_compose -f "$compose_file" down --rmi all
   
   echo ""
   echo "3️⃣ Reconstruction..."
-  $COMPOSE_CMD -f $compose_file build --no-cache
+  run_compose -f "$compose_file" build --no-cache
   
   echo ""
   echo "4️⃣ Démarrage..."
-  $COMPOSE_CMD -f $compose_file up -d
+  run_compose -f "$compose_file" up -d
   
   echo ""
   echo "✅ Reconstruction terminée"
@@ -208,7 +214,7 @@ reset_env() {
   echo "   - Toutes les images"
   echo "   - Tous les volumes"
   echo ""
-  read -p "Confirmer? (tapez 'RESET'): " confirm
+  read -r -p "Confirmer? (tapez 'RESET'): " confirm
   
   if [ "$confirm" != "RESET" ]; then
     echo "❌ Annulé"
@@ -218,7 +224,7 @@ reset_env() {
   echo ""
   echo "🧹 Nettoyage..."
   
-  $COMPOSE_CMD -f $compose_file down -v --rmi all
+  run_compose -f "$compose_file" down -v --rmi all
   
   echo ""
   echo "✅ Environnement réinitialisé"
@@ -234,13 +240,13 @@ follow_logs() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file logs --follow"
+  local -a args=(-f "$compose_file" logs --follow)
   
   if [ -n "$service" ]; then
-    cmd="$cmd $service"
+    args+=("$service")
   fi
   
-  eval $cmd
+  run_compose "${args[@]}"
 }
 
 # Se connecter à la base de données
@@ -256,10 +262,10 @@ connect_db() {
   echo "🗄️  Connexion à la base de données ($db_service)..."
   
   # Essayer différentes commandes selon le type de DB
-  $COMPOSE_CMD -f $compose_file exec "$db_service" psql -U postgres 2>/dev/null || \
-  $COMPOSE_CMD -f $compose_file exec "$db_service" mysql -u root -p 2>/dev/null || \
-  $COMPOSE_CMD -f $compose_file exec "$db_service" mongosh 2>/dev/null || \
-  $COMPOSE_CMD -f $compose_file exec "$db_service" /bin/sh
+  run_compose -f "$compose_file" exec "$db_service" psql -U postgres 2>/dev/null || \
+  run_compose -f "$compose_file" exec "$db_service" mysql -u root -p 2>/dev/null || \
+  run_compose -f "$compose_file" exec "$db_service" mongosh 2>/dev/null || \
+  run_compose -f "$compose_file" exec "$db_service" /bin/sh
 }
 
 # Exécuter les migrations
@@ -274,10 +280,10 @@ run_migrations() {
   
   echo "🔄 Exécution des migrations..."
   
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run db:migrate || \
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run migrate || \
-  $COMPOSE_CMD -f $compose_file exec "$service" yarn migrate || \
-  $COMPOSE_CMD -f $compose_file exec "$service" alembic upgrade head
+  run_compose -f "$compose_file" exec "$service" npm run db:migrate || \
+  run_compose -f "$compose_file" exec "$service" npm run migrate || \
+  run_compose -f "$compose_file" exec "$service" yarn migrate || \
+  run_compose -f "$compose_file" exec "$service" alembic upgrade head
 }
 
 # Peupler la base de données
@@ -292,9 +298,9 @@ seed_db() {
   
   echo "🌱 Peuplement de la base de données..."
   
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run db:seed || \
-  $COMPOSE_CMD -f $compose_file exec "$service" npm run seed || \
-  $COMPOSE_CMD -f $compose_file exec "$service" yarn seed
+  run_compose -f "$compose_file" exec "$service" npm run db:seed || \
+  run_compose -f "$compose_file" exec "$service" npm run seed || \
+  run_compose -f "$compose_file" exec "$service" yarn seed
 }
 
 # Ouvrir un shell
@@ -310,8 +316,8 @@ open_shell() {
   echo "🐚 Ouverture d'un shell dans $service..."
   
   # Détecter le shell disponible
-  $COMPOSE_CMD -f $compose_file exec "$service" /bin/bash || \
-  $COMPOSE_CMD -f $compose_file exec "$service" /bin/sh
+  run_compose -f "$compose_file" exec "$service" /bin/bash || \
+  run_compose -f "$compose_file" exec "$service" /bin/sh
 }
 
 # Main

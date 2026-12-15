@@ -1,8 +1,9 @@
-import { ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpException, HttpStatus } from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -23,16 +24,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 97', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('loggue anonymous quand request.user est absent', () => {
@@ -47,9 +42,9 @@ describe('http-exception.filter iteration 97', () => {
       body: {},
     };
 
-    filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), createHost(request, response));
+    filter.catch(new HttpException('Forbidden', HttpStatus.FORBIDDEN), createMockArgumentsHost(request, response));
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(metadata.user).toBe('anonymous');
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    expect(metadata['user']).toBe('anonymous');
   });
 });

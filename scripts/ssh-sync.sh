@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Détecter l'OS
@@ -80,31 +83,37 @@ check_rsync() {
   fi
 }
 
-# Construire les options rsync
-build_rsync_opts() {
-  local opts="-avz"
+# Construire les options rsync dans RSYNC_OPTS
+populate_rsync_opts() {
   local exclude_file="${1:-.gitignore}"
-  
-  # Options de base
-  opts="$opts --progress"
-  opts="$opts --human-readable"
-  
-  # Exclusions communes
-  opts="$opts --exclude='.git'"
-  opts="$opts --exclude='node_modules'"
-  opts="$opts --exclude='.env'"
-  opts="$opts --exclude='.DS_Store'"
-  opts="$opts --exclude='*.log'"
-  opts="$opts --exclude='dist'"
-  opts="$opts --exclude='.next'"
-  opts="$opts --exclude='.cache'"
-  
-  # Fichier d'exclusion si présent
+  local delete_flag="${2:-}"
+  local dry_run_flag="${3:-}"
+
+  RSYNC_OPTS=(
+    -avz
+    --progress
+    --human-readable
+    --exclude=.git
+    --exclude=node_modules
+    --exclude=.env
+    --exclude=.DS_Store
+    --exclude=*.log
+    --exclude=dist
+    --exclude=.next
+    --exclude=.cache
+  )
+
   if [ -f "$exclude_file" ]; then
-    opts="$opts --exclude-from='$exclude_file'"
+    RSYNC_OPTS+=("--exclude-from=$exclude_file")
   fi
-  
-  echo "$opts"
+
+  if [ -n "$delete_flag" ]; then
+    RSYNC_OPTS+=(--delete)
+  fi
+
+  if [ -n "$dry_run_flag" ]; then
+    RSYNC_OPTS+=(--dry-run)
+  fi
 }
 
 # Pousser vers le serveur
@@ -162,11 +171,9 @@ push_files() {
     exit 1
   fi
   
-  local opts=$(build_rsync_opts "$exclude_file")
-  if [ -n "$delete" ]; then
-    opts="$opts --delete"
-  fi
-  
+  RSYNC_OPTS=()
+  populate_rsync_opts "$exclude_file" "$delete" "$dry_run"
+
   echo "📤 Poussage vers $user@$server:$remote_path..."
   echo "   Source: $local_path"
   echo "   Destination: $user@$server:$remote_path"
@@ -174,10 +181,8 @@ push_files() {
     echo "   Mode: simulation (dry-run)"
   fi
   echo ""
-  
-  rsync $opts $dry_run "$local_path/" "$user@$server:$remote_path/"
-  
-  if [ $? -eq 0 ]; then
+
+  if rsync "${RSYNC_OPTS[@]}" "$local_path/" "$user@$server:$remote_path/"; then
     echo ""
     echo "✅ Synchronisation terminée"
   else
@@ -241,11 +246,9 @@ pull_files() {
     exit 1
   fi
   
-  local opts=$(build_rsync_opts "$exclude_file")
-  if [ -n "$delete" ]; then
-    opts="$opts --delete"
-  fi
-  
+  RSYNC_OPTS=()
+  populate_rsync_opts "$exclude_file" "$delete" "$dry_run"
+
   echo "📥 Tirage depuis $user@$server:$remote_path..."
   echo "   Source: $user@$server:$remote_path"
   echo "   Destination: $local_path"
@@ -253,10 +256,8 @@ pull_files() {
     echo "   Mode: simulation (dry-run)"
   fi
   echo ""
-  
-  rsync $opts $dry_run "$user@$server:$remote_path/" "$local_path/"
-  
-  if [ $? -eq 0 ]; then
+
+  if rsync "${RSYNC_OPTS[@]}" "$user@$server:$remote_path/" "$local_path/"; then
     echo ""
     echo "✅ Synchronisation terminée"
   else
@@ -274,13 +275,13 @@ sync_files() {
   echo "  1. Push (local → serveur)"
   echo "  2. Pull (serveur → local)"
   echo "  3. Comparer d'abord (dry-run)"
-  read -p "Choix (1-3): " choice
+  read -r -p "Choix (1-3): " choice
   
   case "$choice" in
     1)
       push_files "$@" --dry-run
       echo ""
-      read -p "Confirmer le push? (y/N): " confirm
+      read -r -p "Confirmer le push? (y/N): " confirm
       if [[ "$confirm" =~ ^[Yy]$ ]]; then
         push_files "$@"
       fi
@@ -288,7 +289,7 @@ sync_files() {
     2)
       pull_files "$@" --dry-run
       echo ""
-      read -p "Confirmer le pull? (y/N): " confirm
+      read -r -p "Confirmer le pull? (y/N): " confirm
       if [[ "$confirm" =~ ^[Yy]$ ]]; then
         pull_files "$@"
       fi
@@ -332,7 +333,7 @@ watch_files() {
   
   case "$OS" in
     macos)
-      fswatch -o "$local_path" | while read f; do
+      fswatch -o "$local_path" | while read -r _f; do
         echo "📤 Changement détecté, synchronisation..."
         push_files -s "$server" -l "$local_path" "$@"
       done

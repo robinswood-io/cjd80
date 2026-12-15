@@ -20,12 +20,12 @@ async function throwIfResNotOk(res: Response) {
 export async function apiRequest(
   method: string,
   url: string,
-  data?: unknown | undefined,
+  data?: unknown,
 ): Promise<Response> {
   const res = await fetch(url, {
     method,
     headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
+    ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
     credentials: "include",
   });
 
@@ -63,19 +63,36 @@ export async function apiRequest(
 export async function apiRequestWithOfflineSupport(
   method: string,
   url: string,
-  data?: unknown | undefined,
+  data?: unknown,
 ): Promise<Response> {
   // Note: Offline support not available in Next.js - fallback to regular request
   return apiRequest(method, url, data);
 }
 
+type QueryPayloadGuard<T> = (value: unknown) => value is T;
+
+function isQueryPayload<T>(value: unknown, validate?: QueryPayloadGuard<T>): value is T {
+  return validate ? validate(value) : true;
+}
+
 type UnauthorizedBehavior = "returnNull" | "throw";
-export const getQueryFn: <T>(options: {
+export function getQueryFn<T>(options: {
+  on401: "returnNull";
+  validate?: QueryPayloadGuard<T>;
+}): QueryFunction<T | null>;
+export function getQueryFn<T>(options: {
+  on401: "throw";
+  validate?: QueryPayloadGuard<T>;
+}): QueryFunction<T>;
+export function getQueryFn<T>({
+  on401: unauthorizedBehavior,
+  validate,
+}: {
   on401: UnauthorizedBehavior;
-}) => QueryFunction<T> =
-  ({ on401: unauthorizedBehavior }) =>
-  async ({ queryKey }) => {
-    const res = await fetch(queryKey.join("/") as string, {
+  validate?: QueryPayloadGuard<T>;
+}): QueryFunction<T | null> {
+  return async ({ queryKey }) => {
+    const res = await fetch(queryKey.join("/"), {
       credentials: "include",
     });
 
@@ -84,15 +101,26 @@ export const getQueryFn: <T>(options: {
     }
 
     await throwIfResNotOk(res);
-    const json = await res.json();
-    
+    const json: unknown = await res.json();
+
     // Handle backend response format {success: true, data: [...]}
-    if (json && typeof json === 'object' && 'success' in json && 'data' in json) {
-      return json.data;
+    const payload: unknown =
+      json &&
+      typeof json === 'object' &&
+      !Array.isArray(json) &&
+      'success' in json &&
+      'data' in json
+        ? json.data
+        : json;
+
+    const normalized: unknown =
+      payload === undefined ? undefined : JSON.parse(JSON.stringify(payload));
+    if (!isQueryPayload<T>(normalized, validate)) {
+      return null;
     }
-    
-    return json;
+    return normalized;
   };
+}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -130,8 +158,8 @@ export const queryClient = new QueryClient({
  * ```
  */
 export function invalidateAndRefetch(queryKey: readonly unknown[]): void {
-  queryClient.invalidateQueries({ queryKey });
+  void queryClient.invalidateQueries({ queryKey });
   // Forcer le rafraîchissement immédiat des queries actives
   // Nécessaire car invalidateQueries seul ne force pas le refetch si staleTime n'est pas expiré
-  queryClient.refetchQueries({ queryKey });
+  void queryClient.refetchQueries({ queryKey });
 }

@@ -4,11 +4,36 @@ import {
   useMutation,
   UseMutationResult,
 } from "@tanstack/react-query";
-import { User as SelectUser } from "@/shared/schema";
+import type { User as SelectUser } from "@/shared/schema";
 import { getQueryFn, apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 type AuthMode = 'local' | 'oauth';
+
+function isAuthUserPayload(value: unknown): value is SelectUser {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    'email' in value &&
+    typeof value.email === 'string' &&
+    'role' in value &&
+    typeof value.role === 'string'
+  );
+}
+
+function parseMessagePayload(value: unknown): { message: string } {
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    'message' in value &&
+    typeof value.message === 'string'
+  ) {
+    return { message: value.message };
+  }
+  return { message: '' };
+}
 
 type AuthContextType = {
   user: SelectUser | null;
@@ -26,57 +51,58 @@ export const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast();
   const authMode: AuthMode = 'local'; // Toujours en mode local
-  const devLoginEnabled = process.env.NEXT_PUBLIC_ENABLE_DEV_LOGIN === 'true';
-  const [skipAuthUserQuery, setSkipAuthUserQuery] = useState(() => {
-    if (!devLoginEnabled || typeof window === 'undefined') {
-      return false;
-    }
-    return Boolean(window.localStorage.getItem('admin-user'));
-  });
+  const devLoginEnabled = process.env['NEXT_PUBLIC_ENABLE_DEV_LOGIN'] === 'true';
+  const [skipAuthUserQuery, setSkipAuthUserQuery] = useState(false);
 
   useEffect(() => {
     if (!devLoginEnabled || typeof window === 'undefined') {
       return;
     }
 
-    setSkipAuthUserQuery(Boolean(window.localStorage.getItem('admin-user')));
+    const hasAdminUser = Boolean(window.localStorage.getItem('admin-user'));
+    queueMicrotask(() => {
+      setSkipAuthUserQuery(hasAdminUser);
+    });
   }, [devLoginEnabled]);
 
   const {
     data: user,
     error,
     isLoading,
-  } = useQuery<SelectUser | undefined, Error>({
+  } = useQuery<SelectUser | null | undefined>({
     queryKey: ["/api/auth/user"],
-    queryFn: getQueryFn({ on401: "returnNull" }),
+    queryFn: getQueryFn<SelectUser | null>({ on401: "returnNull" }),
     enabled: !skipAuthUserQuery,
   });
 
   const loginMutation = useMutation({
-    mutationFn: async (credentials: { email: string; password: string }) => {
+    mutationFn: async (credentials: { email: string; password: string }): Promise<SelectUser> => {
       // Mode local : envoyer les credentials
       const response = await apiRequest("POST", "/api/auth/login", credentials);
-      return response.json();
+      const payload: unknown = await response.json();
+      if (!isAuthUserPayload(payload)) {
+        throw new Error("Réponse utilisateur invalide");
+      }
+      return payload;
     },
-    onSuccess: (data) => {
-      if (data) {
-        queryClient.setQueryData(["/api/auth/user"], data);
-        queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+    onSuccess: (loggedInUser) => {
+      if (loggedInUser) {
+        queryClient.setQueryData(["/api/auth/user"], loggedInUser);
+        void queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
         toast({
           title: "Connexion réussie",
           description: "Bienvenue !",
         });
 
         // Redirection vers le dashboard admin ou l'accueil
-        const user = data as SelectUser;
-        const isAdmin = user.role === 'super_admin' || user.role.includes('admin') || user.role.includes('manager');
+        const isAdmin = loggedInUser.role === 'super_admin' || loggedInUser.role.includes('admin') || loggedInUser.role.includes('manager');
         window.location.href = isAdmin ? '/admin' : '/';
       }
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: "Erreur de connexion",
-        description: error.message || "Identifiants invalides",
+        description: err.message || "Identifiants invalides",
         variant: "destructive",
       });
     },
@@ -88,25 +114,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     onSuccess: () => {
       queryClient.setQueryData(["/api/auth/user"], null);
-      queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
       toast({
         title: "Déconnexion",
         description: "Vous avez été déconnecté avec succès",
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: "Erreur de déconnexion",
-        description: error.message,
+        description: err.message,
         variant: "destructive",
       });
     },
   });
 
   const forgotPasswordMutation = useMutation({
-    mutationFn: async ({ email }: { email: string }) => {
+    mutationFn: async ({ email }: { email: string }): Promise<{ message: string }> => {
       const response = await apiRequest("POST", "/api/auth/forgot-password", { email });
-      return response.json();
+      const payload: unknown = await response.json();
+      return parseMessagePayload(payload);
     },
     onSuccess: () => {
       toast({
@@ -114,19 +141,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         description: "Si votre email est enregistré, vous recevrez un lien de réinitialisation.",
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: "Erreur",
-        description: error.message,
+        description: err.message,
         variant: "destructive",
       });
     },
   });
 
   const resetPasswordMutation = useMutation({
-    mutationFn: async ({ token, password }: { token: string; password: string }) => {
+    mutationFn: async ({ token, password }: { token: string; password: string }): Promise<{ message: string }> => {
       const response = await apiRequest("POST", "/api/auth/reset-password", { token, password });
-      return response.json();
+      const payload: unknown = await response.json();
+      return parseMessagePayload(payload);
     },
     onSuccess: () => {
       toast({
@@ -134,10 +162,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         description: "Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: "Erreur",
-        description: error.message,
+        description: err.message,
         variant: "destructive",
       });
     },

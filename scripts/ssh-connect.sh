@@ -25,7 +25,10 @@ OS=$(detect_os)
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Configuration par défaut
@@ -112,7 +115,7 @@ interactive_mode() {
     echo "  $((i+1)). ${servers[$i]}"
   done
   echo ""
-  read -p "Choisissez un serveur (1-${#servers[@]}): " choice
+  read -r -p "Choisissez un serveur (1-${#servers[@]}): " choice
   
   if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le ${#servers[@]} ]; then
     SERVER="${servers[$((choice-1))]}"
@@ -252,20 +255,22 @@ else
   generate_key "$KEY"
   
   # Options SSH selon l'OS et l'environnement
-  SSH_OPTS="-i $KEY -p $PORT"
-  
+  SSH_OPTS=(-i "$KEY" -p "$PORT")
+
   # Options supplémentaires pour meilleure compatibilité
-  SSH_OPTS="$SSH_OPTS -o ServerAliveInterval=60"
-  SSH_OPTS="$SSH_OPTS -o ServerAliveCountMax=3"
-  SSH_OPTS="$SSH_OPTS -o ConnectTimeout=10"
-  
+  SSH_OPTS+=(-o ServerAliveInterval=60)
+  SSH_OPTS+=(-o ServerAliveCountMax=3)
+  SSH_OPTS+=(-o ConnectTimeout=10)
+
   # Sur macOS, désactiver certaines options qui peuvent causer des problèmes
   if [ "$OS" = "macos" ]; then
-    SSH_OPTS="$SSH_OPTS -o AddKeysToAgent=yes"
+    SSH_OPTS+=(-o AddKeysToAgent=yes)
   fi
-  
+
+  SSH_OPTS+=("$USER@$HOST")
+
   echo "✅ Connexion à $USER@$HOST:$PORT..."
   echo "   Environnement: $OS → Linux (serveur)"
-  ssh $SSH_OPTS "$USER@$HOST"
+  ssh "${SSH_OPTS[@]}"
 fi
 

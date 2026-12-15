@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 interface TagRecord {
   id: string;
@@ -13,7 +13,7 @@ describe('Wave36 Leibniz - MembersService.getMemberTags success path', () => {
 
   beforeEach(() => {
     tagsMock = vi.fn();
-    const mockedStorage = { instance: { getTagsByMember: tagsMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ getTagsByMember: tagsMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -23,6 +23,8 @@ describe('Wave36 Leibniz - MembersService.getMemberTags success path', () => {
 
     const result = await service.getMemberTags('member@example.com');
 
-    expect(result).toEqual({ success: true, data: tags });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: tags });
   });
 });

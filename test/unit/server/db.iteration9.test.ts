@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type QueryExecutionOptions = {
   timeout: number;
@@ -8,16 +8,8 @@ type QueryExecutionOptions = {
 
 type QueryFunction<T> = () => Promise<T>;
 
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 class MockPool {
   public totalCount: number;
@@ -46,7 +38,7 @@ class MockPool {
   public emit(event: string, ...args: unknown[]): void {
     const handler = this.handlers.get(event);
     if (handler) {
-      handler(...args);
+      void handler(...args);
     }
   }
 }
@@ -64,18 +56,17 @@ type ModuleSetupResult = {
   createdPgPools: MockPool[];
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
-const dbRequire = createRequire(dbModulePath);
 
-const neonModulePath = dbRequire.resolve('@neondatabase/serverless');
-const pgModulePath = dbRequire.resolve('pg');
-const drizzleNeonModulePath = dbRequire.resolve('drizzle-orm/neon-serverless');
-const drizzlePgModulePath = dbRequire.resolve('drizzle-orm/node-postgres');
-const wsModulePath = dbRequire.resolve('ws');
-const schemaModulePath = dbRequire.resolve('../shared/schema');
-const loggerModulePath = dbRequire.resolve('./lib/logger');
-const dbResilienceModulePath = dbRequire.resolve('./lib/db-resilience');
+const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
+const pgModulePath = cjsRequire.resolve('pg');
+const drizzleNeonModulePath = cjsRequire.resolve('drizzle-orm/neon-serverless');
+const drizzlePgModulePath = cjsRequire.resolve('drizzle-orm/node-postgres');
+const wsModulePath = cjsRequire.resolve('ws');
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
+const dbResilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.js');
 
 const injectedPaths = [
   dbModulePath,
@@ -90,7 +81,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
 
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
@@ -101,26 +92,18 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 const loadDbModule = async (params: {
-  databaseUrl?: string;
-  nodeEnv?: string;
+  databaseUrl?: string | undefined;
+  nodeEnv?: string | undefined;
   neonStats?: { totalCount: number; idleCount: number; waitingCount: number };
   pgStats?: { totalCount: number; idleCount: number; waitingCount: number };
 }): Promise<ModuleSetupResult> => {
-  if (params.databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = params.databaseUrl;
-  }
+  stubEnv('DATABASE_URL', params.databaseUrl);
 
-  if (params.nodeEnv === undefined) {
-    delete process.env.NODE_ENV;
-  } else {
-    process.env.NODE_ENV = params.nodeEnv;
-  }
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const neonConfigMock: {
     webSocketConstructor?: unknown;
@@ -191,7 +174,7 @@ const loadDbModule = async (params: {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = (cjsRequire(dbModulePath) as typeof import('../../../server/db.js'));
+  const module = loadIsolatedModule<typeof import('../../../server/db.js')>(cjsRequire, dbModulePath, ['db', 'pool']);
 
   return {
     module,
@@ -212,8 +195,7 @@ describe('server/db.js iteration9', () => {
     injectedPaths.forEach((modulePath) => {
       delete cjsRequire.cache[modulePath];
     });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('applique la config development par défaut pour provider standard', async () => {

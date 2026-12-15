@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 interface TaskRecord {
   id: string;
@@ -24,7 +24,7 @@ describe('MembersService wave1 - updateTask branch coverage', () => {
       updateTask: vi.fn(),
     };
 
-    service = new MembersService({ instance: storageInstance } as unknown as StorageService);
+    service = new MembersService(createStubbedStorageService(storageInstance));
   });
 
   it('adds completedBy and normalizes dueDate null in one update path', async () => {
@@ -46,7 +46,9 @@ describe('MembersService wave1 - updateTask branch coverage', () => {
       'owner@example.com',
     );
 
-    expect(result).toEqual({ success: true, data: updatedTask });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: updatedTask });
     expect(storageInstance.updateTask).toHaveBeenCalledWith(taskId, {
       status: 'completed',
       completedBy: 'owner@example.com',
@@ -73,7 +75,9 @@ describe('MembersService wave1 - updateTask branch coverage', () => {
       dueDate: null,
     });
 
-    expect(result).toEqual({ success: true, data: updatedTask });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: updatedTask });
     expect(storageInstance.updateTask).toHaveBeenCalledWith(taskId, {
       status: 'completed',
       completedBy: 'manager@example.com',

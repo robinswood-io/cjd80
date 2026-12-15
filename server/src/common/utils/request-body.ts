@@ -1,9 +1,5 @@
 import type { Request } from 'express';
 
-interface RawBodyRequest extends Request {
-  rawBody?: string | Buffer;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -13,7 +9,7 @@ function isNonEmptyRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function getRawBody(req: Request): string | null {
-  const rawBody = (req as RawBodyRequest).rawBody;
+  const rawBody: unknown = 'rawBody' in req ? req.rawBody : undefined;
   if (typeof rawBody === 'string') {
     return rawBody;
   }
@@ -23,7 +19,7 @@ function getRawBody(req: Request): string | null {
   return null;
 }
 
-function safeParseJson(raw: string): unknown | null {
+function safeParseJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {
@@ -31,7 +27,7 @@ function safeParseJson(raw: string): unknown | null {
   }
 }
 
-export function resolveRequestBody<T>(body: T, req: Request): T | unknown {
+export function resolveRequestBody(body: unknown, req: Request): unknown {
   if (isNonEmptyRecord(body)) {
     return body;
   }

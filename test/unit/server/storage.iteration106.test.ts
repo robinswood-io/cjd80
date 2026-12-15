@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { asRecord } from '../../utils/bun-test-compat';
 import { createStorage, mockDb, resetStorageTestState, schema } from './storage.test-helpers';
 
 type MemberRow = {
@@ -43,7 +44,7 @@ describe('server/storage.js iteration 106', () => {
 
     mockDb.insert.mockImplementation(() => ({
       values: (payload: unknown) => {
-        inserted.push(payload as Record<string, unknown>);
+        inserted.push(asRecord(payload));
         return Promise.resolve({});
       },
     }));
@@ -57,7 +58,7 @@ describe('server/storage.js iteration 106', () => {
       expect(result.data.errors).toBe(0);
     }
     expect(inserted).toHaveLength(1);
-    expect(inserted[0].entityType).toBe('member');
-    expect(inserted[0].alertType).toBe('high_potential');
+    expect(inserted[0]?.['entityType']).toBe('member');
+    expect(inserted[0]?.['alertType']).toBe('high_potential');
   });
 });

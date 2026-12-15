@@ -1,8 +1,9 @@
-import { ArgumentsHost, HttpStatus } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpStatus } from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,27 +23,21 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 94', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('masque le message en production pour erreur 500', () => {
-    process.env.NODE_ENV = 'production';
+    stubEnv('NODE_ENV', 'production');
     const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => logger);
 
     const filter = new HttpExceptionFilter();
     const response = createResponse();
     const request: RequestShape = { method: 'GET', path: '/api/secure', query: {}, body: {} };
 
-    filter.catch(new Error('Sensitive stack info'), createHost(request, response));
+    filter.catch(new Error('Sensitive stack info'), createMockArgumentsHost(request, response));
 
     expect(response.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
     expect(response.json).toHaveBeenCalledWith(
@@ -52,8 +47,8 @@ describe('http-exception.filter iteration 94', () => {
       }),
     );
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(metadata.message).toBe('Sensitive stack info');
-    expect(metadata.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    expect(metadata['message']).toBe('Sensitive stack info');
+    expect(metadata['statusCode']).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
   });
 });

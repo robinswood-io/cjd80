@@ -1,13 +1,25 @@
 import {
   BadRequestException,
   NotFoundException,
-  ConflictException,
 } from '@nestjs/common';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'bun:test';
+import { expectRejection, getSpyArg } from '../../../test/utils/bun-test-compat';
+
+interface MemberApiResponse<T = Record<string, unknown>> {
+  success: boolean;
+  data?: T;
+  total?: number;
+  page?: number;
+  limit?: number;
+}
 
 describe('MembersController (Public)', () => {
-  let controller: unknown;
-  let mockService: unknown;
+  let controller: {
+    proposeMember: (body: unknown) => Promise<MemberApiResponse>;
+  };
+  let mockService: {
+    proposeMember: ReturnType<typeof vi.fn<(body: unknown) => Promise<MemberApiResponse>>>;
+  };
 
   beforeEach(() => {
     mockService = {
@@ -42,8 +54,60 @@ describe('MembersController (Public)', () => {
 });
 
 describe('AdminMembersController - CRUD & Pagination', () => {
-  let controller: unknown;
-  let mockService: unknown;
+  let controller: {
+    getMembers: (
+      page?: string,
+      limit?: string,
+      status?: string,
+      search?: string,
+      score?: string,
+      activity?: string,
+    ) => Promise<MemberApiResponse<unknown[]>>;
+    getMemberByEmail: (email: string) => Promise<MemberApiResponse>;
+    getMemberActivities: (email: string) => Promise<MemberApiResponse<unknown[]>>;
+    getMemberDetails: (
+      email: string,
+    ) => Promise<MemberApiResponse<{ id: string; email: string; firstName: string; statistics?: { totalEvents: number } }>>;
+    updateMember: (
+      email: string,
+      body: unknown,
+      user: { email: string },
+    ) => Promise<MemberApiResponse>;
+    deleteMember: (email: string) => Promise<void>;
+    getMemberSubscriptions: (email: string) => Promise<MemberApiResponse<unknown[]>>;
+    createMemberSubscription: (email: string, body: unknown) => Promise<MemberApiResponse>;
+  };
+  let mockService: {
+    getMembers: ReturnType<
+      typeof vi.fn<
+        (
+          page: number,
+          limit: number,
+          status?: string,
+          search?: string,
+          score?: string,
+          activity?: string,
+        ) => Promise<MemberApiResponse<unknown[]>>
+      >
+    >;
+    getMemberByEmail: ReturnType<typeof vi.fn<(email: string) => Promise<MemberApiResponse>>>;
+    getMemberActivities: ReturnType<typeof vi.fn<(email: string) => Promise<MemberApiResponse<unknown[]>>>>;
+    getMemberDetails: ReturnType<
+      typeof vi.fn<
+        (
+          email: string,
+        ) => Promise<MemberApiResponse<{ id: string; email: string; firstName: string; statistics?: { totalEvents: number } }>>
+      >
+    >;
+    updateMember: ReturnType<
+      typeof vi.fn<(email: string, body: unknown, adminEmail: string) => Promise<MemberApiResponse>>
+    >;
+    deleteMember: ReturnType<typeof vi.fn<(email: string) => Promise<void>>>;
+    getMemberSubscriptions: ReturnType<typeof vi.fn<(email: string) => Promise<MemberApiResponse<unknown[]>>>>;
+    createMemberSubscription: ReturnType<
+      typeof vi.fn<(email: string, body: unknown) => Promise<MemberApiResponse>>
+    >;
+  };
 
   beforeEach(() => {
     mockService = {
@@ -95,8 +159,10 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       expect(result.success).toBe(true);
       expect(result.data).toHaveLength(2);
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect([args[0], args[1]]).toEqual([1, 20]);
+      expect([
+        getSpyArg(mockService.getMembers.mock.calls, 0, 0),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 1),
+      ]).toEqual([1, 20]);
     });
 
     it('should get members with custom pagination params', async () => {
@@ -112,9 +178,12 @@ describe('AdminMembersController - CRUD & Pagination', () => {
 
       const result = await controller.getMembers('2', '5');
 
+      expect(result.success).toBe(true);
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect([args[0], args[1]]).toEqual([2, 5]);
+      expect([
+        getSpyArg(mockService.getMembers.mock.calls, 0, 0),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 1),
+      ]).toEqual([2, 5]);
     });
 
     it('should handle string page and limit conversion', async () => {
@@ -126,8 +195,10 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       await controller.getMembers('10', '50');
 
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect([args[0], args[1]]).toEqual([10, 50]);
+      expect([
+        getSpyArg(mockService.getMembers.mock.calls, 0, 0),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 1),
+      ]).toEqual([10, 50]);
     });
   });
 
@@ -141,8 +212,11 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       await controller.getMembers('1', '20', 'active');
 
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect([args[0], args[1], args[2]]).toEqual([1, 20, 'active']);
+      expect([
+        getSpyArg(mockService.getMembers.mock.calls, 0, 0),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 1),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 2),
+      ]).toEqual([1, 20, 'active']);
     });
 
     it('should apply search filter', async () => {
@@ -154,8 +228,11 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       await controller.getMembers('1', '20', undefined, 'dupont');
 
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect([args[0], args[1], args[3]]).toEqual([1, 20, 'dupont']);
+      expect([
+        getSpyArg(mockService.getMembers.mock.calls, 0, 0),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 1),
+        getSpyArg(mockService.getMembers.mock.calls, 0, 3),
+      ]).toEqual([1, 20, 'dupont']);
     });
 
     it('should apply score filter', async () => {
@@ -167,8 +244,7 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       await controller.getMembers('1', '20', undefined, undefined, 'high');
 
       expect(mockService.getMembers).toHaveBeenCalled();
-      const args = mockService.getMembers.mock.calls[0];
-      expect(args[4]).toEqual('high');
+      expect(getSpyArg(mockService.getMembers.mock.calls, 0, 4)).toEqual('high');
     });
 
     it('should apply activity filter', async () => {
@@ -243,7 +319,7 @@ describe('AdminMembersController - CRUD & Pagination', () => {
       const result = await controller.getMemberDetails('user@example.com');
 
       expect(result.success).toBe(true);
-      expect(result.data.statistics).toBeDefined();
+      expect(result.data?.statistics).toBeDefined();
     });
   });
 
@@ -326,8 +402,18 @@ describe('AdminMembersController - CRUD & Pagination', () => {
 });
 
 describe('AdminMemberTagsController', () => {
-  let controller: unknown;
-  let mockService: unknown;
+  let controller: {
+    getAllTags: () => Promise<MemberApiResponse<unknown[]>>;
+    createTag: (body: unknown) => Promise<MemberApiResponse>;
+    updateTag: (id: string, body: unknown) => Promise<MemberApiResponse>;
+    deleteTag: (id: string) => Promise<void>;
+  };
+  let mockService: {
+    getAllTags: ReturnType<typeof vi.fn<() => Promise<MemberApiResponse<unknown[]>>>>;
+    createTag: ReturnType<typeof vi.fn<(body: unknown) => Promise<MemberApiResponse>>>;
+    updateTag: ReturnType<typeof vi.fn<(id: string, body: unknown) => Promise<MemberApiResponse>>>;
+    deleteTag: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
+  };
 
   beforeEach(() => {
     mockService = {
@@ -387,7 +473,7 @@ describe('AdminMemberTagsController', () => {
         new BadRequestException('Invalid data'),
       );
 
-      await expect(controller.createTag(invalidData)).rejects.toThrow();
+      await expectRejection(controller.createTag(invalidData));
     });
   });
 
@@ -414,7 +500,8 @@ describe('AdminMemberTagsController', () => {
         new NotFoundException('Tag not found'),
       );
 
-      await expect(controller.updateTag(tagId, { name: 'New' })).rejects.toThrow(
+      await expectRejection(
+        controller.updateTag(tagId, { name: 'New' }),
         NotFoundException,
       );
     });
@@ -434,8 +521,14 @@ describe('AdminMemberTagsController', () => {
 });
 
 describe('AdminMemberTasksController', () => {
-  let controller: unknown;
-  let mockService: unknown;
+  let controller: {
+    updateTask: (id: string, body: unknown, user: { email?: string }) => Promise<MemberApiResponse>;
+    deleteTask: (id: string) => Promise<void>;
+  };
+  let mockService: {
+    updateTask: ReturnType<typeof vi.fn<(id: string, body: unknown, email?: string) => Promise<MemberApiResponse>>>;
+    deleteTask: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
+  };
 
   beforeEach(() => {
     mockService = {
@@ -496,8 +589,12 @@ describe('AdminMemberTasksController', () => {
 });
 
 describe('AdminMemberRelationsController', () => {
-  let controller: unknown;
-  let mockService: unknown;
+  let controller: {
+    deleteRelation: (id: string) => Promise<void>;
+  };
+  let mockService: {
+    deleteRelation: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
+  };
 
   beforeEach(() => {
     mockService = {

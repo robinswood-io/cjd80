@@ -37,18 +37,22 @@ function buildUrl(baseUrl: string, path: string, params?: Record<string, string 
   return url.toString();
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return isPlainRecord(value) ? value : {};
 }
 
 async function brevoGet(options: {
   settings: BrevoSettings;
   apiKey: string;
   path: string;
-  params?: Record<string, string | number | boolean | undefined>;
-  fetchImpl?: FetchLike;
+  params?: Record<string, string | number | boolean | undefined> | undefined;
+  fetchImpl?: FetchLike | undefined;
 }) {
-  const fetchImpl = options.fetchImpl ?? fetch as FetchLike;
+  const fetchImpl: FetchLike = options.fetchImpl ?? fetch;
   const response = await fetchImpl(buildUrl(options.settings.baseUrl, options.path, options.params), {
     method: 'GET',
     headers: { accept: 'application/json', 'content-type': 'application/json', 'api-key': options.apiKey },
@@ -60,22 +64,24 @@ async function brevoGet(options: {
 
 function accountSummary(account: unknown) {
   const data = asRecord(account);
-  const relay = asRecord(data.relay);
-  const marketingAutomation = asRecord(data.marketingAutomation);
+  const relay = asRecord(data['relay']);
+  const marketingAutomation = asRecord(data['marketingAutomation']);
   return {
-    organizationId: data.organization_id ?? data.organizationId ?? null,
-    companyName: data.companyName ?? null,
-    enterprise: Boolean(data.enterprise),
-    planCount: Array.isArray(data.plan) ? data.plan.length : 0,
-    relayEnabled: Boolean(relay.enabled ?? data.relay),
-    marketingAutomationEnabled: Boolean(marketingAutomation.enabled ?? data.marketingAutomation),
+    organizationId: data['organization_id'] ?? data['organizationId'] ?? null,
+    companyName: data['companyName'] ?? null,
+    enterprise: Boolean(data['enterprise']),
+    planCount: Array.isArray(data['plan']) ? data['plan'].length : 0,
+    relayEnabled: Boolean(relay['enabled'] ?? data['relay']),
+    marketingAutomationEnabled: Boolean(marketingAutomation['enabled'] ?? data['marketingAutomation']),
   };
 }
 
 function listsFromPayload(payload: unknown): unknown[] {
   const data = asRecord(payload);
-  if (Array.isArray(data.lists)) return data.lists;
-  if (Array.isArray(data.data)) return data.data;
+  const lists = data['lists'];
+  const nestedData = data['data'];
+  if (Array.isArray(lists)) return lists;
+  if (Array.isArray(nestedData)) return nestedData;
   if (Array.isArray(payload)) return payload;
   return [];
 }
@@ -83,18 +89,18 @@ function listsFromPayload(payload: unknown): unknown[] {
 function listSummary(list: unknown) {
   const data = asRecord(list);
   return {
-    id: data.id ?? null,
-    name: data.name ?? null,
-    totalSubscribers: Number(data.totalSubscribers ?? data.totalBlacklisted ?? data.uniqueSubscribers ?? 0),
-    folderId: data.folderId ?? null,
-    createdAt: data.createdAt ?? null,
+    id: data['id'] ?? null,
+    name: data['name'] ?? null,
+    totalSubscribers: Number(data['totalSubscribers'] ?? data['totalBlacklisted'] ?? data['uniqueSubscribers'] ?? 0),
+    folderId: data['folderId'] ?? null,
+    createdAt: data['createdAt'] ?? null,
   };
 }
 
 export async function testBrevoConnection(options: {
   settings: Record<string, unknown>;
   apiKey: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseBrevoSettings(options.settings);
   const apiKey = ensureApiKey(options.apiKey);
@@ -109,7 +115,7 @@ export async function testBrevoConnection(options: {
 export async function syncBrevoLists(options: {
   settings: Record<string, unknown>;
   apiKey: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseBrevoSettings(options.settings);
   const apiKey = ensureApiKey(options.apiKey);
@@ -125,7 +131,7 @@ export async function syncBrevoLists(options: {
   return {
     baseUrl: settings.baseUrl,
     listsCount: lists.length,
-    totalCount: Number(payloadRecord.count ?? lists.length),
+    totalCount: Number(payloadRecord['count'] ?? lists.length),
     lists,
     contactsSyncMode: 'list_metadata_only_no_contact_payload',
     senderConfigured: Boolean(settings.senderEmail),

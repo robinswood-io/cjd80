@@ -5,17 +5,17 @@ const INTEGRATION_SECRET_VERSION = 'v1';
 
 export function getIntegrationSecretEncryptionMaterial(env: NodeJS.ProcessEnv = process.env): { key: Buffer; keyId: string; source: string } | null {
   const candidates: Array<[string, string | undefined]> = [
-    ['INTEGRATION_SECRET_ENCRYPTION_KEY', env.INTEGRATION_SECRET_ENCRYPTION_KEY],
-    ['FEDERATION_TOKEN_ENCRYPTION_KEY', env.FEDERATION_TOKEN_ENCRYPTION_KEY],
-    ['SESSION_SECRET', env.SESSION_SECRET],
-    ['JWT_SECRET', env.JWT_SECRET],
-    ['AUTH_SECRET', env.AUTH_SECRET],
-    ['NEXTAUTH_SECRET', env.NEXTAUTH_SECRET],
+    ['INTEGRATION_SECRET_ENCRYPTION_KEY', env['INTEGRATION_SECRET_ENCRYPTION_KEY']],
+    ['FEDERATION_TOKEN_ENCRYPTION_KEY', env['FEDERATION_TOKEN_ENCRYPTION_KEY']],
+    ['SESSION_SECRET', env['SESSION_SECRET']],
+    ['JWT_SECRET', env['JWT_SECRET']],
+    ['AUTH_SECRET', env['AUTH_SECRET']],
+    ['NEXTAUTH_SECRET', env['NEXTAUTH_SECRET']],
   ];
 
-  const candidate = candidates.find(([, value]) => value && value.length >= 32);
+  const candidate = candidates.find((entry): entry is [string, string] => Boolean(entry[1] && entry[1].length >= 32));
   if (!candidate) return null;
-  const [source, value] = candidate as [string, string];
+  const [source, value] = candidate;
   const key = createHash('sha256').update(`komuno-integration-secret:${value}`, 'utf8').digest();
   const keyId = createHash('sha256').update(`komuno-integration-key-id:${value}`, 'utf8').digest('hex').slice(0, 12).toUpperCase();
   return { key, keyId, source };
@@ -77,7 +77,7 @@ export function withoutIntegrationSecret<T extends {
   secretEncrypted?: boolean | null;
   settings?: Record<string, unknown> | null;
 }>(account: T) {
-  const { secretEncryptedPayload, secretEncryptionKeyId, settings, ...safeAccount } = account;
+  const { secretEncryptedPayload, secretEncryptionKeyId: _secretEncryptionKeyId, settings, ...safeAccount } = account;
   return {
     ...safeAccount,
     settings: sanitizeIntegrationSettings(settings),
@@ -86,7 +86,7 @@ export function withoutIntegrationSecret<T extends {
 }
 
 function escapeIcsText(value: string | null | undefined): string {
-  return String(value ?? '')
+  return (value ?? '')
     .replace(/\\/g, '\\\\')
     .replace(/\n/g, '\\n')
     .replace(/\r/g, '')

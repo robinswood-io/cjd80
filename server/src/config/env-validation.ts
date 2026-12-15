@@ -90,6 +90,11 @@ const envSchema = z.object({
 
 export type ValidatedEnv = z.infer<typeof envSchema>;
 
+function resolveNodeEnv(raw: string | undefined): 'development' | 'test' | 'production' {
+  if (raw === 'production' || raw === 'test' || raw === 'development') return raw;
+  return 'development';
+}
+
 /**
  * Valide les variables d'environnement au démarrage
  * Fail-fast si des variables critiques sont manquantes ou invalides
@@ -116,30 +121,30 @@ export function validateEnvironment(): ValidatedEnv {
         logger.warn('[Env Validation] Variables invalides mais on continue en développement');
         // En dev, on retourne un objet partiel avec les valeurs disponibles
         return {
-          NODE_ENV: (process.env.NODE_ENV as 'development' | 'test' | 'production') || 'development',
-          PORT: parseInt(process.env.PORT || '5000', 10),
-          DATABASE_URL: process.env.DATABASE_URL || '',
-          SESSION_SECRET: process.env.SESSION_SECRET || 'dev-secret-key-not-for-production',
-          MINIO_ENDPOINT: process.env.MINIO_ENDPOINT || 'localhost',
-          MINIO_PORT: parseInt(process.env.MINIO_PORT || '9000', 10),
-          MINIO_USE_SSL: process.env.MINIO_USE_SSL === 'true',
-          MINIO_ACCESS_KEY: process.env.MINIO_ACCESS_KEY || 'minioadmin',
-          MINIO_SECRET_KEY: process.env.MINIO_SECRET_KEY || 'minioadmin',
-          MINIO_BUCKET_LOAN_ITEMS: process.env.MINIO_BUCKET_LOAN_ITEMS || 'loan-items',
-          MINIO_BUCKET_ASSETS: process.env.MINIO_BUCKET_ASSETS || 'assets',
-          SMTP_HOST: process.env.SMTP_HOST,
-          SMTP_PORT: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : undefined,
-          SMTP_USER: process.env.SMTP_USER,
-          SMTP_PASSWORD: process.env.SMTP_PASSWORD,
-          VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
-          VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
-          VAPID_SUBJECT: process.env.VAPID_SUBJECT,
-          OPENAI_API_KEY: process.env.OPENAI_API_KEY,
-          GITHUB_TOKEN: process.env.GITHUB_TOKEN,
-          GITHUB_REPO_OWNER: process.env.GITHUB_REPO_OWNER,
-          GITHUB_REPO_NAME: process.env.GITHUB_REPO_NAME,
-          GITHUB_WEBHOOK_SECRET: process.env.GITHUB_WEBHOOK_SECRET,
-        } as ValidatedEnv;
+          NODE_ENV: resolveNodeEnv(process.env.NODE_ENV),
+          PORT: parseInt(process.env['PORT'] || '5000', 10),
+          DATABASE_URL: process.env['DATABASE_URL'] || '',
+          SESSION_SECRET: process.env['SESSION_SECRET'] || 'dev-secret-key-not-for-production',
+          MINIO_ENDPOINT: process.env['MINIO_ENDPOINT'] || 'localhost',
+          MINIO_PORT: parseInt(process.env['MINIO_PORT'] || '9000', 10),
+          MINIO_USE_SSL: process.env['MINIO_USE_SSL'] === 'true',
+          MINIO_ACCESS_KEY: process.env['MINIO_ACCESS_KEY'] || 'minioadmin',
+          MINIO_SECRET_KEY: process.env['MINIO_SECRET_KEY'] || 'minioadmin',
+          MINIO_BUCKET_LOAN_ITEMS: process.env['MINIO_BUCKET_LOAN_ITEMS'] || 'loan-items',
+          MINIO_BUCKET_ASSETS: process.env['MINIO_BUCKET_ASSETS'] || 'assets',
+          SMTP_HOST: process.env['SMTP_HOST'],
+          SMTP_PORT: process.env['SMTP_PORT'] ? parseInt(process.env['SMTP_PORT'], 10) : undefined,
+          SMTP_USER: process.env['SMTP_USER'],
+          SMTP_PASSWORD: process.env['SMTP_PASSWORD'],
+          VAPID_PUBLIC_KEY: process.env['VAPID_PUBLIC_KEY'],
+          VAPID_PRIVATE_KEY: process.env['VAPID_PRIVATE_KEY'],
+          VAPID_SUBJECT: process.env['VAPID_SUBJECT'],
+          OPENAI_API_KEY: process.env['OPENAI_API_KEY'],
+          GITHUB_TOKEN: process.env['GITHUB_TOKEN'],
+          GITHUB_REPO_OWNER: process.env['GITHUB_REPO_OWNER'],
+          GITHUB_REPO_NAME: process.env['GITHUB_REPO_NAME'],
+          GITHUB_WEBHOOK_SECRET: process.env['GITHUB_WEBHOOK_SECRET'],
+        };
       }
     }
     
@@ -196,7 +201,7 @@ export async function checkExternalDependencies(): Promise<{
 
   // Check database
   try {
-    const dbUrl = process.env.DATABASE_URL;
+    const dbUrl = process.env['DATABASE_URL'];
     if (dbUrl) {
       // Simple ping test (sera fait par le pool au démarrage)
       results.database = true;
@@ -208,7 +213,7 @@ export async function checkExternalDependencies(): Promise<{
 
   // Check MinIO
   try {
-    const minioEndpoint = process.env.MINIO_ENDPOINT;
+    const minioEndpoint = process.env['MINIO_ENDPOINT'];
     if (minioEndpoint && minioEndpoint !== 'localhost') {
       results.minio = true;
       logger.info('[Dependency Check] ✅ MinIO configuré');

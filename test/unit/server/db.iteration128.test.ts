@@ -1,12 +1,8 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
-type DrizzleArg = { logger?: false | { logQuery: (query: string, params: unknown) => void } };
-type DrizzleModule = { drizzle: ReturnType<typeof vi.fn<[DrizzleArg], unknown>> };
-
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
-type CjsModule = { id: string; filename: string; loaded: boolean; children: unknown[]; paths: string[]; exports: unknown };
 
 class MockPool {
   public totalCount: number;
@@ -30,7 +26,7 @@ class MockPool {
   }
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -44,19 +40,18 @@ const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilien
 const injectedPaths = [dbModulePath, neonModulePath, pgModulePath, drizzleNeonModulePath, drizzlePgModulePath, wsModulePath, schemaModulePath, loggerModulePath, resilienceModulePath] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? { id: modulePath, filename: modulePath, loaded: true, children: [], paths: [] }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function cleanupHarness(): void {
   injectedPaths.forEach((modulePath) => {
     delete cjsRequire.cache[modulePath];
   });
-  delete process.env.DATABASE_URL;
-  delete process.env.NODE_ENV;
+  unstubAllEnvs();
 }
 
 describe('server/db.js iteration128 standard drizzle logger callback', () => {
@@ -66,8 +61,8 @@ describe('server/db.js iteration128 standard drizzle logger callback', () => {
   });
 
   it('executes standard drizzle logQuery callback and logs query prefix', () => {
-    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/appdb';
-    process.env.NODE_ENV = 'development';
+    stubEnv('DATABASE_URL', 'postgresql://user:pass@localhost:5432/appdb');
+    stubEnv('NODE_ENV', 'development');
 
     class NeonPoolMock extends MockPool {}
     class PgPoolMock extends MockPool {
@@ -79,10 +74,13 @@ describe('server/db.js iteration128 standard drizzle logger callback', () => {
     const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(process, 'on').mockImplementation(() => process);
 
+    const drizzlePgMock = vi.fn(
+      (_config: { logger?: false | { logQuery: (query: string, params: unknown) => void } }) => ({ mode: 'pg' }),
+    );
     setCjsMock(neonModulePath, { neonConfig: {}, Pool: NeonPoolMock });
     setCjsMock(pgModulePath, { Pool: PgPoolMock });
     setCjsMock(drizzleNeonModulePath, { drizzle: vi.fn(() => ({ mode: 'neon' })) });
-    setCjsMock(drizzlePgModulePath, { drizzle: vi.fn(() => ({ mode: 'pg' })) });
+    setCjsMock(drizzlePgModulePath, { drizzle: drizzlePgMock });
     setCjsMock(wsModulePath, { __esModule: true, default: { kind: 'ws' } });
     setCjsMock(schemaModulePath, {});
     setCjsMock(loggerModulePath, { logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } });
@@ -95,11 +93,10 @@ describe('server/db.js iteration128 standard drizzle logger callback', () => {
     delete cjsRequire.cache[dbModulePath];
     cjsRequire(dbModulePath);
 
-    const pgDrizzle = cjsRequire('drizzle-orm/node-postgres') as DrizzleModule;
-    const arg = pgDrizzle.drizzle.mock.calls[0]?.[0];
-    const logger = arg.logger as { logQuery: (query: string, params: unknown) => void };
-
-    logger.logQuery('select * from memberships', []);
+    const arg = drizzlePgMock.mock.calls[0]?.[0];
+    if (arg && typeof arg.logger === 'object') {
+      arg.logger.logQuery('select * from memberships', []);
+    }
 
     expect(consoleLogSpy).toHaveBeenCalledWith('[DB Query] select * from memberships...');
   });

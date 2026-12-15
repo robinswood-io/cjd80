@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ConflictException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { StorageService } from '../common/storage/storage.service';
 import {
   insertPatronSchema,
@@ -10,6 +10,8 @@ import {
   updateEventSponsorshipSchema,
   updateIdeaPatronProposalSchema,
   DuplicateError,
+  type InsertPatronDonation,
+  type InsertPatronUpdate,
 } from '../../../shared/schema';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
@@ -17,6 +19,10 @@ import { logger } from '../../lib/logger';
 import { db } from '../../db';
 import { patronContacts, patronDonations, patronUpdates, ideaPatronProposals, ideas } from '../../../shared/schema';
 import { eq, desc } from 'drizzle-orm';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
 /**
  * Service Patrons - Gestion des mécènes
@@ -46,6 +52,7 @@ export class PatronsService {
 
       // Enregistrer une métrique de tracking pour la proposition
       if (result.data) {
+        const recordedBy = userEmail || validatedData.createdBy;
         await this.storageService.instance
           .createTrackingMetric({
             entityType: 'patron',
@@ -53,10 +60,10 @@ export class PatronsService {
             entityEmail: result.data.email,
             metricType: 'status_change',
             metricValue: 0,
-            description: `Mécène proposé par ${userEmail || validatedData.createdBy || 'anonymous'}`,
-            recordedBy: userEmail || validatedData.createdBy || undefined,
+            description: `Mécène proposé par ${recordedBy || 'anonymous'}`,
+            ...(recordedBy ? { recordedBy } : {}),
           })
-          .catch((err) => {
+          .catch((err: unknown) => {
             logger.error('Failed to create tracking metric for patron proposal', { error: err });
           });
       }
@@ -187,7 +194,7 @@ export class PatronsService {
   async createPatron(data: unknown, userEmail: string) {
     try {
       const validatedData = insertPatronSchema.parse({
-        ...(data as Record<string, unknown>),
+        ...(isPlainRecord(data) ? data : {}),
         createdBy: userEmail,
       });
 
@@ -228,6 +235,7 @@ export class PatronsService {
       ) {
         const oldStatus = currentPatron.status;
         const newStatus = validatedData.status;
+        const newStatusLabel = typeof newStatus === 'string' ? newStatus : JSON.stringify(newStatus);
 
         // Métrique de changement de statut
         await this.storageService.instance
@@ -237,10 +245,10 @@ export class PatronsService {
             entityEmail: result.data.email,
             metricType: 'status_change',
             metricValue: newStatus === 'active' ? 1 : 0,
-            description: `Statut changé de "${oldStatus}" à "${newStatus}"`,
+            description: `Statut changé de "${oldStatus}" à "${newStatusLabel}"`,
             recordedBy: userEmail,
           })
-          .catch((err) => {
+          .catch((err: unknown) => {
             logger.error('Failed to create tracking metric for patron status change', { error: err });
           });
 
@@ -256,7 +264,7 @@ export class PatronsService {
               description: `Conversion de mécène proposé en mécène actif`,
               recordedBy: userEmail,
             })
-            .catch((err) => {
+            .catch((err: unknown) => {
               logger.error('Failed to create tracking metric for patron conversion', { error: err });
             });
         }
@@ -283,7 +291,7 @@ export class PatronsService {
   async createPatronDonation(patronId: string, data: unknown, userEmail: string) {
     try {
       const validatedData = insertPatronDonationSchema.parse({
-        ...(data as Record<string, unknown>),
+        ...(isPlainRecord(data) ? data : {}),
         patronId,
         recordedBy: userEmail,
       });
@@ -319,7 +327,16 @@ export class PatronsService {
   }
 
   async updatePatronDonation(id: string, data: unknown) {
-    const result = await this.storageService.instance.updatePatronDonation(id, data as Partial<{ patronId: string; donatedAt: Date; amount: number; occasion: string; recordedBy: string; }>);
+    const patch: Partial<InsertPatronDonation> = {};
+    if (isPlainRecord(data)) {
+      if (typeof data['patronId'] === 'string') patch.patronId = data['patronId'];
+      if (data['donatedAt'] instanceof Date) patch.donatedAt = data['donatedAt'];
+      else if (typeof data['donatedAt'] === 'string') patch.donatedAt = new Date(data['donatedAt']);
+      if (typeof data['amount'] === 'number') patch.amount = data['amount'];
+      if (typeof data['occasion'] === 'string') patch.occasion = data['occasion'];
+      if (typeof data['recordedBy'] === 'string') patch.recordedBy = data['recordedBy'];
+    }
+    const result = await this.storageService.instance.updatePatronDonation(id, patch);
     if (!result.success) {
       throw new BadRequestException(('error' in result ? result.error : new Error('Unknown error')).message);
     }
@@ -348,7 +365,7 @@ export class PatronsService {
   async createPatronUpdate(patronId: string, data: unknown, userEmail: string) {
     try {
       const validatedData = insertPatronUpdateSchema.parse({
-        ...(data as Record<string, unknown>),
+        ...(isPlainRecord(data) ? data : {}),
         patronId,
         createdBy: userEmail,
       });
@@ -384,7 +401,7 @@ export class PatronsService {
   async createPatronSponsorship(patronId: string, data: unknown, userEmail: string) {
     try {
       const validatedData = insertEventSponsorshipSchema.parse({
-        ...(data as Record<string, unknown>),
+        ...(isPlainRecord(data) ? data : {}),
         patronId,
         proposedByAdminEmail: userEmail,
       });
@@ -445,7 +462,16 @@ export class PatronsService {
   async updatePatronUpdate(id: string, data: unknown) {
     try {
       const validatedData = updatePatronUpdateSchema.parse(data);
-      const result = await this.storageService.instance.updatePatronUpdate(id, validatedData);
+      const patch: Partial<InsertPatronUpdate> = {
+        ...(validatedData.type !== undefined ? { type: validatedData.type } : {}),
+        ...(validatedData.subject !== undefined ? { subject: validatedData.subject } : {}),
+        ...(validatedData.date !== undefined ? { date: validatedData.date } : {}),
+        ...(validatedData.startTime !== undefined ? { startTime: validatedData.startTime } : {}),
+        ...(validatedData.duration !== undefined ? { duration: validatedData.duration } : {}),
+        ...(validatedData.description !== undefined ? { description: validatedData.description } : {}),
+        ...(validatedData.notes !== undefined ? { notes: validatedData.notes } : {}),
+      };
+      const result = await this.storageService.instance.updatePatronUpdate(id, patch);
       if (!result.success) {
         if (('error' in result ? result.error : new Error('Unknown error')).name === 'NotFoundError') {
           throw new NotFoundException(('error' in result ? result.error : new Error('Unknown error')).message);

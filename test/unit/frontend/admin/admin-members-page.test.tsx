@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import AdminMembersPage from '@/app/(protected)/admin/members/page';
 import type { ReactNode } from 'react';
+import type AdminMembersPageType from '@/app/(protected)/admin/members/page';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 interface TestMember {
   email: string;
@@ -26,7 +27,7 @@ let editQueryParam: string | null = null;
 let queryCallIndex = 0;
 let queryPlan: QueryResult[] = [];
 
-const resetQueryPlan = (plan: QueryResult[]) => {
+const resetQueryPlan = (plan: QueryResult[]): void => {
   queryPlan = plan;
   queryCallIndex = 0;
 };
@@ -39,48 +40,52 @@ const defaultPlan = (): QueryResult[] => [
   { data: [], isLoading: false, error: null },
 ];
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    replace: routerReplaceMock,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/navigation': () => ({
+    useRouter: () => ({
+      replace: routerReplaceMock,
+    }),
+    useSearchParams: () => ({
+      get: (key: string) => (key === 'edit' ? editQueryParam : null),
+    }),
   }),
-  useSearchParams: () => ({
-    get: (key: string) => (key === 'edit' ? editQueryParam : null),
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: toastMock }),
   }),
-}));
-
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: toastMock }),
-}));
-
-vi.mock('@/components/ui/dialog', () => ({
-  Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
-vi.mock('@/app/(protected)/admin/members/add-member-dialog', () => ({
-  AddMemberDialog: ({ open }: { open: boolean }): ReactNode =>
-    open ? 'add-member-dialog-open' : null,
-}));
-
-vi.mock('@/app/(protected)/admin/members/member-details-sheet', () => ({
-  MemberDetailsSheet: (): ReactNode => null,
-}));
-
-vi.mock('@tanstack/react-query', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
-
-  return {
-    ...actual,
+  '@/components/ui/dialog': () => ({
+    Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogDescription: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    DialogTitle: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  }),
+  '@/app/(protected)/admin/members/add-member-dialog': () => ({
+    AddMemberDialog: ({ open }: { open: boolean }): ReactNode =>
+      open ? 'add-member-dialog-open' : null,
+  }),
+  '@/app/(protected)/admin/members/member-details-sheet': () => ({
+    MemberDetailsSheet: (): ReactNode => null,
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: vi.fn(),
       refetchQueries: vi.fn(),
     }),
-    useQuery: vi.fn(() => {
-      const index = queryPlan.length > 0 ? queryCallIndex % queryPlan.length : 0;
+    useQuery: vi.fn((options: { queryKey: readonly unknown[] }) => {
+      const key = options.queryKey;
+      let index = queryPlan.length > 0 ? queryCallIndex % queryPlan.length : 0;
+      if (key[0] === 'administrators') {
+        index = 0;
+      } else if (key[0] === 'members' && key[1] === 'list') {
+        const params = typeof key[2] === 'object' && key[2] !== null ? asRecord(key[2]) : undefined;
+        index = params?.['kanban'] === true ? 3 : 1;
+      } else if (key[0] === 'subscription-types') {
+        index = 2;
+      } else if (key[0] === 'members' && key[1] === 'tags') {
+        index = 4;
+      }
       queryCallIndex += 1;
       const current = queryPlan[index] ?? { isLoading: false, error: null };
       return {
@@ -93,8 +98,14 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
       mutate: vi.fn(),
       isPending: false,
     })),
-  };
+  }),
 });
+
+const { default: AdminMembersPage } = loadIsolatedModule<{ default: typeof AdminMembersPageType }>(
+  cjsRequire,
+  '@/app/(protected)/admin/members/page',
+  ['default'],
+);
 
 describe('AdminMembersPage', () => {
   beforeEach(() => {

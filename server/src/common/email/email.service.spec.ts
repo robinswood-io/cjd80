@@ -1,75 +1,93 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { ConfigService } from '@nestjs/config';
-import { EmailService } from './email.service';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool as PgPool } from 'pg';
+import * as schema from '../../../../shared/schema';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../../../test/utils/bun-test-compat';
 import type { DrizzleDb } from '../database/types';
+import type { EmailService as EmailServiceType } from './email.service';
 
 interface EmailDbConfigRow {
-  host?: string | null;
-  port?: number | null;
-  secure?: boolean | null;
-  username?: string | null;
-  password?: string | null;
-  fromName?: string | null;
-  fromEmail?: string | null;
+  host?: string | null | undefined;
+  port?: number | null | undefined;
+  secure?: boolean | null | undefined;
+  username?: string | null | undefined;
+  password?: string | null | undefined;
+  fromName?: string | null | undefined;
+  fromEmail?: string | null | undefined;
 }
 
-const mockState = vi.hoisted(() => ({
-  dbConfig: null as EmailDbConfigRow | null,
-  sendMailError: null as Error | null,
-  dbError: null as Error | null,
-}));
-
-const sendMailMock = vi.hoisted(() => vi.fn(async () => {
-  if (mockState.sendMailError) {
-    throw mockState.sendMailError;
-  }
-}));
-
-const createTransportMock = vi.hoisted(() => vi.fn(() => ({
-  sendMail: sendMailMock,
-})));
-
-vi.mock('nodemailer', () => ({
-  createTransport: createTransportMock,
-}));
-
-vi.mock('../../../../shared/schema', () => ({
-  emailConfig: {},
-}));
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 describe('EmailService', () => {
-  const makeConfigService = (values: Record<string, string | undefined>): ConfigService => {
-    const get = (key: string): string | undefined => values[key];
-    return { get } as unknown as ConfigService;
-  };
+  let EmailServiceCtor: typeof EmailServiceType;
+  let dbConfig: EmailDbConfigRow | null;
+  let sendMailError: Error | null;
+  let dbError: Error | null;
+  let sendMailMock: ReturnType<typeof vi.fn>;
+  let createTransportMock: ReturnType<typeof vi.fn>;
+
+  const makeConfigService = (values: Record<string, string | undefined>): ConfigService =>
+    new ConfigService(values);
 
   const makeDb = (): DrizzleDb => {
+    const pool = new PgPool({ connectionString: 'postgresql://postgres:postgres@127.0.0.1:5432/komuno' });
+    const db: DrizzleDb = drizzle(pool, { schema });
     const limit = vi.fn(async () => {
-      if (mockState.dbError) {
-        throw mockState.dbError;
+      if (dbError) {
+        throw dbError;
       }
-      if (!mockState.dbConfig) {
+      if (!dbConfig) {
         return [] as EmailDbConfigRow[];
       }
-      return [mockState.dbConfig] as EmailDbConfigRow[];
+      return [dbConfig];
     });
-
     const from = vi.fn(() => ({ limit }));
     const select = vi.fn(() => ({ from }));
-
-    return { select } as unknown as DrizzleDb;
+    patchMethod(db, 'select', select);
+    return db;
   };
 
   beforeEach(() => {
-    mockState.dbConfig = null;
-    mockState.sendMailError = null;
-    mockState.dbError = null;
-    sendMailMock.mockClear();
-    createTransportMock.mockClear();
+    dbConfig = null;
+    sendMailError = null;
+    dbError = null;
+
+    cjsRequire.resetModules();
+
+    sendMailMock = vi.fn(async () => {
+      if (sendMailError) {
+        throw sendMailError;
+      }
+    });
+    createTransportMock = vi.fn(() => ({
+      sendMail: sendMailMock,
+    }));
+
+    cjsRequire.mockModule('nodemailer', () => ({
+      createTransport: createTransportMock,
+    }));
+
+    EmailServiceCtor = loadIsolatedModule<{ EmailService: typeof EmailServiceType }>(
+      cjsRequire,
+      './email.service',
+      ['EmailService'],
+    ).EmailService;
+  });
+
+  afterEach(() => {
+    restorePatchedMethods();
+    cjsRequire.resetModules();
   });
 
   it('should send email successfully using SMTP config from database', async () => {
-    mockState.dbConfig = {
+    dbConfig = {
       host: 'smtp.example.com',
       port: 465,
       secure: true,
@@ -79,14 +97,12 @@ describe('EmailService', () => {
       fromEmail: 'sender@example.com',
     };
 
-    const service = new EmailService(makeConfigService({}), makeDb());
+    const service = new EmailServiceCtor(makeConfigService({}), makeDb());
 
     await service.sendMail({
       to: 'recipient@example.com',
       subject: 'Test Subject',
       html: '<p>Hello</p>',
-      disableFileAccess: true,
-      disableUrlAccess: true,
     });
 
     expect(createTransportMock).toHaveBeenCalledWith({
@@ -112,7 +128,7 @@ describe('EmailService', () => {
   });
 
   it('should propagate transporter error when sending email fails', async () => {
-    mockState.dbConfig = {
+    dbConfig = {
       host: 'smtp.example.com',
       port: 465,
       secure: true,
@@ -121,21 +137,22 @@ describe('EmailService', () => {
       fromName: 'Komuno',
       fromEmail: 'sender@example.com',
     };
-    mockState.sendMailError = new Error('SMTP unavailable');
+    sendMailError = new Error('SMTP unavailable');
 
-    const service = new EmailService(makeConfigService({}), makeDb());
+    const service = new EmailServiceCtor(makeConfigService({}), makeDb());
 
-    await expect(
+    await expectRejection(
       service.sendMail({
         to: 'recipient@example.com',
         subject: 'Test Subject',
         html: '<p>Hello</p>',
-      })
-    ).rejects.toThrow('SMTP unavailable');
+      }),
+      'SMTP unavailable',
+    );
   });
 
   it('should use DB defaults when optional DB fields are missing', async () => {
-    mockState.dbConfig = {
+    dbConfig = {
       host: undefined,
       port: undefined,
       secure: undefined,
@@ -145,14 +162,12 @@ describe('EmailService', () => {
       fromEmail: undefined,
     };
 
-    const service = new EmailService(makeConfigService({}), makeDb());
+    const service = new EmailServiceCtor(makeConfigService({}), makeDb());
 
     await service.sendMail({
       to: 'recipient@example.com',
       subject: 'Default DB',
       html: '<p>Hi</p>',
-      disableFileAccess: true,
-      disableUrlAccess: true,
     });
 
     expect(createTransportMock).toHaveBeenCalledWith({
@@ -178,7 +193,7 @@ describe('EmailService', () => {
   });
 
   it('should fallback to env SMTP config when DB config has no credentials', async () => {
-    mockState.dbConfig = {
+    dbConfig = {
       host: 'smtp-db.example.com',
       port: 465,
       secure: true,
@@ -186,7 +201,7 @@ describe('EmailService', () => {
       password: '',
     };
 
-    const service = new EmailService(
+    const service = new EmailServiceCtor(
       makeConfigService({
         SMTP_HOST: 'smtp-env.example.com',
         SMTP_PORT: '2525',
@@ -202,8 +217,6 @@ describe('EmailService', () => {
       to: 'recipient@example.com',
       subject: 'Env fallback',
       html: '<p>Env</p>',
-      disableFileAccess: true,
-      disableUrlAccess: true,
     });
 
     expect(createTransportMock).toHaveBeenCalledWith({
@@ -229,9 +242,9 @@ describe('EmailService', () => {
   });
 
   it('should fallback to env config when DB read throws', async () => {
-    mockState.dbError = new Error('db unavailable');
+    dbError = new Error('db unavailable');
 
-    const service = new EmailService(
+    const service = new EmailServiceCtor(
       makeConfigService({
         SMTP_HOST: 'smtp-env.example.com',
         SMTP_USER: 'env-user',
@@ -260,20 +273,21 @@ describe('EmailService', () => {
   });
 
   it('should simulate email and skip transporter when no DB config and no SMTP_HOST', async () => {
-    const service = new EmailService(makeConfigService({}), makeDb());
+    const service = new EmailServiceCtor(makeConfigService({}), makeDb());
 
-    await expect(service.sendMail({
+    const result = await service.sendMail({
       to: 'recipient@example.com',
       subject: 'No SMTP',
       html: '<p>No SMTP</p>',
-    })).resolves.toBeUndefined();
+    });
+    expect(result).toBeUndefined();
 
     expect(createTransportMock).not.toHaveBeenCalled();
     expect(sendMailMock).not.toHaveBeenCalled();
   });
 
   it('should initialize transporter only once (lazy init cache)', async () => {
-    mockState.dbConfig = {
+    dbConfig = {
       host: 'smtp.example.com',
       port: 465,
       secure: true,
@@ -283,7 +297,7 @@ describe('EmailService', () => {
       fromEmail: 'sender@example.com',
     };
 
-    const service = new EmailService(makeConfigService({}), makeDb());
+    const service = new EmailServiceCtor(makeConfigService({}), makeDb());
 
     await service.sendMail({
       to: 'first@example.com',

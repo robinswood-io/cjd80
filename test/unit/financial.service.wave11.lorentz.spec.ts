@@ -1,16 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error?: Error };
 
 type StorageMock = {
   getFinancialComparison: ReturnType<
-    typeof vi.fn<
-      [{ period: string; year: number }, { period: string; year: number }],
-      Promise<FailureResult>
-    >
+    typeof vi.fn<(arg0: { period: string; year: number }, arg1: { period: string; year: number }) => Promise<FailureResult>>
   >;
 };
 
@@ -23,9 +20,7 @@ describe('FinancialService wave11 lorentz - getFinancialComparison fallback bran
       getFinancialComparison: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -33,7 +28,7 @@ describe('FinancialService wave11 lorentz - getFinancialComparison fallback bran
   it('throws BadRequestException with "Unknown error" when comparison fails without error payload', async () => {
     storageMock.getFinancialComparison.mockResolvedValue({ success: false });
 
-    await expect(service.getFinancialComparison('Q1', 2025, 'Q2', 2025)).rejects.toThrow(BadRequestException);
-    await expect(service.getFinancialComparison('Q1', 2025, 'Q2', 2025)).rejects.toThrow('Unknown error');
+    await expectRejection(service.getFinancialComparison('Q1', 2025, 'Q2', 2025), BadRequestException);
+    await expectRejection(service.getFinancialComparison('Q1', 2025, 'Q2', 2025), 'Unknown error');
   });
 });

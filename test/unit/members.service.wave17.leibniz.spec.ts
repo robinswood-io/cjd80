@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { NotFoundException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave17 Leibniz - MembersService.getMemberByEmail storage failure branch', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave17 Leibniz - MembersService.getMemberByEmail storage failure branc
   beforeEach(() => {
     getMemberByEmailMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         getMemberByEmail: getMemberByEmailMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,7 +23,7 @@ describe('Wave17 Leibniz - MembersService.getMemberByEmail storage failure branc
       error: new Error('lookup failed'),
     });
 
-    await expect(service.getMemberByEmail('member@example.com')).rejects.toThrow(NotFoundException);
+    await expectRejection(service.getMemberByEmail('member@example.com'), NotFoundException);
     expect(getMemberByEmailMock).toHaveBeenCalledWith('member@example.com');
   });
 });

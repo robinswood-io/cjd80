@@ -7,6 +7,8 @@ import 'dotenv/config';
 import { IdeasService } from '../server/src/ideas/ideas.service';
 import { EventsService } from '../server/src/events/events.service';
 import { StorageService } from '../server/src/common/storage/storage.service';
+import { AuditService } from '../server/src/audit/audit.service';
+import { FederationService } from '../server/src/federation/federation.service';
 import { logger } from '../server/lib/logger';
 
 async function testStats() {
@@ -14,8 +16,10 @@ async function testStats() {
 
   // Instancier les services
   const storageService = new StorageService();
+  const auditService = new AuditService();
+  const federationService = new FederationService(auditService);
   const ideasService = new IdeasService(storageService);
-  const eventsService = new EventsService(storageService);
+  const eventsService = new EventsService(storageService, federationService);
 
   try {
     // Test IdeasService.getIdeasStats()
@@ -96,4 +100,4 @@ async function testStats() {
 }
 
 // Exécuter les tests
-testStats();
+void testStats();

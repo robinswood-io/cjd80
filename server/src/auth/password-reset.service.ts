@@ -179,7 +179,7 @@ export class PasswordResetService {
   }
 
   private buildResetUrl(token: string): string {
-    const configuredBaseUrl = process.env.BASE_URL || process.env.APP_URL || 'http://localhost:5000';
+    const configuredBaseUrl = process.env['BASE_URL'] || process.env['APP_URL'] || 'http://localhost:5000';
 
     try {
       const resetUrl = new URL('/reset-password', configuredBaseUrl);
@@ -200,16 +200,16 @@ export class PasswordResetService {
         return fallback;
       }
 
-      const parsed = JSON.parse(brandingResult.data.config) as {
-        app?: { shortName?: unknown; name?: unknown };
-        organization?: { name?: unknown; fullName?: unknown };
-      };
+      const parsedRaw: unknown = JSON.parse(brandingResult.data.config);
+      const parsedRecord = this.toPlainRecord(parsedRaw);
+      const appObj = this.toPlainRecord(parsedRecord['app']);
+      const orgObj = this.toPlainRecord(parsedRecord['organization']);
 
-      const shortName = this.nonEmptyString(parsed.app?.shortName)
-        ?? this.nonEmptyString(parsed.app?.name)
+      const shortName = this.nonEmptyString(appObj['shortName'])
+        ?? this.nonEmptyString(appObj['name'])
         ?? fallback.shortName;
-      const organizationName = this.nonEmptyString(parsed.organization?.fullName)
-        ?? this.nonEmptyString(parsed.organization?.name)
+      const organizationName = this.nonEmptyString(orgObj['fullName'])
+        ?? this.nonEmptyString(orgObj['name'])
         ?? shortName;
 
       return { shortName, organizationName };
@@ -222,7 +222,7 @@ export class PasswordResetService {
   }
 
   private fallbackBrandingIdentity(): BrandingIdentity {
-    const configuredName = process.env.APP_DISPLAY_NAME || process.env.APP_NAME || '';
+    const configuredName = process.env['APP_DISPLAY_NAME'] || process.env['APP_NAME'] || '';
     const normalizedName = configuredName.trim().toLowerCase();
     const knownNames: Record<string, BrandingIdentity> = {
       'cjd-hdf': { shortName: 'CJD HDF', organizationName: 'CJD Hauts de France' },
@@ -236,6 +236,18 @@ export class PasswordResetService {
       shortName: configuredName.trim(),
       organizationName: configuredName.trim(),
     };
+  }
+
+  private toPlainRecord(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return {};
+    }
+    const record: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      const entryValue: unknown = Reflect.get(value, key);
+      record[key] = entryValue;
+    }
+    return record;
   }
 
   private nonEmptyString(value: unknown): string | null {

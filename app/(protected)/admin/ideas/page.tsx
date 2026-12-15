@@ -83,13 +83,13 @@ export default function AdminIdeasPage() {
         title: 'Statut mis à jour',
         description: 'Le statut de l\'idée a été modifié avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
       setShowDetailsModal(false);
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -103,13 +103,13 @@ export default function AdminIdeasPage() {
         title: 'Idée supprimée',
         description: 'L\'idée a été supprimée avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
       setShowDetailsModal(false);
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -117,13 +117,13 @@ export default function AdminIdeasPage() {
 
   // Mutation pour créer une idée
   const createMutation = useMutation({
-    mutationFn: (data: typeof createFormData) => api.post('/api/ideas', data),
+    mutationFn: (formPayload: typeof createFormData) => api.post('/api/ideas', formPayload),
     onSuccess: () => {
       toast({
         title: 'Idée créée',
         description: 'L\'idée a été créée avec succès',
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.ideas.all });
       setShowCreateModal(false);
       setCreateFormData({
         title: '',
@@ -132,10 +132,10 @@ export default function AdminIdeasPage() {
         proposedByEmail: '',
       });
     },
-    onError: (error: Error) => {
+    onError: (err: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: err.message,
         variant: 'destructive',
       });
     },
@@ -213,7 +213,7 @@ export default function AdminIdeasPage() {
             <CardDescription>Impossible de charger les idées</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
           </CardContent>
         </Card>
       </div>
@@ -221,9 +221,9 @@ export default function AdminIdeasPage() {
   }
 
   // Extract data with proper type narrowing
-  const ideas = (data && 'data' in data ? data.data : []) as Idea[];
-  const total = (data && 'total' in data ? data.total : 0) as number;
-  const limit = (data && 'limit' in data ? data.limit : 20) as number;
+  const ideas = data && 'data' in data ? data.data : [];
+  const total = data && 'total' in data ? data.total : 0;
+  const limit = data && 'limit' in data ? data.limit : 20;
 
   // Filtrer les idées par statut
   const filteredIdeas = statusFilter === 'all'

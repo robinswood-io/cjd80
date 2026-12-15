@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration109 closePool idempotence path', () => {
@@ -12,14 +12,11 @@ describe('server/db.js iteration109 closePool idempotence path', () => {
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'production',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    const sigintHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGINT')?.[1];
+    const sigintHandler = setup.getSignalHandler('SIGINT');
 
     expect(typeof sigintHandler).toBe('function');
-    const closePool = sigintHandler as () => Promise<void>;
-    await closePool();
-    await closePool();
+    await sigintHandler?.();
+    await sigintHandler?.();
 
     expect(setup.pgPools[0]?.end).toHaveBeenCalledTimes(1);
   });

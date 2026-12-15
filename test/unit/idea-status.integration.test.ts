@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll } from 'bun:test';
 import request from 'supertest';
 import express from 'express';
 import session from 'express-session';
 import passport from 'passport';
+import { asRecord } from '../utils/bun-test-compat';
 
 /**
  * Test d'intégration pour le changement de statut des idées
@@ -14,7 +15,7 @@ import passport from 'passport';
 
 describe('Idea Status API Integration', () => {
   let app: express.Application;
-  let agent: request.SuperAgentTest;
+  let agent: ReturnType<typeof request.agent>;
 
   beforeAll(() => {
     app = express();
@@ -36,16 +37,19 @@ describe('Idea Status API Integration', () => {
     app.use(passport.initialize());
     app.use(passport.session());
 
-    passport.serializeUser((user: unknown, done) => done(null, user.id));
+    passport.serializeUser((user: unknown, done) => {
+      const id = asRecord(user)['id'];
+      done(null, id);
+    });
     passport.deserializeUser((id: string, done) => {
       done(null, { id, email: 'admin@test.com', role: 'SUPER_ADMIN' });
     });
 
     app.post('/api/auth/login', (req, res) => {
       const user = { id: '1', email: 'admin@test.com', role: 'SUPER_ADMIN' };
-      req.login(user, (err) => {
-        if (err) return res.status(500).json({ error: err.message });
-        res.json(user);
+      req.login(user, (err: unknown) => {
+        if (err instanceof Error) return res.status(500).json({ error: err.message });
+        return res.json(user);
       });
     });
 
@@ -53,12 +57,12 @@ describe('Idea Status API Integration', () => {
       if (!req.isAuthenticated()) {
         return res.status(401).json({ message: 'Authentication required' });
       }
-      const { status } = req.body;
+      const status = asRecord(req.body)['status'];
       const validStatuses = ['pending', 'approved', 'rejected', 'under_review', 'postponed', 'completed'];
-      if (!validStatuses.includes(status)) {
+      if (typeof status !== 'string' || !validStatuses.includes(status)) {
         return res.status(400).json({ message: 'Invalid status' });
       }
-      res.json({ success: true, id: req.params.id, status });
+      return res.json({ success: true, id: req.params['id'], status });
     });
 
     agent = request.agent(app);
@@ -77,7 +81,7 @@ describe('Idea Status API Integration', () => {
       await agent.post('/api/auth/login').send({ email: 'admin@test.com', password: 'test' });
       const response = await agent.patch('/api/admin/ideas/123/status').send({ status: 'approved' });
       expect(response.status).toBe(200);
-      expect(response.body.status).toBe('approved');
+      expect(asRecord(response.body)['status']).toBe('approved');
     });
   });
 
@@ -99,9 +103,14 @@ describe('Idea Status API Integration', () => {
   describe('Session Cookie', () => {
     it('should set cookie with SameSite=Lax', async () => {
       const response = await request(app).post('/api/auth/login').send({ email: 'admin@test.com', password: 'test' });
-      const cookies = response.headers['set-cookie'];
+      const cookies: unknown = response.headers['set-cookie'];
       expect(cookies).toBeDefined();
-      const sessionCookie = cookies?.find((c: string) => c.includes('connect.sid'));
+      const cookieList = Array.isArray(cookies)
+        ? cookies.filter((entry: unknown): entry is string => typeof entry === 'string')
+        : typeof cookies === 'string'
+          ? [cookies]
+          : [];
+      const sessionCookie = cookieList.find((c: string) => c.includes('connect.sid'));
       expect(sessionCookie).toContain('SameSite=Lax');
     });
   });

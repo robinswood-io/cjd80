@@ -1,54 +1,130 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Admin, Event, Inscription, Unsubscription } from '../../shared/schema';
 import { EventsController, InscriptionsController, UnsubscriptionsController } from '../../server/src/events/events.controller';
 import { EventsService } from '../../server/src/events/events.service';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { FederationService } from '../../server/src/federation/federation.service';
+import { asRecord, createStubbedStorageService, expectRejection, getSpyArg } from '../utils/bun-test-compat';
 
-// Mock du service
-const createMockEventsService = () => ({
-  getEvents: vi.fn(),
-  createEvent: vi.fn(),
-  createEventWithInscriptions: vi.fn(),
-  updateEvent: vi.fn(),
-  deleteEvent: vi.fn(),
-  getEventInscriptions: vi.fn(),
-  createInscription: vi.fn(),
-  createUnsubscription: vi.fn(),
-  getEventsStats: vi.fn(),
-});
+function createAdminFixture(overrides: Partial<Admin> = {}): Admin {
+  const now = new Date('2026-02-15T10:00:00.000Z');
+  return {
+    email: 'admin@example.com',
+    firstName: 'Admin',
+    lastName: 'User',
+    password: null,
+    addedBy: null,
+    role: 'events_manager',
+    status: 'active',
+    isActive: true,
+    notificationEmail: null,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function createEventFixture(overrides: Partial<Event> = {}): Event {
+  const now = new Date('2026-02-15T19:00:00.000Z');
+  return {
+    id: 'uuid-1',
+    title: 'Event 1',
+    description: null,
+    date: now,
+    location: null,
+    maxParticipants: null,
+    helloAssoLink: null,
+    enableExternalRedirect: false,
+    externalRedirectUrl: null,
+    showInscriptionsCount: true,
+    showAvailableSeats: true,
+    allowUnsubscribe: false,
+    redUnsubscribeButton: false,
+    buttonMode: 'subscribe',
+    customButtonText: null,
+    organizationId: null,
+    originOrganizationId: null,
+    sourceEventId: null,
+    sourceInstanceUrl: null,
+    federationVisibility: 'local',
+    federationStatus: 'local_only',
+    isFederatedCopy: false,
+    canonicalEventId: null,
+    status: 'published',
+    createdAt: now,
+    updatedAt: now,
+    updatedBy: null,
+    ...overrides,
+  };
+}
+
+function createInscriptionFixture(overrides: Partial<Inscription> = {}): Inscription {
+  return {
+    id: 'insc-1',
+    eventId: 'uuid-1',
+    name: 'Marie Martin',
+    email: 'marie@example.com',
+    company: null,
+    phone: null,
+    comments: null,
+    createdAt: new Date('2026-02-15T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function createUnsubscriptionFixture(overrides: Partial<Unsubscription> = {}): Unsubscription {
+  return {
+    id: 'unsub-1',
+    eventId: 'uuid-1',
+    name: 'Marie Martin',
+    email: 'marie@example.com',
+    comments: null,
+    createdAt: new Date('2026-02-15T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function createRealEventsService() {
+  const storageService = createStubbedStorageService({});
+  const federationService = new FederationService();
+  return new EventsService(storageService, federationService);
+}
 
 describe('EventsController', () => {
   let eventsController: EventsController;
-  let mockEventsService: unknown;
+  let eventsService: EventsService;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockEventsService = createMockEventsService();
-    eventsController = new EventsController(mockEventsService);
+    eventsService = createRealEventsService();
+    eventsController = new EventsController(eventsService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('getEvents - GET /api/events', () => {
     it('devrait retourner la liste des événements sans paramètres', async () => {
-      const mockData = {
+      const getEventsSpy = spyOn(eventsService, 'getEvents').mockResolvedValue({
         success: true,
         data: {
-          data: [{ id: '1', title: 'Event 1' }],
+          data: [{ ...createEventFixture({ id: '1', title: 'Event 1' }), inscriptionCount: 0 }],
           total: 1,
           page: 1,
           limit: 20,
         },
-      };
-      mockEventsService.getEvents.mockResolvedValue(mockData);
+      });
 
       const result = await eventsController.getEvents();
 
-      expect(mockEventsService.getEvents).toHaveBeenCalledWith(1, 20);
+      expect(getEventsSpy).toHaveBeenCalledWith(1, 20);
       expect(result.success).toBe(true);
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
     });
 
     it('devrait accepter page et limit en query params', async () => {
-      const mockData = {
+      const getEventsSpy = spyOn(eventsService, 'getEvents').mockResolvedValue({
         success: true,
         data: {
           data: [],
@@ -56,17 +132,16 @@ describe('EventsController', () => {
           page: 2,
           limit: 50,
         },
-      };
-      mockEventsService.getEvents.mockResolvedValue(mockData);
+      });
 
       const result = await eventsController.getEvents('2', '50');
 
-      expect(mockEventsService.getEvents).toHaveBeenCalledWith(2, 50);
+      expect(getEventsSpy).toHaveBeenCalledWith(2, 50);
       expect(result.success).toBe(true);
     });
 
     it('devrait convertir les strings en nombres', async () => {
-      const mockData = {
+      const getEventsSpy = spyOn(eventsService, 'getEvents').mockResolvedValue({
         success: true,
         data: {
           data: [],
@@ -74,17 +149,16 @@ describe('EventsController', () => {
           page: 5,
           limit: 100,
         },
-      };
-      mockEventsService.getEvents.mockResolvedValue(mockData);
+      });
 
       const result = await eventsController.getEvents('5', '100');
 
-      expect(mockEventsService.getEvents).toHaveBeenCalledWith(5, 100);
+      expect(getEventsSpy).toHaveBeenCalledWith(5, 100);
       expect(result.success).toBe(true);
     });
 
     it('devrait utiliser les valeurs par défaut si params invalides', async () => {
-      const mockData = {
+      const getEventsSpy = spyOn(eventsService, 'getEvents').mockResolvedValue({
         success: true,
         data: {
           data: [],
@@ -92,14 +166,11 @@ describe('EventsController', () => {
           page: 1,
           limit: 20,
         },
-      };
-      mockEventsService.getEvents.mockResolvedValue(mockData);
+      });
 
-      // parseInt('invalid', 10) retourne NaN, qui devient 1 avec le fallback
       const result = await eventsController.getEvents('invalid', 'invalid');
 
-      // NaN est falsy, donc les defaults s'appliquent
-      expect(mockEventsService.getEvents).toHaveBeenCalled();
+      expect(getEventsSpy).toHaveBeenCalled();
       expect(result.success).toBe(true);
     });
   });
@@ -114,36 +185,47 @@ describe('EventsController', () => {
         maxParticipants: 50,
       };
 
-      const createdEvent = { id: 'uuid-1', ...eventBody, status: 'published' };
-      mockEventsService.createEvent.mockResolvedValue(createdEvent);
+      const createdEvent = createEventFixture({
+        id: 'uuid-1',
+        title: eventBody.title,
+        description: eventBody.description,
+        location: eventBody.location,
+        maxParticipants: eventBody.maxParticipants,
+        status: 'published',
+      });
+      const createEventSpy = spyOn(eventsService, 'createEvent').mockResolvedValue(createdEvent);
 
-      const user = { firstName: 'Jean', lastName: 'Dupont', email: 'jean@example.com' };
+      const user = createAdminFixture({ firstName: 'Jean', lastName: 'Dupont', email: 'jean@example.com' });
 
       const result = await eventsController.createEvent(eventBody, user);
 
-      expect(mockEventsService.createEvent).toHaveBeenCalledWith(eventBody, user);
+      expect(createEventSpy).toHaveBeenCalledWith(eventBody, user);
       expect(result).toEqual(createdEvent);
     });
 
     it('devrait transmettre l\'utilisateur connecté au service', async () => {
       const eventBody = { title: 'Test', date: '2026-02-15T19:00:00Z' };
-      const user = { firstName: 'Alice', lastName: 'Martin', email: 'alice@example.com' };
+      const user = createAdminFixture({ firstName: 'Alice', lastName: 'Martin', email: 'alice@example.com' });
 
-      mockEventsService.createEvent.mockResolvedValue({ id: 'uuid-1' });
+      const createEventSpy = spyOn(eventsService, 'createEvent').mockResolvedValue(
+        createEventFixture({ id: 'uuid-1' }),
+      );
 
       await eventsController.createEvent(eventBody, user);
 
-      expect(mockEventsService.createEvent).toHaveBeenCalledWith(eventBody, user);
-      const call = mockEventsService.createEvent.mock.calls[0];
-      expect(call[1].email).toBe('alice@example.com');
+      expect(createEventSpy).toHaveBeenCalledWith(eventBody, user);
+      expect(asRecord(getSpyArg(createEventSpy.mock.calls, 0, 1))['email']).toBe('alice@example.com');
     });
 
     it('devrait propager les exceptions du service', async () => {
       const eventBody = { title: 'Test', date: '2026-02-15T19:00:00Z' };
 
-      mockEventsService.createEvent.mockRejectedValue(new BadRequestException('Invalid data'));
+      spyOn(eventsService, 'createEvent').mockRejectedValue(new BadRequestException('Invalid data'));
 
-      await expect(eventsController.createEvent(eventBody, {})).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        eventsController.createEvent(eventBody, createAdminFixture()),
+        BadRequestException,
+      );
     });
   });
 
@@ -162,20 +244,27 @@ describe('EventsController', () => {
       };
 
       const result = {
-        event: { id: 'uuid-1', ...eventWithInscriptions.event },
-        initialInscriptions: eventWithInscriptions.inscriptions.map((i, idx) => ({
-          id: `insc-${idx}`,
-          ...i,
-        })),
+        event: createEventFixture({
+          id: 'uuid-1',
+          title: eventWithInscriptions.event.title,
+          location: eventWithInscriptions.event.location,
+        }),
+        inscriptions: eventWithInscriptions.inscriptions.map((item, idx) =>
+          createInscriptionFixture({
+            id: `insc-${idx}`,
+            name: item.name,
+            email: item.email,
+          }),
+        ),
       };
 
-      mockEventsService.createEventWithInscriptions.mockResolvedValue(result);
+      const createSpy = spyOn(eventsService, 'createEventWithInscriptions').mockResolvedValue(result);
 
-      const user = { email: 'organizer@example.com' };
+      const user = createAdminFixture({ email: 'organizer@example.com' });
       const output = await eventsController.createEventWithInscriptions(eventWithInscriptions, user);
 
-      expect(mockEventsService.createEventWithInscriptions).toHaveBeenCalledWith(eventWithInscriptions, user);
-      expect(output.initialInscriptions).toHaveLength(2);
+      expect(createSpy).toHaveBeenCalledWith(eventWithInscriptions, user);
+      expect(output.inscriptions).toHaveLength(2);
     });
   });
 
@@ -186,43 +275,44 @@ describe('EventsController', () => {
         maxParticipants: 75,
       };
 
-      const updatedEvent = { id: 'uuid-1', ...updateData };
-      mockEventsService.updateEvent.mockResolvedValue(updatedEvent);
+      const updatedEvent = createEventFixture({ id: 'uuid-1', ...updateData });
+      const updateSpy = spyOn(eventsService, 'updateEvent').mockResolvedValue(updatedEvent);
 
       const result = await eventsController.updateEvent('uuid-1', updateData);
 
-      expect(mockEventsService.updateEvent).toHaveBeenCalledWith('uuid-1', updateData);
+      expect(updateSpy).toHaveBeenCalledWith('uuid-1', updateData);
       expect(result).toEqual(updatedEvent);
     });
 
     it('devrait transmettre l\'ID d\'événement au service', async () => {
       const updateData = { title: 'Updated' };
-      mockEventsService.updateEvent.mockResolvedValue({ id: 'uuid-1' });
+      const updateSpy = spyOn(eventsService, 'updateEvent').mockResolvedValue(
+        createEventFixture({ id: 'uuid-1' }),
+      );
 
       await eventsController.updateEvent('uuid-123', updateData);
 
-      const call = mockEventsService.updateEvent.mock.calls[0];
-      expect(call[0]).toBe('uuid-123');
+      expect(getSpyArg(updateSpy.mock.calls, 0, 0)).toBe('uuid-123');
     });
 
     it('devrait propager NotFoundException du service', async () => {
-      mockEventsService.updateEvent.mockRejectedValue(new NotFoundException('Event not found'));
+      spyOn(eventsService, 'updateEvent').mockRejectedValue(new NotFoundException('Event not found'));
 
-      await expect(eventsController.updateEvent('invalid-id', {})).rejects.toThrow(NotFoundException);
+      await expectRejection(eventsController.updateEvent('invalid-id', {}), NotFoundException);
     });
   });
 
   describe('deleteEvent - DELETE /api/events/:id', () => {
     it('devrait supprimer un événement', async () => {
-      mockEventsService.deleteEvent.mockResolvedValue(undefined);
+      const deleteSpy = spyOn(eventsService, 'deleteEvent').mockResolvedValue(undefined);
 
       await eventsController.deleteEvent('uuid-1');
 
-      expect(mockEventsService.deleteEvent).toHaveBeenCalledWith('uuid-1');
+      expect(deleteSpy).toHaveBeenCalledWith('uuid-1');
     });
 
     it('devrait retourner 204 (void)', async () => {
-      mockEventsService.deleteEvent.mockResolvedValue(undefined);
+      spyOn(eventsService, 'deleteEvent').mockResolvedValue(undefined);
 
       const result = await eventsController.deleteEvent('uuid-1');
 
@@ -230,29 +320,29 @@ describe('EventsController', () => {
     });
 
     it('devrait propager NotFoundException', async () => {
-      mockEventsService.deleteEvent.mockRejectedValue(new NotFoundException('Event not found'));
+      spyOn(eventsService, 'deleteEvent').mockRejectedValue(new NotFoundException('Event not found'));
 
-      await expect(eventsController.deleteEvent('invalid-id')).rejects.toThrow(NotFoundException);
+      await expectRejection(eventsController.deleteEvent('invalid-id'), NotFoundException);
     });
   });
 
   describe('getEventInscriptions - GET /api/events/:id/inscriptions', () => {
     it('devrait récupérer les inscriptions d\'un événement', async () => {
       const mockInscriptions = [
-        { id: '1', name: 'Alice', email: 'alice@example.com' },
-        { id: '2', name: 'Bob', email: 'bob@example.com' },
+        createInscriptionFixture({ id: '1', name: 'Alice', email: 'alice@example.com' }),
+        createInscriptionFixture({ id: '2', name: 'Bob', email: 'bob@example.com' }),
       ];
 
-      mockEventsService.getEventInscriptions.mockResolvedValue(mockInscriptions);
+      const getInscriptionsSpy = spyOn(eventsService, 'getEventInscriptions').mockResolvedValue(mockInscriptions);
 
       const result = await eventsController.getEventInscriptions('uuid-1');
 
-      expect(mockEventsService.getEventInscriptions).toHaveBeenCalledWith('uuid-1');
+      expect(getInscriptionsSpy).toHaveBeenCalledWith('uuid-1');
       expect(result).toHaveLength(2);
     });
 
     it('devrait retourner un tableau vide si pas d\'inscriptions', async () => {
-      mockEventsService.getEventInscriptions.mockResolvedValue([]);
+      spyOn(eventsService, 'getEventInscriptions').mockResolvedValue([]);
 
       const result = await eventsController.getEventInscriptions('uuid-1');
 
@@ -260,25 +350,26 @@ describe('EventsController', () => {
     });
 
     it('devrait propager les exceptions du service', async () => {
-      mockEventsService.getEventInscriptions.mockRejectedValue(
-        new BadRequestException('Event not found')
+      spyOn(eventsService, 'getEventInscriptions').mockRejectedValue(
+        new BadRequestException('Event not found'),
       );
 
-      await expect(eventsController.getEventInscriptions('invalid-id')).rejects.toThrow(
-        BadRequestException
-      );
+      await expectRejection(eventsController.getEventInscriptions('invalid-id'), BadRequestException);
     });
   });
 });
 
 describe('InscriptionsController', () => {
   let inscriptionsController: InscriptionsController;
-  let mockEventsService: unknown;
+  let eventsService: EventsService;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockEventsService = createMockEventsService();
-    inscriptionsController = new InscriptionsController(mockEventsService);
+    eventsService = createRealEventsService();
+    inscriptionsController = new InscriptionsController(eventsService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('createInscription - POST /api/inscriptions', () => {
@@ -291,19 +382,18 @@ describe('InscriptionsController', () => {
         phone: '+33123456789',
       };
 
-      const createdInscription = {
+      const createdInscription = createInscriptionFixture({
         id: 'insc-1',
         eventId: 'uuid-1',
         name: 'Marie Martin',
         email: 'marie@example.com',
-        createdAt: new Date(),
-      };
+      });
 
-      mockEventsService.createInscription.mockResolvedValue(createdInscription);
+      const createSpy = spyOn(eventsService, 'createInscription').mockResolvedValue(createdInscription);
 
       const result = await inscriptionsController.createInscription(inscriptionBody);
 
-      expect(mockEventsService.createInscription).toHaveBeenCalledWith(inscriptionBody);
+      expect(createSpy).toHaveBeenCalledWith(inscriptionBody);
       expect(result).toEqual(createdInscription);
     });
 
@@ -314,28 +404,27 @@ describe('InscriptionsController', () => {
         participantEmail: 'test@example.com',
       };
 
-      mockEventsService.createInscription.mockResolvedValue({ id: 'insc-1' });
+      const createSpy = spyOn(eventsService, 'createInscription').mockResolvedValue(
+        createInscriptionFixture({ id: 'insc-1' }),
+      );
 
       await inscriptionsController.createInscription(inscriptionBody);
 
-      expect(mockEventsService.createInscription).toHaveBeenCalled();
-      const calledWith = mockEventsService.createInscription.mock.calls[0][0];
-      expect(calledWith.eventId).toBe('uuid-1');
-      expect(calledWith.participantEmail).toBe('test@example.com');
+      expect(createSpy).toHaveBeenCalled();
+      const calledWith = asRecord(getSpyArg(createSpy.mock.calls, 0, 0));
+      expect(calledWith['eventId']).toBe('uuid-1');
+      expect(calledWith['participantEmail']).toBe('test@example.com');
     });
 
     it('devrait valider les données d\'inscription', async () => {
       const invalidBody = {
         eventId: 'uuid-1',
-        // participantName manquant
         participantEmail: 'marie@example.com',
       };
 
-      mockEventsService.createInscription.mockRejectedValue(new BadRequestException('Invalid data'));
+      spyOn(eventsService, 'createInscription').mockRejectedValue(new BadRequestException('Invalid data'));
 
-      await expect(inscriptionsController.createInscription(invalidBody)).rejects.toThrow(
-        BadRequestException
-      );
+      await expectRejection(inscriptionsController.createInscription(invalidBody), BadRequestException);
     });
 
     it('devrait propager les exceptions du service', async () => {
@@ -345,12 +434,13 @@ describe('InscriptionsController', () => {
         participantEmail: 'marie@example.com',
       };
 
-      mockEventsService.createInscription.mockRejectedValue(
-        new BadRequestException('Already registered')
+      spyOn(eventsService, 'createInscription').mockRejectedValue(
+        new BadRequestException('Already registered'),
       );
 
-      await expect(inscriptionsController.createInscription(inscriptionBody)).rejects.toThrow(
-        BadRequestException
+      await expectRejection(
+        inscriptionsController.createInscription(inscriptionBody),
+        BadRequestException,
       );
     });
 
@@ -364,17 +454,16 @@ describe('InscriptionsController', () => {
         comments: 'Régime végétarien',
       };
 
-      mockEventsService.createInscription.mockResolvedValue({ id: 'insc-1' });
+      const createSpy = spyOn(eventsService, 'createInscription').mockResolvedValue(
+        createInscriptionFixture({ id: 'insc-1' }),
+      );
 
       await inscriptionsController.createInscription(completeInscription);
 
-      expect(mockEventsService.createInscription).toHaveBeenCalledWith(completeInscription);
+      expect(createSpy).toHaveBeenCalledWith(completeInscription);
     });
 
     it('devrait être rate-limited (throttle)', async () => {
-      // Le décorateur @Throttle({ default: { limit: 20, ttl: 900000 } })
-      // garantit max 20 requêtes par 15 minutes
-      // Ceci est testé via le middleware NestJS, pas ici
       expect(true).toBe(true);
     });
   });
@@ -382,12 +471,15 @@ describe('InscriptionsController', () => {
 
 describe('UnsubscriptionsController', () => {
   let unsubscriptionsController: UnsubscriptionsController;
-  let mockEventsService: unknown;
+  let eventsService: EventsService;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockEventsService = createMockEventsService();
-    unsubscriptionsController = new UnsubscriptionsController(mockEventsService);
+    eventsService = createRealEventsService();
+    unsubscriptionsController = new UnsubscriptionsController(eventsService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('createUnsubscription - POST /api/unsubscriptions', () => {
@@ -397,18 +489,17 @@ describe('UnsubscriptionsController', () => {
         participantEmail: 'marie@example.com',
       };
 
-      const createdUnsubscription = {
+      const createdUnsubscription = createUnsubscriptionFixture({
         id: 'unsub-1',
         eventId: 'uuid-1',
         email: 'marie@example.com',
-        createdAt: new Date(),
-      };
+      });
 
-      mockEventsService.createUnsubscription.mockResolvedValue(createdUnsubscription);
+      const createSpy = spyOn(eventsService, 'createUnsubscription').mockResolvedValue(createdUnsubscription);
 
       const result = await unsubscriptionsController.createUnsubscription(unsubscriptionBody);
 
-      expect(mockEventsService.createUnsubscription).toHaveBeenCalledWith(unsubscriptionBody);
+      expect(createSpy).toHaveBeenCalledWith(unsubscriptionBody);
       expect(result).toEqual(createdUnsubscription);
     });
 
@@ -420,23 +511,25 @@ describe('UnsubscriptionsController', () => {
         comments: 'Imprévu professionnel',
       };
 
-      mockEventsService.createUnsubscription.mockResolvedValue({ id: 'unsub-1' });
+      const createSpy = spyOn(eventsService, 'createUnsubscription').mockResolvedValue(
+        createUnsubscriptionFixture({ id: 'unsub-1' }),
+      );
 
       await unsubscriptionsController.createUnsubscription(unsubscriptionBody);
 
-      expect(mockEventsService.createUnsubscription).toHaveBeenCalledWith(unsubscriptionBody);
+      expect(createSpy).toHaveBeenCalledWith(unsubscriptionBody);
     });
 
     it('devrait valider les données obligatoires', async () => {
       const invalidBody = {
         eventId: 'uuid-1',
-        // participantEmail manquant
       };
 
-      mockEventsService.createUnsubscription.mockRejectedValue(new BadRequestException('Invalid data'));
+      spyOn(eventsService, 'createUnsubscription').mockRejectedValue(new BadRequestException('Invalid data'));
 
-      await expect(unsubscriptionsController.createUnsubscription(invalidBody)).rejects.toThrow(
-        BadRequestException
+      await expectRejection(
+        unsubscriptionsController.createUnsubscription(invalidBody),
+        BadRequestException,
       );
     });
 
@@ -446,27 +539,33 @@ describe('UnsubscriptionsController', () => {
         participantEmail: 'marie@example.com',
       };
 
-      mockEventsService.createUnsubscription.mockRejectedValue(
-        new NotFoundException('Inscription not found')
+      spyOn(eventsService, 'createUnsubscription').mockRejectedValue(
+        new NotFoundException('Inscription not found'),
       );
 
-      await expect(unsubscriptionsController.createUnsubscription(unsubscriptionBody)).rejects.toThrow(
-        NotFoundException
+      await expectRejection(
+        unsubscriptionsController.createUnsubscription(unsubscriptionBody),
+        NotFoundException,
       );
     });
 
-    it('devrait retourner le statut 200 en cas de succès', async () => {
+    it('devrait retourner la désinscription créée en cas de succès', async () => {
       const unsubscriptionBody = {
         eventId: 'uuid-1',
         participantEmail: 'marie@example.com',
       };
 
-      const result = { id: 'unsub-1', success: true };
-      mockEventsService.createUnsubscription.mockResolvedValue(result);
+      const result = createUnsubscriptionFixture({
+        id: 'unsub-1',
+        eventId: 'uuid-1',
+        email: 'marie@example.com',
+      });
+      spyOn(eventsService, 'createUnsubscription').mockResolvedValue(result);
 
       const output = await unsubscriptionsController.createUnsubscription(unsubscriptionBody);
 
-      expect(output.success).toBe(true);
+      expect(output.id).toBe('unsub-1');
+      expect(output.email).toBe('marie@example.com');
     });
   });
 });
@@ -474,60 +573,70 @@ describe('UnsubscriptionsController', () => {
 describe('Integration - Controllers with Service', () => {
   let eventsController: EventsController;
   let inscriptionsController: InscriptionsController;
-  let mockEventsService: unknown;
+  let eventsService: EventsService;
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockEventsService = createMockEventsService();
-    eventsController = new EventsController(mockEventsService);
-    inscriptionsController = new InscriptionsController(mockEventsService);
+    eventsService = createRealEventsService();
+    eventsController = new EventsController(eventsService);
+    inscriptionsController = new InscriptionsController(eventsService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('devrait créer un événement puis des inscriptions', async () => {
-    // Créer l'événement
     const eventBody = {
       title: 'Conférence',
       date: '2026-02-15T19:00:00Z',
       location: 'Paris',
     };
 
-    const createdEvent = { id: 'uuid-1', ...eventBody };
-    mockEventsService.createEvent.mockResolvedValue(createdEvent);
+    const createdEvent = createEventFixture({
+      id: 'uuid-1',
+      title: eventBody.title,
+      location: eventBody.location,
+    });
+    spyOn(eventsService, 'createEvent').mockResolvedValue(createdEvent);
 
-    const event = await eventsController.createEvent(eventBody, {});
+    const event = await eventsController.createEvent(eventBody, createAdminFixture());
 
     expect(event.id).toBe('uuid-1');
 
-    // Créer des inscriptions pour cet événement
     const inscriptionBody = {
       eventId: event.id,
       participantName: 'Alice',
       participantEmail: 'alice@example.com',
     };
 
-    mockEventsService.createInscription.mockResolvedValue({
-      id: 'insc-1',
-      ...inscriptionBody,
-    });
+    const createInscSpy = spyOn(eventsService, 'createInscription').mockResolvedValue(
+      createInscriptionFixture({
+        id: 'insc-1',
+        eventId: event.id,
+        name: inscriptionBody.participantName,
+        email: inscriptionBody.participantEmail,
+      }),
+    );
 
     const inscription = await inscriptionsController.createInscription(inscriptionBody);
 
     expect(inscription.id).toBe('insc-1');
-    expect(mockEventsService.createInscription).toHaveBeenCalledWith(inscriptionBody);
+    expect(createInscSpy).toHaveBeenCalledWith(inscriptionBody);
   });
 
   it('devrait gérer le flux complet: créer -> lister -> mettre à jour -> supprimer', async () => {
-    // Create
-    const createdEvent = { id: 'uuid-1', title: 'Test', date: '2026-02-15T19:00:00Z' };
-    mockEventsService.createEvent.mockResolvedValue(createdEvent);
-    const created = await eventsController.createEvent({ title: 'Test', date: '2026-02-15T19:00:00Z' }, {});
+    const createdEvent = createEventFixture({ id: 'uuid-1', title: 'Test' });
+    spyOn(eventsService, 'createEvent').mockResolvedValue(createdEvent);
+    const created = await eventsController.createEvent(
+      { title: 'Test', date: '2026-02-15T19:00:00Z' },
+      createAdminFixture(),
+    );
     expect(created.id).toBe('uuid-1');
 
-    // Read (List all events) - must include success and proper structure
-    mockEventsService.getEvents.mockResolvedValue({
+    spyOn(eventsService, 'getEvents').mockResolvedValue({
       success: true,
       data: {
-        data: [createdEvent],
+        data: [{ ...createdEvent, inscriptionCount: 0 }],
         total: 1,
         page: 1,
         limit: 20,
@@ -538,15 +647,13 @@ describe('Integration - Controllers with Service', () => {
     expect(list.total).toBe(1);
     expect(list.success).toBe(true);
 
-    // Update
-    const updatedEvent = { ...createdEvent, title: 'Updated' };
-    mockEventsService.updateEvent.mockResolvedValue(updatedEvent);
+    const updatedEvent = createEventFixture({ ...createdEvent, title: 'Updated' });
+    spyOn(eventsService, 'updateEvent').mockResolvedValue(updatedEvent);
     const updated = await eventsController.updateEvent('uuid-1', { title: 'Updated' });
     expect(updated.title).toBe('Updated');
 
-    // Delete
-    mockEventsService.deleteEvent.mockResolvedValue(undefined);
+    const deleteSpy = spyOn(eventsService, 'deleteEvent').mockResolvedValue(undefined);
     await eventsController.deleteEvent('uuid-1');
-    expect(mockEventsService.deleteEvent).toHaveBeenCalledWith('uuid-1');
+    expect(deleteSpy).toHaveBeenCalledWith('uuid-1');
   });
 });

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = {
   success: boolean;
@@ -38,7 +38,7 @@ type EmailNotificationServiceModule = {
   emailNotificationService: EmailNotificationServiceLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
@@ -120,13 +120,13 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 describe('server/email-notification-service.js - iteration 45 cache+empty-admin branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.BASE_URL = 'https://komuno.example';
+    process.env['BASE_URL'] = 'https://komuno.example';
   });
 
   it('getAdminEmails refreshes once cache TTL has expired', async () => {
@@ -173,6 +173,6 @@ describe('server/email-notification-service.js - iteration 45 cache+empty-admin 
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect(String((result.error as Error).message)).toContain('Aucun administrateur actif trouvé pour le test');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('Aucun administrateur actif trouvé pour le test');
   });
 });

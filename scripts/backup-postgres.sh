@@ -23,7 +23,13 @@ if [ ! -f "$ENV_FILE" ]; then
     exit 1
 fi
 
+# shellcheck source=/dev/null
 source "$ENV_FILE"
+
+POSTGRES_USER="${POSTGRES_USER:-}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-}"
+POSTGRES_DB="${POSTGRES_DB:-}"
+BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-}"
 
 # Vérifier que les variables nécessaires sont définies
 if [ -z "$POSTGRES_USER" ] || [ -z "$POSTGRES_PASSWORD" ] || [ -z "$POSTGRES_DB" ]; then
@@ -43,7 +49,7 @@ echo "   Database: $POSTGRES_DB"
 echo "   Fichier: $BACKUP_FILE"
 echo ""
 
-docker compose -f "${NHOST_DIR}/docker-compose.yml" exec -T postgres pg_dump \
+if docker compose -f "${NHOST_DIR}/docker-compose.yml" exec -T postgres pg_dump \
     -U "$POSTGRES_USER" \
     -d "$POSTGRES_DB" \
     --format=plain \
@@ -51,9 +57,7 @@ docker compose -f "${NHOST_DIR}/docker-compose.yml" exec -T postgres pg_dump \
     --no-privileges \
     --clean \
     --if-exists \
-    > "$BACKUP_FILE"
-
-if [ $? -eq 0 ] && [ -f "$BACKUP_FILE" ]; then
+    > "$BACKUP_FILE" && [ -f "$BACKUP_FILE" ]; then
     BACKUP_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
     echo ""
     echo "✅ Backup réussi!"
@@ -69,7 +73,7 @@ if [ $? -eq 0 ] && [ -f "$BACKUP_FILE" ]; then
     
     # Nettoyer les anciens backups (garder les 7 derniers jours)
     if [ -n "$BACKUP_RETENTION_DAYS" ]; then
-        find "$BACKUP_DIR" -name "nhost-postgres-*.sql" -type f -mtime +${BACKUP_RETENTION_DAYS} -delete
+        find "$BACKUP_DIR" -name "nhost-postgres-*.sql" -type f -mtime +"${BACKUP_RETENTION_DAYS}" -delete
         echo "🧹 Nettoyage: backups de plus de ${BACKUP_RETENTION_DAYS} jours supprimés"
     fi
     

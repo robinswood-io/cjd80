@@ -1,6 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
-type DbTsModule = typeof import('../../../server/db.ts');
+type DbTsModule = typeof import('../../../server/db');
 
 type EventHandler = (...args: unknown[]) => void;
 
@@ -71,6 +77,8 @@ type LoadResult = {
   processOnSpy: ReturnType<typeof vi.spyOn<typeof process, 'on'>>;
 };
 
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
 async function loadDbTsModule(params: {
   databaseUrl: string;
   nodeEnv: string;
@@ -78,10 +86,10 @@ async function loadDbTsModule(params: {
   pgStats?: PoolStats;
   poolEndShouldFail?: boolean;
 }): Promise<LoadResult> {
-  vi.resetModules();
+  cjsRequire.resetModules();
 
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const defaultStats: PoolStats = { totalCount: 0, idleCount: 0, waitingCount: 0 };
   const createdNeonPools: MockPool[] = [];
@@ -93,7 +101,7 @@ async function loadDbTsModule(params: {
   const loggerErrorMock = vi.fn();
   const processOnSpy = vi.spyOn(process, 'on').mockImplementation(() => process);
 
-  vi.doMock('@neondatabase/serverless', () => {
+  cjsRequire.mockModule('@neondatabase/serverless', () => {
     class NeonPoolMock extends MockPool {
       public constructor(options: Record<string, unknown>) {
         super(options, params.neonStats ?? defaultStats, params.poolEndShouldFail ?? false);
@@ -107,7 +115,7 @@ async function loadDbTsModule(params: {
     };
   });
 
-  vi.doMock('pg', () => {
+  cjsRequire.mockModule('pg', () => {
     class PgPoolMock extends MockPool {
       public constructor(options: Record<string, unknown>) {
         super(options, params.pgStats ?? defaultStats, params.poolEndShouldFail ?? false);
@@ -118,21 +126,21 @@ async function loadDbTsModule(params: {
     return { Pool: PgPoolMock };
   });
 
-  vi.doMock('drizzle-orm/neon-serverless', () => ({
+  cjsRequire.mockModule('drizzle-orm/neon-serverless', () => ({
     drizzle: drizzleNeonMock,
   }));
 
-  vi.doMock('drizzle-orm/node-postgres', () => ({
+  cjsRequire.mockModule('drizzle-orm/node-postgres', () => ({
     drizzle: drizzlePgMock,
   }));
 
-  vi.doMock('ws', () => ({
+  cjsRequire.mockModule('ws', () => ({
     default: { kind: 'ws-constructor' },
   }));
 
-  vi.doMock('@shared/schema', () => ({}));
+  cjsRequire.mockModule('@shared/schema', () => ({}));
 
-  vi.doMock('../../../server/lib/logger', () => ({
+  cjsRequire.mockModule('../../../server/lib/logger', () => ({
     logger: {
       error: loggerErrorMock,
       warn: vi.fn(),
@@ -145,13 +153,17 @@ async function loadDbTsModule(params: {
     async <T>(queryFn: QueryFunction<T>, _options: QueryExecutionOptions): Promise<T> => queryFn(),
   );
 
-  vi.doMock('../../../server/lib/db-resilience', () => ({
+  cjsRequire.mockModule('../../../server/lib/db-resilience', () => ({
     DatabaseResilience: class {
       public executeQuery = executeQueryMock;
     },
   }));
 
-  const module = await import('../../../server/db.ts');
+  const module = loadIsolatedModule<DbTsModule>(
+    cjsRequire,
+    '../../../server/db',
+    ['runDbQuery', 'getPoolStats'],
+  );
 
   return {
     module,
@@ -167,8 +179,8 @@ async function loadDbTsModule(params: {
 describe('server/db.ts iteration27a uncovered branches', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('uses development fallback pool config when NODE_ENV is neither production nor testing', async () => {
@@ -217,7 +229,7 @@ describe('server/db.ts iteration27a uncovered branches', () => {
     const drizzleConfig = setup.drizzleNeonMock.mock.calls[0]?.[0];
     expect(drizzleConfig?.logger).not.toBe(false);
 
-    if (drizzleConfig?.logger && drizzleConfig.logger !== false) {
+    if (typeof drizzleConfig?.logger === 'object' && drizzleConfig.logger !== null) {
       drizzleConfig.logger.logQuery('select * from users where id = 1', []);
     }
 
@@ -248,7 +260,7 @@ describe('server/db.ts iteration27a uncovered branches', () => {
     const drizzleConfig = setup.drizzlePgMock.mock.calls[0]?.[0];
     expect(drizzleConfig?.logger).not.toBe(false);
 
-    if (drizzleConfig?.logger && drizzleConfig.logger !== false) {
+    if (typeof drizzleConfig?.logger === 'object' && drizzleConfig.logger !== null) {
       drizzleConfig.logger.logQuery('select now()', []);
     }
 
@@ -271,8 +283,14 @@ describe('server/db.ts iteration27a uncovered branches', () => {
     expect(typeof handler).toBe('function');
 
     if (typeof handler === 'function') {
-      await handler();
-      await handler();
+      const first: unknown = handler();
+      if (first instanceof Promise) {
+        await first;
+      }
+      const second: unknown = handler();
+      if (second instanceof Promise) {
+        await second;
+      }
     }
 
     expect(setup.createdPgPools[0]?.end).toHaveBeenCalledTimes(1);
@@ -297,7 +315,10 @@ describe('server/db.ts iteration27a uncovered branches', () => {
     expect(typeof handler).toBe('function');
 
     if (typeof handler === 'function') {
-      await handler();
+      const res: unknown = handler();
+      if (res instanceof Promise) {
+        await res;
+      }
     }
 
     expect(setup.createdPgPools[0]?.end).toHaveBeenCalledTimes(1);

@@ -1,15 +1,34 @@
-import type { Request } from 'express';
-import { describe, expect, it } from 'vitest';
+import express, { type Request } from 'express';
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'bun:test';
 
 import { resolveRequestBody } from './request-body';
 
 type BodyInput = Record<string, unknown> | unknown[] | string | number | null | undefined;
 
-function makeRequest(rawBody?: string | Buffer | unknown): Request {
-  return { rawBody } as Request;
+let baseReq: Request | undefined;
+
+function makeRequest(rawBody?: unknown): Request {
+  if (!baseReq) {
+    throw new Error('Express request fixture not initialized');
+  }
+  if (rawBody === undefined) {
+    Reflect.deleteProperty(baseReq, 'rawBody');
+  } else {
+    Reflect.set(baseReq, 'rawBody', rawBody);
+  }
+  return baseReq;
 }
 
 describe('resolveRequestBody iteration92-101', () => {
+  beforeAll(async () => {
+    const app = express();
+    app.post('/probe', (req, res) => {
+      baseReq = req;
+      res.status(200).end();
+    });
+    await request(app).post('/probe');
+  });
   it('iteration92: returns non-empty object body directly without parsing rawBody', () => {
     const body = { keep: true };
     const req = makeRequest('{"override":true}');

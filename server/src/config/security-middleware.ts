@@ -72,7 +72,7 @@ export function cookieBackedCsrfOriginGuard(env: NodeJS.ProcessEnv = process.env
  */
 @Injectable()
 export class SecurityMiddleware implements NestMiddleware {
-  use(req: Request, res: Response, next: NextFunction) {
+  use(_req: Request, res: Response, next: NextFunction) {
     // Headers de sécurité de base
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');

@@ -16,32 +16,29 @@ export function useNotifications() {
   const [isSupported, setIsSupported] = useState(false);
 
   useEffect(() => {
-    // Vérifier le support des notifications push
-    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-    setIsSupported(supported);
+    const checkExistingSubscription = async () => {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const existingSubscription = await registration.pushManager.getSubscription();
 
-    if (supported) {
-      // Récupérer l'état initial des permissions
-      setPermission(Notification.permission);
-      
-      // Vérifier s'il y a déjà un abonnement
-      checkExistingSubscription();
-    }
-  }, []);
-
-  const checkExistingSubscription = async () => {
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const existingSubscription = await registration.pushManager.getSubscription();
-      
-      if (existingSubscription) {
-        setSubscription(existingSubscription);
-        setIsSubscribed(true);
+        if (existingSubscription) {
+          setSubscription(existingSubscription);
+          setIsSubscribed(true);
+        }
+      } catch (error) {
+        console.error('[Notifications] Erreur vérification abonnement:', error);
       }
-    } catch (error) {
-      console.error('[Notifications] Erreur vérification abonnement:', error);
-    }
-  };
+    };
+
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    queueMicrotask(() => {
+      setIsSupported(supported);
+      if (supported) {
+        setPermission(Notification.permission);
+        void checkExistingSubscription();
+      }
+    });
+  }, []);
 
   const requestPermission = async (): Promise<NotificationPermission> => {
     try {
@@ -154,7 +151,18 @@ export function useNotifications() {
 async function getVapidPublicKey(): Promise<BufferSource> {
   try {
     const response = await fetch('/api/notifications/vapid-key');
-    const { publicKey } = await response.json();
+    const data: unknown = await response.json();
+    const publicKey =
+      typeof data === 'object' &&
+      data !== null &&
+      !Array.isArray(data) &&
+      'publicKey' in data &&
+      typeof data.publicKey === 'string'
+        ? data.publicKey
+        : '';
+    if (!publicKey) {
+      throw new Error('Missing VAPID public key');
+    }
     return urlBase64ToUint8Array(publicKey);
   } catch (error) {
     console.error('[Notifications] Erreur récupération clé VAPID:', error);
@@ -225,7 +233,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer | null): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
   for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+    binary += String.fromCharCode(bytes[i] ?? 0);
   }
   
   return window.btoa(binary);

@@ -34,29 +34,25 @@ export default function AuthenticatedLayout({
     }
 
     const stored = window.localStorage.getItem('admin-user');
-    if (!stored) {
-      setDevUser(null);
-      setDevAuthReady(true);
-      return;
+    let nextDevUser: { role: string } | null = null;
+    if (stored) {
+      try {
+        const parsed: unknown = JSON.parse(stored);
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && 'role' in parsed) {
+          const roleVal: unknown = parsed.role;
+          if (typeof roleVal === 'string') {
+            nextDevUser = { role: roleVal };
+          }
+        }
+      } catch {
+        nextDevUser = null;
+      }
     }
 
-    try {
-      const parsed = JSON.parse(stored) as unknown;
-      if (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        'role' in parsed &&
-        typeof (parsed as { role?: unknown }).role === 'string'
-      ) {
-        setDevUser({ role: (parsed as { role: string }).role });
-      } else {
-        setDevUser(null);
-      }
-    } catch {
-      setDevUser(null);
-    } finally {
+    queueMicrotask(() => {
+      setDevUser(nextDevUser);
       setDevAuthReady(true);
-    }
+    });
   }, [devLoginEnabled]);
 
   useEffect(() => {

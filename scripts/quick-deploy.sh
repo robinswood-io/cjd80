@@ -7,7 +7,10 @@ set -e
 
 # Charger les variables d'environnement
 if [ -f .env ]; then
-  export $(cat .env | grep -v '^#' | xargs)
+  set -a
+  # shellcheck source=.env.example
+  . ./.env
+  set +a
 fi
 
 # Fonction d'aide
@@ -103,7 +106,7 @@ if [ "$SKIP_DEPLOY" = false ]; then
   else
     echo "📝 Étape 2: Commit des changements..."
     if [ "$DRY_RUN" = false ]; then
-      read -p "Message de commit: " commit_msg
+      read -r -p "Message de commit: " commit_msg
       if [ -n "$commit_msg" ]; then
         git add -A
         git commit -m "$commit_msg"

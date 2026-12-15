@@ -1,11 +1,22 @@
 import { EventEmitter } from 'node:events';
-import { createConnection, createServer, type AddressInfo } from 'node:net';
-import type { ClientRequest, IncomingMessage } from 'node:http';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConnection, createServer } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import type * as FederationUtilsModule from '../../../server/src/federation/federation.utils';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+} from '../../utils/bun-test-compat';
 
-const { httpsRequestMock } = vi.hoisted(() => ({ httpsRequestMock: vi.fn() }));
-vi.mock('node:https', () => ({ request: httpsRequestMock }));
-import { createFederationPinnedLookup, requestFederationTarget } from '../../../server/src/federation/federation.utils';
+const httpsRequestMock = vi.fn();
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'node:https': () => ({ request: httpsRequestMock }),
+});
+const { createFederationPinnedLookup, requestFederationTarget } = loadIsolatedModule<typeof FederationUtilsModule>(
+  cjsRequire,
+  '../../../server/src/federation/federation.utils',
+  ['createFederationPinnedLookup', 'requestFederationTarget'],
+);
 
 const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
 function lookupResult(options: { all?: boolean; family?: number }, lookup = publicLookup) {
@@ -17,66 +28,83 @@ function lookupResult(options: { all?: boolean; family?: number }, lookup = publ
   });
 }
 function fixture(status = 200, headers: Record<string, string> = {}) {
-  const response = new EventEmitter() as IncomingMessage;
-  response.statusCode = status;
-  response.statusMessage = 'test';
-  response.headers = headers;
-  response.destroy = vi.fn(() => response);
-  response.resume = vi.fn(() => response);
-  const request = new EventEmitter() as ClientRequest;
-  request.write = vi.fn(() => true);
-  request.end = vi.fn(() => request);
-  request.destroy = vi.fn((error?: Error) => {
+  const response = Object.assign(new EventEmitter(), {
+    statusCode: status,
+    statusMessage: 'test',
+    headers,
+    destroy: vi.fn(),
+    resume: vi.fn(),
+  });
+  response.destroy.mockImplementation(() => response);
+  response.resume.mockImplementation(() => response);
+
+  const request = Object.assign(new EventEmitter(), {
+    write: vi.fn(() => true),
+    end: vi.fn(),
+    destroy: vi.fn(),
+  });
+  request.end.mockImplementation(() => request);
+  request.destroy.mockImplementation((error?: Error) => {
     if (error) queueMicrotask(() => request.emit('error', error));
     return request;
   });
-  httpsRequestMock.mockImplementation((_url, _options, callback) => {
+
+  httpsRequestMock.mockImplementation((_url: unknown, _options: unknown, callback: (res: typeof response) => void) => {
     queueMicrotask(() => callback(response));
     return request;
   });
   return { response, request };
 }
 async function bounded<T>(promise: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([promise, new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('Transport did not settle')), 150);
     })]);
-  } finally { clearTimeout(timer!); }
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 beforeEach(() => { httpsRequestMock.mockReset(); });
+afterEach(() => { httpsRequestMock.mockReset(); });
 describe('Federation Node transport contract', () => {
   it('preserves scalar lookup callback', async () => {
-    await expect(lookupResult({ family: 4 })).resolves.toEqual({ address: '93.184.216.34', family: 4 });
+    expect(await lookupResult({ family: 4 })).toEqual({ address: '93.184.216.34', family: 4 });
   });
   it('returns an array for all:true, pinning only the validated selected address', async () => {
-    await expect(lookupResult({ all: true })).resolves.toEqual({ address: [{ address: '93.184.216.34', family: 4 }], family: undefined });
+    expect(await lookupResult({ all: true })).toEqual({ address: [{ address: '93.184.216.34', family: 4 }], family: undefined });
   });
   it('honours IPv6 selection with all:true', async () => {
     const lookup = async () => [{ address: '93.184.216.34', family: 4 }, { address: '2606:4700:4700::1111', family: 6 }];
-    await expect(lookupResult({ all: true, family: 6 }, lookup)).resolves.toEqual({ address: [{ address: '2606:4700:4700::1111', family: 6 }], family: undefined });
+    expect(await lookupResult({ all: true, family: 6 }, lookup)).toEqual({ address: [{ address: '2606:4700:4700::1111', family: 6 }], family: undefined });
   });
   it('fails closed for mixed public/private answers with all:true', async () => {
-    await expect(lookupResult({ all: true }, async () => [...await publicLookup(), { address: '127.0.0.1', family: 4 }])).rejects.toThrow('non-global');
+    await expectRejection(lookupResult({ all: true }, async () => [...await publicLookup(), { address: '127.0.0.1', family: 4 }]), 'non-global');
   });
   it('propagates DNS failure', async () => {
-    await expect(lookupResult({ all: true }, async () => { throw new Error('DNS failed'); })).rejects.toThrow('DNS failed');
+    await expectRejection(lookupResult({ all: true }, async () => { throw new Error('DNS failed'); }), 'DNS failed');
   });
   it('satisfies native Node autoSelectFamily all:true callback contract on a loopback harness', async () => {
     const observed: unknown[] = [];
-    const accepted = vi.fn(socket => socket.destroy());
+    const accepted = vi.fn((socket: { destroy: () => void }) => socket.destroy());
     const server = createServer(accepted);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        throw new Error('Expected TCP AddressInfo from server.address()');
+      }
       await new Promise<void>((resolve, reject) => {
-        const socket = createConnection({ host: 'localhost', port: (server.address() as AddressInfo).port, autoSelectFamily: true,
+        const socket = createConnection({ host: 'localhost', port: address.port, autoSelectFamily: true,
           lookup: (_host, options, callback) => {
-            createFederationPinnedLookup(publicLookup)('tenant.example', options, (error, address, family) => {
-              observed.push({ all: options.all, error, address, family });
-              if (error) callback(error);
-              else if (Array.isArray(address)) callback(null, [{ address: '127.0.0.1', family: 4 }]);
-              else callback(null, address, family);
+            createFederationPinnedLookup(publicLookup)('tenant.example', options, (error, resolvedAddress, family) => {
+              observed.push({ all: options.all, error, address: resolvedAddress, family });
+              if (error) callback(error, '');
+              else if (Array.isArray(resolvedAddress)) callback(null, [{ address: '127.0.0.1', family: 4 }]);
+              else callback(null, resolvedAddress, family);
             });
           },
         });
@@ -109,7 +137,7 @@ describe('Federation Node transport contract', () => {
   it.each(['error', 'aborted', 'close'])('rejects interrupted response %s and closes the request', async event => {
     const { response, request } = fixture();
     const pending = bounded(requestFederationTarget('https://tenant.example/api'));
-    const assertion = expect(pending).rejects.toThrow(event === 'error' ? 'stream failed' : /response (aborted|closed)/);
+    const assertion = expectRejection(pending, event === 'error' ? 'stream failed' : /response (aborted|closed)/);
     await Promise.resolve();
     response.emit(event, ...(event === 'error' ? [new Error('stream failed')] : []));
     await assertion;
@@ -117,7 +145,7 @@ describe('Federation Node transport contract', () => {
   });
   it.each([{}, { location: 'https://other.example' }])('rejects 3xx and closes rather than draining: %j', async headers => {
     const { response, request } = fixture(302, headers);
-    await expect(bounded(requestFederationTarget('https://tenant.example/api'))).rejects.toThrow('redirects are not allowed');
+    await expectRejection(bounded(requestFederationTarget('https://tenant.example/api')), 'redirects are not allowed');
     expect(request.destroy).toHaveBeenCalled();
     expect(response.destroy).toHaveBeenCalled();
     expect(response.resume).not.toHaveBeenCalled();
@@ -125,20 +153,20 @@ describe('Federation Node transport contract', () => {
   it('rejects oversized bodies', async () => {
     const { response, request } = fixture();
     const pending = bounded(requestFederationTarget('https://tenant.example/api', { maxResponseBytes: 2 }));
-    const assertion = expect(pending).rejects.toThrow('exceeded the allowed size');
+    const assertion = expectRejection(pending, 'exceeded the allowed size');
     await Promise.resolve(); response.emit('data', '123');
     await assertion; expect(request.destroy).toHaveBeenCalled(); expect(response.destroy).toHaveBeenCalled();
   });
   it('rejects cancellation after response headers', async () => {
     const { request } = fixture(); const controller = new AbortController();
     const pending = bounded(requestFederationTarget('https://tenant.example/api', { signal: controller.signal }));
-    const assertion = expect(pending).rejects.toThrow('request aborted');
+    const assertion = expectRejection(pending, 'request aborted');
     await Promise.resolve(); controller.abort();
     await assertion; expect(request.destroy).toHaveBeenCalled();
   });
   it('does not send the request body when already cancelled', async () => {
     const { request } = fixture(); const controller = new AbortController(); controller.abort();
-    await expect(bounded(requestFederationTarget('https://tenant.example/api', { signal: controller.signal, body: 'private' }))).rejects.toThrow('request aborted');
+    await expectRejection(bounded(requestFederationTarget('https://tenant.example/api', { signal: controller.signal, body: 'private' })), 'request aborted');
     expect(request.write).not.toHaveBeenCalled(); expect(request.end).not.toHaveBeenCalled();
   });
 });

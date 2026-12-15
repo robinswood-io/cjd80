@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave15 Leibniz - MembersService.removeTagFromMember failure branch', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave15 Leibniz - MembersService.removeTagFromMember failure branch', (
   beforeEach(() => {
     removeTagFromMemberMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         removeTagFromMember: removeTagFromMemberMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,7 +23,7 @@ describe('Wave15 Leibniz - MembersService.removeTagFromMember failure branch', (
       error: new Error('remove failed'),
     });
 
-    await expect(service.removeTagFromMember('member@example.com', 'tag-001')).rejects.toThrow(BadRequestException);
+    await expectRejection(service.removeTagFromMember('member@example.com', 'tag-001'), BadRequestException);
     expect(removeTagFromMemberMock).toHaveBeenCalledWith('member@example.com', 'tag-001');
   });
 });

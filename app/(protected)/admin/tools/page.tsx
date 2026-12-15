@@ -7,36 +7,15 @@ import {
   Plus,
   Pencil,
   Trash2,
-  FolderOpen,
   ExternalLink,
   Star,
   StarOff,
   Eye,
   EyeOff,
-  GripVertical,
-  Tag,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -48,57 +27,15 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { apiRequest } from '@/lib/queryClient';
-import type { ToolCategory, Tool, ToolWithCategory } from '@/shared/schema';
-
-// Types locaux
-interface CategoryFormData {
-  name: string;
-  description: string;
-  icon: string;
-  color: string;
-  order: number;
-  isActive: boolean;
-}
-
-interface ToolFormData {
-  name: string;
-  description: string;
-  categoryId: string | null;
-  logoUrl: string;
-  price: string;
-  link: string;
-  tags: string[];
-  isFeatured: boolean;
-  isActive: boolean;
-  order: number;
-}
-
-const defaultCategoryForm: CategoryFormData = {
-  name: '',
-  description: '',
-  icon: 'Wrench',
-  color: '#10b981',
-  order: 0,
-  isActive: true,
-};
-
-const defaultToolForm: ToolFormData = {
-  name: '',
-  description: '',
-  categoryId: null,
-  logoUrl: '',
-  price: '',
-  link: '',
-  tags: [],
-  isFeatured: false,
-  isActive: true,
-  order: 0,
-};
-
-const ICON_OPTIONS = [
-  'Wrench', 'Users', 'Calendar', 'ChartBar', 'Lightbulb', 'Briefcase',
-  'Globe', 'Shield', 'Zap', 'Target', 'TrendingUp', 'Award',
-];
+import type { ToolCategory, ToolWithCategory } from '@/shared/schema';
+import { ToolCategoriesTab } from './_components/ToolCategoriesTab';
+import { ToolDialogs } from './_components/ToolDialogs';
+import {
+  defaultCategoryForm,
+  defaultToolForm,
+  type CategoryFormData,
+  type ToolFormData,
+} from './_components/tools-types';
 
 export default function AdminToolsPage() {
   const { toast } = useToast();
@@ -131,11 +68,12 @@ export default function AdminToolsPage() {
     mutationFn: async (data: CategoryFormData) => {
       const res = await apiRequest('POST', '/api/admin/tools/categories', data);
       if (!res.ok) throw new Error('Erreur lors de la création');
-      return res.json();
+      const payload: unknown = await res.json();
+      return payload;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
       setCategoryDialogOpen(false);
       setCategoryForm(defaultCategoryForm);
       toast({ title: 'Catégorie créée' });
@@ -147,11 +85,12 @@ export default function AdminToolsPage() {
     mutationFn: async ({ id, data }: { id: string; data: Partial<CategoryFormData> }) => {
       const res = await apiRequest('PUT', `/api/admin/tools/categories/${id}`, data);
       if (!res.ok) throw new Error('Erreur lors de la modification');
-      return res.json();
+      const payload: unknown = await res.json();
+      return payload;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
       setCategoryDialogOpen(false);
       setEditingCategory(null);
       setCategoryForm(defaultCategoryForm);
@@ -166,9 +105,9 @@ export default function AdminToolsPage() {
       if (!res.ok) throw new Error('Erreur lors de la suppression');
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/categories'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
       toast({ title: 'Catégorie supprimée' });
     },
     onError: () => toast({ title: 'Erreur', variant: 'destructive' }),
@@ -185,11 +124,12 @@ export default function AdminToolsPage() {
         link: data.link || null,
       });
       if (!res.ok) throw new Error('Erreur lors de la création');
-      return res.json();
+      const payload: unknown = await res.json();
+      return payload;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
       setToolDialogOpen(false);
       setToolForm(defaultToolForm);
       toast({ title: 'Outil créé' });
@@ -207,10 +147,11 @@ export default function AdminToolsPage() {
         link: data.link || null,
       });
       if (!res.ok) throw new Error('Erreur lors de la modification');
-      return res.json();
+      const payload: unknown = await res.json();
+      return payload;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
       setToolDialogOpen(false);
       setEditingTool(null);
       setToolForm(defaultToolForm);
@@ -225,8 +166,8 @@ export default function AdminToolsPage() {
       if (!res.ok) throw new Error('Erreur lors de la suppression');
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools'] });
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/tools/stats'] });
       toast({ title: 'Outil supprimé' });
     },
     onError: () => toast({ title: 'Erreur', variant: 'destructive' }),
@@ -404,8 +345,8 @@ export default function AdminToolsPage() {
                               className="w-8 h-8 object-contain rounded"
                             />
                           ) : (
-                            <div className="w-8 h-8 bg-gray-100 rounded flex items-center justify-center">
-                              <Wrench className="w-4 h-4 text-gray-400" />
+                            <div className="w-8 h-8 bg-muted rounded flex items-center justify-center">
+                              <Wrench className="w-4 h-4 text-muted-foreground" />
                             </div>
                           )}
                         </TableCell>
@@ -413,8 +354,13 @@ export default function AdminToolsPage() {
                           <div className="flex items-center gap-2">
                             {tool.name}
                             {tool.link && (
-                              <a href={tool.link} target="_blank" rel="noopener noreferrer">
-                                <ExternalLink className="w-3 h-3 text-gray-400 hover:text-primary" />
+                              <a
+                                href={tool.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Ouvrir le lien pour ${tool.name}`}
+                              >
+                                <ExternalLink className="w-3 h-3 text-muted-foreground hover:text-primary" />
                               </a>
                             )}
                           </div>
@@ -445,14 +391,14 @@ export default function AdminToolsPage() {
                           {tool.isFeatured ? (
                             <Star className="w-4 h-4 text-warning-dark mx-auto" />
                           ) : (
-                            <StarOff className="w-4 h-4 text-gray-300 mx-auto" />
+                            <StarOff className="w-4 h-4 text-muted-foreground/50 mx-auto" />
                           )}
                         </TableCell>
                         <TableCell className="text-center">
                           {tool.isActive ? (
                             <Eye className="w-4 h-4 text-success mx-auto" />
                           ) : (
-                            <EyeOff className="w-4 h-4 text-gray-300 mx-auto" />
+                            <EyeOff className="w-4 h-4 text-muted-foreground/50 mx-auto" />
                           )}
                         </TableCell>
                         <TableCell className="text-right">
@@ -460,6 +406,7 @@ export default function AdminToolsPage() {
                             <Button
                               size="sm"
                               variant="ghost"
+                              aria-label={`Modifier ${tool.name}`}
                               onClick={() => openToolDialog(tool)}
                             >
                               <Pencil className="w-4 h-4" />
@@ -468,6 +415,7 @@ export default function AdminToolsPage() {
                               size="sm"
                               variant="ghost"
                               className="text-destructive"
+                              aria-label={`Supprimer ${tool.name}`}
                               onClick={() => handleDeleteTool(tool)}
                             >
                               <Trash2 className="w-4 h-4" />
@@ -483,337 +431,33 @@ export default function AdminToolsPage() {
           </Card>
         </TabsContent>
 
-        {/* Categories Tab */}
-        <TabsContent value="categories" className="space-y-4">
-          <div className="flex justify-end">
-            <Button onClick={() => openCategoryDialog()}>
-              <Plus className="w-4 h-4 mr-2" />
-              Ajouter une catégorie
-            </Button>
-          </div>
-
-          <Card>
-            <CardContent className="p-0">
-              {categoriesLoading ? (
-                <div className="p-8 text-center">Chargement...</div>
-              ) : categories.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground">
-                  Aucune catégorie. Cliquez sur "Ajouter une catégorie" pour commencer.
-                </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12">Ordre</TableHead>
-                      <TableHead>Nom</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead>Icône</TableHead>
-                      <TableHead>Couleur</TableHead>
-                      <TableHead className="text-center">Actif</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {categories.map((category) => (
-                      <TableRow key={category.id} className={!category.isActive ? 'opacity-50' : ''}>
-                        <TableCell>
-                          <span className="text-muted-foreground">{category.order}</span>
-                        </TableCell>
-                        <TableCell className="font-medium">{category.name}</TableCell>
-                        <TableCell className="max-w-xs truncate">
-                          {category.description || '-'}
-                        </TableCell>
-                        <TableCell>{category.icon || '-'}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <div
-                              className="w-6 h-6 rounded"
-                              style={{ backgroundColor: category.color || '#10b981' }}
-                            />
-                            <span className="text-xs text-muted-foreground">
-                              {category.color}
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {category.isActive ? (
-                            <Eye className="w-4 h-4 text-success mx-auto" />
-                          ) : (
-                            <EyeOff className="w-4 h-4 text-gray-300 mx-auto" />
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => openCategoryDialog(category)}
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="text-destructive"
-                              onClick={() => handleDeleteCategory(category)}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        <ToolCategoriesTab
+          categories={categories}
+          categoriesLoading={categoriesLoading}
+          onOpenDialog={openCategoryDialog}
+          onDelete={handleDeleteCategory}
+        />
       </Tabs>
 
-      {/* Category Dialog */}
-      <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingCategory ? 'Modifier la catégorie' : 'Nouvelle catégorie'}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="cat-name">Nom *</Label>
-              <Input
-                id="cat-name"
-                value={categoryForm.name}
-                onChange={(e) => setCategoryForm({ ...categoryForm, name: e.target.value })}
-                placeholder="Ex: Gestion financière"
-              />
-            </div>
-            <div>
-              <Label htmlFor="cat-description">Description</Label>
-              <Textarea
-                id="cat-description"
-                value={categoryForm.description}
-                onChange={(e) => setCategoryForm({ ...categoryForm, description: e.target.value })}
-                placeholder="Description de la catégorie..."
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="cat-icon">Icône</Label>
-                <Select
-                  value={categoryForm.icon}
-                  onValueChange={(value) => setCategoryForm({ ...categoryForm, icon: value })}
-                >
-                  <SelectTrigger id="cat-icon">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ICON_OPTIONS.map((icon) => (
-                      <SelectItem key={icon} value={icon}>
-                        {icon}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="cat-color">Couleur</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="cat-color"
-                    type="color"
-                    value={categoryForm.color}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, color: e.target.value })}
-                    className="w-12 h-10 p-1"
-                  />
-                  <Input
-                    value={categoryForm.color}
-                    onChange={(e) => setCategoryForm({ ...categoryForm, color: e.target.value })}
-                    placeholder="#10b981"
-                    className="flex-1"
-                  />
-                </div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="cat-order">Ordre d'affichage</Label>
-                <Input
-                  id="cat-order"
-                  type="number"
-                  value={categoryForm.order}
-                  onChange={(e) => setCategoryForm({ ...categoryForm, order: parseInt(e.target.value) || 0 })}
-                />
-              </div>
-              <div className="flex items-center justify-between pt-6">
-                <Label htmlFor="cat-active">Actif</Label>
-                <Switch
-                  id="cat-active"
-                  checked={categoryForm.isActive}
-                  onCheckedChange={(checked) => setCategoryForm({ ...categoryForm, isActive: checked })}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCategoryDialogOpen(false)}>
-              Annuler
-            </Button>
-            <Button onClick={handleCategorySubmit} disabled={!categoryForm.name.trim()}>
-              {editingCategory ? 'Modifier' : 'Créer'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Tool Dialog */}
-      <Dialog open={toolDialogOpen} onOpenChange={setToolDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>
-              {editingTool ? 'Modifier l\'outil' : 'Nouvel outil'}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2">
-                <Label htmlFor="tool-name">Nom *</Label>
-                <Input
-                  id="tool-name"
-                  value={toolForm.name}
-                  onChange={(e) => setToolForm({ ...toolForm, name: e.target.value })}
-                  placeholder="Ex: Notion"
-                />
-              </div>
-              <div className="col-span-2">
-                <Label htmlFor="tool-description">Description</Label>
-                <Textarea
-                  id="tool-description"
-                  value={toolForm.description}
-                  onChange={(e) => setToolForm({ ...toolForm, description: e.target.value })}
-                  placeholder="Description de l'outil..."
-                  rows={3}
-                />
-              </div>
-              <div>
-                <Label htmlFor="tool-category">Catégorie</Label>
-                <Select
-                  value={toolForm.categoryId || 'none'}
-                  onValueChange={(value) => setToolForm({ ...toolForm, categoryId: value === 'none' ? null : value })}
-                >
-                  <SelectTrigger id="tool-category">
-                    <SelectValue placeholder="Sélectionner une catégorie" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Aucune catégorie</SelectItem>
-                    {categories.filter(c => c.isActive).map((category) => (
-                      <SelectItem key={category.id} value={category.id}>
-                        {category.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="tool-price">Prix</Label>
-                <Input
-                  id="tool-price"
-                  value={toolForm.price}
-                  onChange={(e) => setToolForm({ ...toolForm, price: e.target.value })}
-                  placeholder="Ex: Gratuit, 10€/mois"
-                />
-              </div>
-              <div className="col-span-2">
-                <Label htmlFor="tool-logo">URL du logo</Label>
-                <Input
-                  id="tool-logo"
-                  value={toolForm.logoUrl}
-                  onChange={(e) => setToolForm({ ...toolForm, logoUrl: e.target.value })}
-                  placeholder="https://..."
-                />
-              </div>
-              <div className="col-span-2">
-                <Label htmlFor="tool-link">Lien vers l'outil</Label>
-                <Input
-                  id="tool-link"
-                  value={toolForm.link}
-                  onChange={(e) => setToolForm({ ...toolForm, link: e.target.value })}
-                  placeholder="https://..."
-                />
-              </div>
-              <div className="col-span-2">
-                <Label>Tags</Label>
-                <div className="flex gap-2 mb-2">
-                  <Input
-                    value={tagInput}
-                    onChange={(e) => setTagInput(e.target.value)}
-                    placeholder="Ajouter un tag..."
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addTag();
-                      }
-                    }}
-                  />
-                  <Button type="button" variant="outline" onClick={addTag}>
-                    <Plus className="w-4 h-4" />
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {toolForm.tags.map((tag) => (
-                    <Badge key={tag} variant="secondary" className="gap-1">
-                      {tag}
-                      <button
-                        type="button"
-                        onClick={() => removeTag(tag)}
-                        className="ml-1 hover:text-destructive"
-                      >
-                        ×
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="tool-order">Ordre d'affichage</Label>
-                <Input
-                  id="tool-order"
-                  type="number"
-                  value={toolForm.order}
-                  onChange={(e) => setToolForm({ ...toolForm, order: parseInt(e.target.value) || 0 })}
-                />
-              </div>
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="tool-featured">Mettre en avant</Label>
-                  <Switch
-                    id="tool-featured"
-                    checked={toolForm.isFeatured}
-                    onCheckedChange={(checked) => setToolForm({ ...toolForm, isFeatured: checked })}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="tool-active">Actif</Label>
-                  <Switch
-                    id="tool-active"
-                    checked={toolForm.isActive}
-                    onCheckedChange={(checked) => setToolForm({ ...toolForm, isActive: checked })}
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setToolDialogOpen(false)}>
-              Annuler
-            </Button>
-            <Button onClick={handleToolSubmit} disabled={!toolForm.name.trim()}>
-              {editingTool ? 'Modifier' : 'Créer'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ToolDialogs
+        categories={categories}
+        categoryDialogOpen={categoryDialogOpen}
+        setCategoryDialogOpen={setCategoryDialogOpen}
+        editingCategory={editingCategory}
+        categoryForm={categoryForm}
+        setCategoryForm={setCategoryForm}
+        onCategorySubmit={handleCategorySubmit}
+        toolDialogOpen={toolDialogOpen}
+        setToolDialogOpen={setToolDialogOpen}
+        editingTool={editingTool}
+        toolForm={toolForm}
+        setToolForm={setToolForm}
+        tagInput={tagInput}
+        setTagInput={setTagInput}
+        onAddTag={addTag}
+        onRemoveTag={removeTag}
+        onToolSubmit={handleToolSubmit}
+      />
     </div>
   );
 }

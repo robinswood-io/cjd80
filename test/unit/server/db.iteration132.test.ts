@@ -1,20 +1,11 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, patchMethod, restorePatchedMethods, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 type DrizzleArg = { schema?: Record<string, unknown> };
-type DrizzleModule = { drizzle: ReturnType<typeof vi.fn<[DrizzleArg], unknown>> };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -38,7 +29,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -48,15 +39,14 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function cleanupHarness(): void {
   injectedPaths.forEach((modulePath) => {
     delete cjsRequire.cache[modulePath];
   });
-  delete process.env.DATABASE_URL;
-  delete process.env.NODE_ENV;
+  unstubAllEnvs();
 }
 
 describe('server/db.js iteration132 __createBinding fallback without Object.create', () => {
@@ -66,8 +56,8 @@ describe('server/db.js iteration132 __createBinding fallback without Object.crea
   });
 
   it('covers fallback binding function and keeps schema/default accessible', () => {
-    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/appdb';
-    process.env.NODE_ENV = 'testing';
+    stubEnv('DATABASE_URL', 'postgresql://user:pass@localhost:5432/appdb');
+    stubEnv('NODE_ENV', 'testing');
 
     const schemaExports = {
       users: { tableName: 'users' },
@@ -84,7 +74,7 @@ describe('server/db.js iteration132 __createBinding fallback without Object.crea
       }
     }
 
-    const drizzlePgMock = vi.fn<[DrizzleArg], unknown>(() => ({ mode: 'pg' }));
+    const drizzlePgMock = vi.fn<(arg: DrizzleArg) => unknown>(() => ({ mode: 'pg' }));
 
     setCjsMock(neonModulePath, { neonConfig: {}, Pool: PoolMock });
     setCjsMock(pgModulePath, { Pool: PoolMock });
@@ -102,22 +92,19 @@ describe('server/db.js iteration132 __createBinding fallback without Object.crea
     vi.spyOn(process, 'on').mockImplementation(() => process);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-    const objectCtor = Object as { create?: typeof Object.create };
-    const previousCreate = objectCtor.create;
-    objectCtor.create = undefined;
+    patchMethod(Object, 'create', undefined);
 
     try {
       delete cjsRequire.cache[dbModulePath];
-      cjsRequire(dbModulePath) as DbJsModule;
+      loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
     } finally {
-      objectCtor.create = previousCreate;
+      restorePatchedMethods();
     }
 
-    const drizzlePg = cjsRequire('drizzle-orm/node-postgres') as DrizzleModule;
-    const config = drizzlePg.drizzle.mock.calls[0]?.[0];
+    const config = drizzlePgMock.mock.calls[0]?.[0];
 
-    expect(config.schema?.users).toEqual({ tableName: 'users' });
-    expect(config.schema?.settings).toEqual({ tableName: 'settings' });
-    expect(config.schema?.default).toEqual(schemaExports);
+    expect(config?.schema?.['users']).toEqual({ tableName: 'users' });
+    expect(config?.schema?.['settings']).toEqual({ tableName: 'settings' });
+    expect(config?.schema?.['default']).toEqual(schemaExports);
   });
 });

@@ -41,12 +41,19 @@ interface PublicForm {
 
 function asString(value: unknown) {
   if (value === undefined || value === null) return '';
-  return String(value);
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return JSON.stringify(value);
 }
 
 export default function PublicSurveyFormPage() {
-  const params = useParams<{ slug: string }>();
-  const slug = Array.isArray(params?.slug) ? params.slug[0] : params?.slug;
+  const params = useParams<{ slug: string | string[] }>();
+  const slug = typeof params?.slug === 'string'
+    ? params.slug
+    : Array.isArray(params?.slug) && typeof params.slug[0] === 'string'
+      ? params.slug[0]
+      : undefined;
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [respondentName, setRespondentName] = useState('');
   const [respondentEmail, setRespondentEmail] = useState('');
@@ -101,7 +108,8 @@ export default function PublicSurveyFormPage() {
   const setAnswer = (questionId: string, value: unknown) => setAnswers((current) => ({ ...current, [questionId]: value }));
 
   const toggleMultiValue = (questionId: string, value: string, checked: boolean) => {
-    const current = Array.isArray(answers[questionId]) ? answers[questionId] as string[] : [];
+    const raw = answers[questionId];
+    const current = Array.isArray(raw) ? raw.filter((item: unknown): item is string => typeof item === 'string') : [];
     setAnswer(questionId, checked ? [...current, value] : current.filter((item) => item !== value));
   };
 
@@ -153,7 +161,7 @@ export default function PublicSurveyFormPage() {
         );
       case 'rating':
         return (
-          <Select value={value === undefined ? '' : String(value)} onValueChange={(nextValue) => setAnswer(question.id, Number(nextValue))}>
+          <Select value={asString(value)} onValueChange={(nextValue) => setAnswer(question.id, Number(nextValue))}>
             <SelectTrigger aria-describedby={describedBy}><SelectValue placeholder="Note de 1 à 5" /></SelectTrigger>
             <SelectContent>
               {[1, 2, 3, 4, 5].map((note) => <SelectItem key={note} value={String(note)}>{note}</SelectItem>)}

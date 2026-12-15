@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { FinancialController } from '../../server/src/financial/financial.controller';
 import { FinancialService } from '../../server/src/financial/financial.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 type ExpenseStatsResponse = {
   success: true;
@@ -11,7 +12,7 @@ type ExpenseStatsResponse = {
 
 type ServiceMock = {
   getExpenseStats: ReturnType<
-    typeof vi.fn<[string | undefined, number | undefined], Promise<ExpenseStatsResponse>>
+    typeof vi.fn<(arg0?: string, arg1?: number) => Promise<ExpenseStatsResponse>>
   >;
 };
 
@@ -24,7 +25,10 @@ describe('FinancialController wave19 lorentz - getExpenseStats parsing branch', 
       getExpenseStats: vi.fn(),
     };
 
-    const service = serviceMock as unknown as FinancialService;
+    const service = new FinancialService(createStubbedStorageService({}));
+    for (const [key, fn] of Object.entries(serviceMock)) {
+      Reflect.set(service, key, fn);
+    }
     controller = new FinancialController(service);
   });
 
@@ -37,7 +41,7 @@ describe('FinancialController wave19 lorentz - getExpenseStats parsing branch', 
     await controller.getExpenseStats('Q1', 'invalid-year');
 
     const args = serviceMock.getExpenseStats.mock.calls[0];
-    expect(args[0]).toBe('Q1');
-    expect(Number.isNaN(args[1])).toBe(true);
+    expect(args?.[0]).toBe('Q1');
+    expect(Number.isNaN(args?.[1])).toBe(true);
   });
 });

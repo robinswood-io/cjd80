@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection } from '../../utils/bun-test-compat';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration70 runDbQuery rejection path', () => {
@@ -13,10 +14,9 @@ describe('server/db.js iteration70 runDbQuery rejection path', () => {
       nodeEnv: 'production',
     });
 
-    await expect(
-      setup.module.runDbQuery(async () => {
+    const rejectedErr = await expectRejection(setup.module.runDbQuery(async () => {
         throw new Error('query failed');
-      }, 'background'),
-    ).rejects.toThrow('query failed');
+      }, 'background'),);
+    expect(rejectedErr.message).toContain('query failed');
   });
 });

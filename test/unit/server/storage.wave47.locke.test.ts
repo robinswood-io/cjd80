@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { makeInsertEventInput } from '../../utils/schema-fixtures';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -24,29 +25,13 @@ describe('server/storage.js wave47 locke', () => {
       callback(tx),
     );
 
-    const result = await storage.createEvent({
-      title: 'Wave47 Event',
-      description: null,
-      date: '2031-06-10T10:30:00.000Z',
-      location: 'Salle C',
-      maxParticipants: 100,
-      helloAssoLink: null,
-      enableExternalRedirect: false,
-      externalRedirectUrl: null,
-      showInscriptionsCount: true,
-      showAvailableSeats: true,
-      allowUnsubscribe: true,
-      redUnsubscribeButton: false,
-      buttonMode: 'helloasso',
-      customButtonText: null,
-      status: 'draft',
-      updatedBy: 'admin',
-    } as unknown as import('../../../shared/schema').InsertEvent);
+    const result = await storage.createEvent(makeInsertEventInput({ title: 'Wave47 Event', date: '2031-06-10T10:30:00.000Z' }));
 
     expect(mockDb.transaction).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedEvent);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedEvent);
     }
   });
 });

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, spyOn, vi, type Mock } from 'bun:test';
 import { UnauthorizedException } from '@nestjs/common';
 import { LocalStrategy } from './local.strategy';
-import type { StorageService } from '../../common/storage/storage.service';
-import type { PasswordService } from '../password.service';
+import { PasswordService } from '../password.service';
 import type { Admin } from '../../../../shared/schema';
+import { createStubbedStorageService, expectRejection } from '../../../../test/utils/bun-test-compat';
 
 type UserLookupResult = {
   success: boolean;
@@ -18,6 +18,7 @@ const buildAdmin = (): Admin => ({
   role: 'super_admin',
   status: 'active',
   isActive: true,
+  notificationEmail: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
   addedBy: null,
@@ -26,23 +27,22 @@ const buildAdmin = (): Admin => ({
 describe('LocalStrategy', () => {
   let strategy: LocalStrategy;
   let getUserMock: ReturnType<typeof vi.fn<(email: string) => Promise<UserLookupResult>>>;
-  let verifyPasswordMock: ReturnType<typeof vi.fn<(plainPassword: string, hashedPassword: string) => Promise<boolean>>>;
+  let verifyPasswordSpy: Mock<PasswordService['verifyPassword']>;
 
   beforeEach(() => {
     getUserMock = vi.fn<(email: string) => Promise<UserLookupResult>>();
-    verifyPasswordMock = vi.fn<(plainPassword: string, hashedPassword: string) => Promise<boolean>>();
+    const storageService = createStubbedStorageService({
+      getUser: getUserMock,
+    });
 
-    const storageService = {
-      storage: {
-        getUser: getUserMock,
-      },
-    } as unknown as StorageService;
-
-    const passwordService = {
-      verifyPassword: verifyPasswordMock,
-    } as unknown as PasswordService;
+    const passwordService = new PasswordService();
+    verifyPasswordSpy = spyOn(passwordService, 'verifyPassword');
 
     strategy = new LocalStrategy(storageService, passwordService);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('validate retourne l\'admin quand email et mot de passe sont valides', async () => {
@@ -52,13 +52,13 @@ describe('LocalStrategy', () => {
       success: true,
       data: admin,
     });
-    verifyPasswordMock.mockResolvedValue(true);
+    verifyPasswordSpy.mockResolvedValue(true);
 
     const result = await strategy.validate('admin@example.com', 'plain-password');
 
     expect(result).toEqual(admin);
     expect(getUserMock).toHaveBeenCalledWith('admin@example.com');
-    expect(verifyPasswordMock).toHaveBeenCalledWith('plain-password', 'hashed-password');
+    expect(verifyPasswordSpy).toHaveBeenCalledWith('plain-password', 'hashed-password');
   });
 
   it('validate lève UnauthorizedException quand utilisateur introuvable', async () => {
@@ -67,8 +67,8 @@ describe('LocalStrategy', () => {
       data: null,
     });
 
-    await expect(strategy.validate('missing@example.com', 'plain-password')).rejects.toThrow(UnauthorizedException);
-    await expect(strategy.validate('missing@example.com', 'plain-password')).rejects.toThrow('Identifiants invalides');
+    await expectRejection(strategy.validate('missing@example.com', 'plain-password'), UnauthorizedException);
+    await expectRejection(strategy.validate('missing@example.com', 'plain-password'), 'Identifiants invalides');
   });
 
   it('validate lève UnauthorizedException quand mot de passe invalide', async () => {
@@ -78,9 +78,9 @@ describe('LocalStrategy', () => {
       success: true,
       data: admin,
     });
-    verifyPasswordMock.mockResolvedValue(false);
+    verifyPasswordSpy.mockResolvedValue(false);
 
-    await expect(strategy.validate('admin@example.com', 'wrong-password')).rejects.toThrow(UnauthorizedException);
-    await expect(strategy.validate('admin@example.com', 'wrong-password')).rejects.toThrow('Identifiants invalides');
+    await expectRejection(strategy.validate('admin@example.com', 'wrong-password'), UnauthorizedException);
+    await expectRejection(strategy.validate('admin@example.com', 'wrong-password'), 'Identifiants invalides');
   });
 });

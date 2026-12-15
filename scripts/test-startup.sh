@@ -21,7 +21,7 @@ wait_for_service() {
   local elapsed=0
   
   echo "   ⏳ Attente de $url..."
-  while [ $elapsed -lt $timeout ]; do
+  while [ "$elapsed" -lt "$timeout" ]; do
     if curl -s -f "$url" > /dev/null 2>&1; then
       echo "   ✅ Service disponible"
       return 0
@@ -105,7 +105,7 @@ fi
 # 6. Vérifier les logs pour erreurs
 echo ""
 echo "📋 Vérification des logs..."
-ERROR_COUNT=$(tail -100 /tmp/app-startup.log | grep -i "error\|failed\|exception" | grep -v "DEBUG" | wc -l | tr -d ' ')
+ERROR_COUNT=$(tail -100 /tmp/app-startup.log | grep -vi "DEBUG" | grep -icE "error|failed|exception" || true)
 if [ "$ERROR_COUNT" -gt 0 ]; then
   echo "   ⚠️  $ERROR_COUNT erreur(s) détectée(s) dans les logs"
   echo "   📄 Dernières erreurs:"

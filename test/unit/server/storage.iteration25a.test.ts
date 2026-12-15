@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeUpdateMemberInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -52,7 +53,7 @@ type DbMock = {
   update: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -109,17 +110,15 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 function createCountQuery(defaultRows: MembersCountRow[], whereRows: MembersCountRow[]): CountQuery {
@@ -149,7 +148,7 @@ function createMembersQuery(defaultRows: MemberRow[], whereRows: MemberRow[]): M
 describe('server/storage.js - iteration 25a members list/update branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -175,11 +174,13 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({
         data: membersRows,
         total: 2,
         page: 1,
         limit: 100,
+        nextCursor: null,
       });
     }
   });
@@ -234,11 +235,13 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual({
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual({
         data: filteredMembersRows,
         total: 1,
         page: 2,
         limit: 20,
+        nextCursor: null,
       });
     }
     expect(countWhereSpy).toHaveBeenCalledTimes(1);
@@ -306,19 +309,20 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.updateMember('update@komuno.test', {
+    const result = await storage.updateMember('update@komuno.test', makeUpdateMemberInput({
       firstName: 'New',
       company: 'Komuno',
-    });
+    }));
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedMember);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedMember);
     }
-    const setPayload = capturedSetPayload as Record<string, unknown>;
-    expect(setPayload.firstName).toBe('New');
-    expect(setPayload.company).toBe('Komuno');
-    expect(setPayload.updatedAt).toBeDefined();
+    const setPayload = asRecord(capturedSetPayload);
+    expect(setPayload['firstName']).toBe('New');
+    expect(setPayload['company']).toBe('Komuno');
+    expect(setPayload['updatedAt']).toBeDefined();
     expect(loggerMock.info).toHaveBeenCalledWith('Member updated', {
       email: 'update@komuno.test',
       updates: ['firstName', 'company'],
@@ -342,9 +346,9 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.updateMember('missing@komuno.test', {
+    const result = await storage.updateMember('missing@komuno.test', makeUpdateMemberInput({
       firstName: 'Nobody',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -373,9 +377,9 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.updateMember('error@komuno.test', {
+    const result = await storage.updateMember('error@komuno.test', makeUpdateMemberInput({
       role: 'member',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -417,9 +421,9 @@ describe('server/storage.js - iteration 25a members list/update branches', () =>
     const { DatabaseStorage } = loadStorageModule();
     const storage = new DatabaseStorage();
 
-    const result = await storage.updateMember('update-error@komuno.test', {
+    const result = await storage.updateMember('update-error@komuno.test', makeUpdateMemberInput({
       company: 'Broken Inc',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

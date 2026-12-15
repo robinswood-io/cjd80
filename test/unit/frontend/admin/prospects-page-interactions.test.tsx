@@ -1,8 +1,9 @@
-// @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
+import * as realReactQuery from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import ProspectsPage from '@/app/(protected)/admin/prospects/page';
+import type ProspectsPageType from '@/app/(protected)/admin/prospects/page';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 type ProspectionStage =
   | 'Qualification'
@@ -55,65 +56,75 @@ type QueryOptions = {
   queryKey: unknown[];
 };
 
-const mocks = vi.hoisted(() => ({
+const mocks: {
+  push: ReturnType<typeof vi.fn<(path: string) => void>>;
+  toast: ReturnType<typeof vi.fn<(opts: Record<string, unknown>) => void>>;
+  invalidateQueries: ReturnType<typeof vi.fn<(opts: { queryKey: string[] }) => void>>;
+  patch: ReturnType<typeof vi.fn<(url: string, body: Record<string, unknown>) => Promise<{ success: boolean }>>>;
+  featureEnabled: boolean;
+  prospectsLoading: boolean;
+  mutationMode: 'success' | 'error';
+  members: Member[];
+  administrators: Array<{ email: string; firstName?: string; lastName?: string }>;
+  lastQueryMembersParams: Record<string, unknown> | undefined;
+} = {
   push: vi.fn<(path: string) => void>(),
   toast: vi.fn<(opts: Record<string, unknown>) => void>(),
   invalidateQueries: vi.fn<(opts: { queryKey: string[] }) => void>(),
   patch: vi.fn<(url: string, body: Record<string, unknown>) => Promise<{ success: boolean }>>(),
   featureEnabled: true,
   prospectsLoading: false,
-  mutationMode: 'success' as 'success' | 'error',
-  members: [] as Member[],
-  administrators: [] as Array<{ email: string; firstName?: string; lastName?: string }>,
-  lastQueryMembersParams: undefined as Record<string, unknown> | undefined,
-}));
+  mutationMode: 'success',
+  members: [],
+  administrators: [],
+  lastQueryMembersParams: undefined,
+};
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
-}));
+const SelectContext = React.createContext<{
+  value?: string | undefined;
+  onValueChange?: ((value: string) => void) | undefined;
+}>({});
 
-vi.mock('@/hooks/use-toast', () => ({
-  useToast: () => ({ toast: mocks.toast }),
-}));
-
-vi.mock('@/contexts/FeatureConfigContext', () => ({
-  useFeatureConfig: () => ({
-    isFeatureEnabled: (_feature: string) => mocks.featureEnabled,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  'next/navigation': () => ({
+    useRouter: () => ({ push: mocks.push }),
   }),
-}));
+  '@/hooks/use-toast': () => ({
+    useToast: () => ({ toast: mocks.toast }),
+  }),
+  '@/contexts/FeatureConfigContext': () => ({
+    useFeatureConfig: () => ({
+      isFeatureEnabled: () => mocks.featureEnabled,
+    }),
+  }),
+  '@/lib/api/client': () => ({
+    api: {
+      get: (url: string, params?: Record<string, unknown>): Promise<unknown> => {
+        if (url === '/api/admin/administrators') {
+          const response: AdministratorsResponse = {
+            success: true,
+            data: mocks.administrators,
+          };
+          return Promise.resolve(response);
+        }
 
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    get: (url: string, params?: Record<string, unknown>): Promise<unknown> => {
-      if (url === '/api/admin/administrators') {
-        const response: AdministratorsResponse = {
-          success: true,
-          data: mocks.administrators,
-        };
-        return Promise.resolve(response);
-      }
+        if (url === '/api/admin/members') {
+          mocks.lastQueryMembersParams = params;
+          const response: ProspectsResponse = {
+            success: true,
+            data: mocks.members,
+            pagination: { total: mocks.members.length, page: 1, limit: 500, totalPages: 1 },
+          };
+          return Promise.resolve(response);
+        }
 
-      if (url === '/api/admin/members') {
-        mocks.lastQueryMembersParams = params;
-        const response: ProspectsResponse = {
-          success: true,
-          data: mocks.members,
-          pagination: { total: mocks.members.length, page: 1, limit: 500, totalPages: 1 },
-        };
-        return Promise.resolve(response);
-      }
-
-      return Promise.reject(new Error(`Unexpected GET URL: ${url}`));
+        return Promise.reject(new Error(`Unexpected GET URL: ${url}`));
+      },
+      patch: (url: string, body: Record<string, unknown>) => mocks.patch(url, body),
     },
-    patch: (url: string, body: Record<string, unknown>) => mocks.patch(url, body),
-  },
-}));
-
-vi.mock('@tanstack/react-query', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
-
-  return {
-    ...actual,
+  }),
+  '@tanstack/react-query': () => ({
+    ...realReactQuery,
     useQueryClient: () => ({
       invalidateQueries: mocks.invalidateQueries,
     }),
@@ -142,75 +153,62 @@ vi.mock('@tanstack/react-query', async () => {
           .mutationFn(variables)
           .then((result) => {
             options.onSuccess?.(result, variables);
+            return result;
           })
           .catch(() => {
             options.onError?.();
           });
       },
     }),
-  };
-});
-
-vi.mock('@/components/ui/card', () => ({
-  Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  CardTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-}));
-
-vi.mock('@/components/ui/button', () => ({
-  Button: ({
-    children,
-    onClick,
-    title,
-    type,
-  }: {
-    children: React.ReactNode;
-    onClick?: () => void;
-    title?: string;
-    type?: 'button' | 'submit' | 'reset';
-  }) => (
-    <button type={type ?? 'button'} title={title} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('@/components/ui/input', () => ({
-  Input: ({
-    value,
-    onChange,
-    placeholder,
-    className,
-  }: {
-    value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
-    placeholder?: string;
-    className?: string;
-  }) => <input value={value} onChange={onChange} placeholder={placeholder} className={className} />, 
-}));
-
-vi.mock('@/components/ui/badge', () => ({
-  Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-}));
-
-vi.mock('@/components/ui/table', () => ({
-  Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
-  TableHeader: ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
-  TableBody: ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
-  TableRow: ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
-  TableHead: ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
-  TableCell: ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
-}));
-
-vi.mock('@/components/ui/select', async () => {
-  const reactModule = await vi.importActual<typeof import('react')>('react');
-  const SelectContext = reactModule.createContext<{
-    value?: string;
-    onValueChange?: (value: string) => void;
-  }>({});
-
-  return {
+  }),
+  '@/components/ui/card': () => ({
+    Card: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    CardTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  }),
+  '@/components/ui/button': () => ({
+    Button: ({
+      children,
+      onClick,
+      title,
+      type,
+    }: {
+      children: React.ReactNode;
+      onClick?: () => void;
+      title?: string;
+      type?: 'button' | 'submit' | 'reset';
+    }) => (
+      <button type={type ?? 'button'} title={title} onClick={onClick}>
+        {children}
+      </button>
+    ),
+  }),
+  '@/components/ui/input': () => ({
+    Input: ({
+      value,
+      onChange,
+      placeholder,
+      className,
+    }: {
+      value?: string;
+      onChange?: (event: React.ChangeEvent<HTMLInputElement>) => void;
+      placeholder?: string;
+      className?: string;
+    }) => <input value={value} onChange={onChange} placeholder={placeholder} className={className} />,
+  }),
+  '@/components/ui/badge': () => ({
+    Badge: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
+  }),
+  '@/components/ui/table': () => ({
+    Table: ({ children }: { children: React.ReactNode }) => <table>{children}</table>,
+    TableHeader: ({ children }: { children: React.ReactNode }) => <thead>{children}</thead>,
+    TableBody: ({ children }: { children: React.ReactNode }) => <tbody>{children}</tbody>,
+    TableRow: ({ children }: { children: React.ReactNode }) => <tr>{children}</tr>,
+    TableHead: ({ children }: { children: React.ReactNode }) => <th>{children}</th>,
+    TableCell: ({ children }: { children: React.ReactNode }) => <td>{children}</td>,
+  }),
+  '@/components/ui/select': () => ({
     Select: ({
       value,
       onValueChange,
@@ -238,7 +236,7 @@ vi.mock('@/components/ui/select', async () => {
       </button>
     ),
     SelectValue: () => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return <span>{ctx.value}</span>;
     },
     SelectContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -251,35 +249,47 @@ vi.mock('@/components/ui/select', async () => {
       children: React.ReactNode;
       className?: string;
     }) => {
-      const ctx = reactModule.useContext(SelectContext);
+      const ctx = React.useContext(SelectContext);
       return (
         <button type="button" className={className} onClick={() => ctx.onValueChange?.(value)}>
           {children}
         </button>
       );
     },
-  };
+  }),
+  '@/app/(protected)/admin/members/add-member-dialog': () => ({
+    AddMemberDialog: ({
+      open,
+      onOpenChange,
+      defaultStatus,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      defaultStatus: string;
+    }) => (
+      <div>
+        <span data-testid="add-member-dialog-state">{open ? 'open' : 'closed'}</span>
+        <span data-testid="add-member-default-status">{defaultStatus}</span>
+        <button type="button" onClick={() => onOpenChange(false)}>
+          close-add-member-dialog
+        </button>
+      </div>
+    ),
+  }),
 });
 
-vi.mock('@/app/(protected)/admin/members/add-member-dialog', () => ({
-  AddMemberDialog: ({
-    open,
-    onOpenChange,
-    defaultStatus,
-  }: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    defaultStatus: string;
-  }) => (
-    <div>
-      <span data-testid="add-member-dialog-state">{open ? 'open' : 'closed'}</span>
-      <span data-testid="add-member-default-status">{defaultStatus}</span>
-      <button type="button" onClick={() => onOpenChange(false)}>
-        close-add-member-dialog
-      </button>
-    </div>
-  ),
-}));
+const { default: ProspectsPage } = loadIsolatedModule<{ default: typeof ProspectsPageType }>(
+  cjsRequire,
+  '@/app/(protected)/admin/prospects/page',
+  ['default'],
+);
+
+function requireElement(element: HTMLElement | undefined, label: string): HTMLElement {
+  if (!element) {
+    throw new Error(`Expected element: ${label}`);
+  }
+  return element;
+}
 
 function baseMembers(): Member[] {
   return [
@@ -357,7 +367,9 @@ describe('ProspectsPage interactions', () => {
     expect(screen.getByText('Nom')).toBeTruthy();
     expect(screen.getByText('2 prospects')).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Qualification' })[0]);
+    fireEvent.click(
+      requireElement(screen.getAllByRole('button', { name: 'Qualification' })[0], 'Qualification button'),
+    );
     expect(screen.getByText('Filtré: Qualification')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /réinitialiser/i }));
@@ -370,8 +382,10 @@ describe('ProspectsPage interactions', () => {
     const tableToggleButton = screen.getByTitle('Vue tableau');
     fireEvent.click(tableToggleButton);
 
-    const firstProspectRow = screen.getAllByRole('row')[1];
-    fireEvent.click(within(firstProspectRow).getAllByRole('button', { name: 'Signé' })[0]);
+    const firstProspectRow = requireElement(screen.getAllByRole('row')[1], 'first prospect row');
+    fireEvent.click(
+      requireElement(within(firstProspectRow).getAllByRole('button', { name: 'Signé' })[0], 'Signé button'),
+    );
 
     await waitFor(() => {
       expect(mocks.patch).toHaveBeenCalledWith(
@@ -395,8 +409,10 @@ describe('ProspectsPage interactions', () => {
     const tableToggleButton = screen.getByTitle('Vue tableau');
     fireEvent.click(tableToggleButton);
 
-    const firstProspectRow = screen.getAllByRole('row')[1];
-    fireEvent.click(within(firstProspectRow).getAllByRole('button', { name: 'R2' })[0]);
+    const firstProspectRow = requireElement(screen.getAllByRole('row')[1], 'first prospect row');
+    fireEvent.click(
+      requireElement(within(firstProspectRow).getAllByRole('button', { name: 'R2' })[0], 'R2 button'),
+    );
 
     await waitFor(() => {
       expect(mocks.toast).toHaveBeenCalledWith({
@@ -414,7 +430,10 @@ describe('ProspectsPage interactions', () => {
 
     expect(screen.getByRole('button', { name: 'owner-only@example.com' })).toBeTruthy();
 
-    const searchInput = screen.getByPlaceholderText('Rechercher un prospect...') as HTMLInputElement;
+    const searchInput = screen.getByPlaceholderText('Rechercher un prospect...');
+    if (!(searchInput instanceof HTMLInputElement)) {
+      throw new Error('Expected HTMLInputElement for prospect search');
+    }
     fireEvent.change(searchInput, { target: { value: 'Martin' } });
     expect(searchInput.value).toBe('Martin');
   });

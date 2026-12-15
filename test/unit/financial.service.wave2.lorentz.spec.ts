@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error?: Error };
 type SubscriptionTypePayload = {
@@ -12,7 +12,7 @@ type SubscriptionTypePayload = {
 };
 
 type StorageMock = {
-  createSubscriptionType: ReturnType<typeof vi.fn<[unknown], Promise<FailureResult>>>;
+  createSubscriptionType: ReturnType<typeof vi.fn<(arg0: unknown) => Promise<FailureResult>>>;
 };
 
 describe('FinancialService wave2 lorentz - createSubscriptionType fallback branch', () => {
@@ -24,9 +24,7 @@ describe('FinancialService wave2 lorentz - createSubscriptionType fallback branc
       createSubscriptionType: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -41,7 +39,7 @@ describe('FinancialService wave2 lorentz - createSubscriptionType fallback branc
 
     storageMock.createSubscriptionType.mockResolvedValue({ success: false });
 
-    await expect(service.createSubscriptionType(payload)).rejects.toThrow(BadRequestException);
-    await expect(service.createSubscriptionType(payload)).rejects.toThrow('Unknown error');
+    await expectRejection(service.createSubscriptionType(payload), BadRequestException);
+    await expectRejection(service.createSubscriptionType(payload), 'Unknown error');
   });
 });

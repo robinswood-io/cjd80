@@ -3,7 +3,17 @@
 import fs from "fs";
 import path from "path";
 import { randomUUID } from "crypto";
-import { cursorConversationStorageService } from "../server/services/CursorConversationStorageService";
+
+const cursorConversationStorageService = {
+  async getStoredConversations(_opts: { limit: number }): Promise<{
+    conversations: Array<{ topics?: string[]; hasErrors?: boolean; hasSolutions?: boolean; projectPath?: string }>;
+  }> {
+    return { conversations: [] };
+  },
+  cleanup(): void {
+    // Service legacy supprimé lors du nettoyage Express
+  },
+};
 
 const DOCS_DIR = path.join(process.cwd(), "docs");
 const TASKS_FILE = path.join(DOCS_DIR, "AGENT_TASKS_QUEUE.json");
@@ -13,18 +23,18 @@ const FEEDBACK_FILE = path.join(DOCS_DIR, "AGENT_AUTOMATED_FEEDBACK.md");
 interface TaskEntry {
   id: string;
   title: string;
-  description?: string;
-  projectPath?: string | null;
+  description?: string | undefined;
+  projectPath?: string | null | undefined;
   role: string;
   priority: string;
   status: string;
   createdAt: string;
   updatedAt: string;
-  completedAt?: string;
-  dueAt?: string | null;
-  slaHours?: number | null;
-  dependencies?: string[];
-  labels?: string[];
+  completedAt?: string | undefined;
+  dueAt?: string | null | undefined;
+  slaHours?: number | null | undefined;
+  dependencies?: string[] | undefined;
+  labels?: string[] | undefined;
 }
 
 interface FeedbackItem {
@@ -37,9 +47,64 @@ interface FeedbackItem {
   labels?: string[];
 }
 
-function loadJson<T>(filePath: string, fallback: T): T {
+interface TasksQueueFile {
+  version: string;
+  lastUpdated: string;
+  queue: TaskEntry[];
+  metadata: ReturnType<typeof recalcMetadata>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readTasksQueueFile(filePath: string, fallback: TasksQueueFile): TasksQueueFile {
   if (!fs.existsSync(filePath)) return fallback;
-  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
+  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  if (!isRecord(raw) || !Array.isArray(raw["queue"])) return fallback;
+  const queue: TaskEntry[] = raw["queue"]
+    .filter(isRecord)
+    .filter((item): item is Record<string, unknown> & { id: string; title: string } =>
+      typeof item["id"] === "string" && typeof item["title"] === "string",
+    )
+    .map((item) => ({
+      id: item["id"],
+      title: item["title"],
+      description: typeof item["description"] === "string" ? item["description"] : undefined,
+      projectPath: typeof item["projectPath"] === "string" || item["projectPath"] === null ? item["projectPath"] : undefined,
+      role: typeof item["role"] === "string" ? item["role"] : "developer",
+      priority: typeof item["priority"] === "string" ? item["priority"] : "medium",
+      status: typeof item["status"] === "string" ? item["status"] : "pending",
+      createdAt: typeof item["createdAt"] === "string" ? item["createdAt"] : new Date().toISOString(),
+      updatedAt: typeof item["updatedAt"] === "string" ? item["updatedAt"] : new Date().toISOString(),
+      completedAt: typeof item["completedAt"] === "string" ? item["completedAt"] : undefined,
+      dueAt: typeof item["dueAt"] === "string" || item["dueAt"] === null ? item["dueAt"] : undefined,
+      slaHours: typeof item["slaHours"] === "number" || item["slaHours"] === null ? item["slaHours"] : undefined,
+      dependencies: Array.isArray(item["dependencies"])
+        ? item["dependencies"].filter((d: unknown): d is string => typeof d === "string")
+        : undefined,
+      labels: Array.isArray(item["labels"])
+        ? item["labels"].filter((l: unknown): l is string => typeof l === "string")
+        : undefined,
+    }));
+  return {
+    version: typeof raw["version"] === "string" ? raw["version"] : fallback.version,
+    lastUpdated: typeof raw["lastUpdated"] === "string" ? raw["lastUpdated"] : fallback.lastUpdated,
+    queue,
+    metadata: recalcMetadata(queue),
+  };
+}
+
+function readEventsArray(filePath: string): Array<{ type: string; role?: string; detail?: string; timestamp?: string }> {
+  if (!fs.existsSync(filePath)) return [];
+  const raw: unknown = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  if (!isRecord(raw) || !Array.isArray(raw["events"])) return [];
+  return raw["events"].filter(isRecord).map((evt) => ({
+    type: typeof evt["type"] === "string" ? evt["type"] : "",
+    ...(typeof evt["role"] === "string" ? { role: evt["role"] } : {}),
+    ...(typeof evt["detail"] === "string" ? { detail: evt["detail"] } : {}),
+    ...(typeof evt["timestamp"] === "string" ? { timestamp: evt["timestamp"] } : {}),
+  }));
 }
 
 function saveJson(filePath: string, data: unknown) {
@@ -85,8 +150,8 @@ function recalcMetadata(queue: TaskEntry[]) {
   };
 }
 
-function ensureTask(queueData: unknown, item: FeedbackItem) {
-  if (queueData.queue.some((task: TaskEntry) => task.title === item.title)) {
+function ensureTask(queueData: TasksQueueFile, item: FeedbackItem) {
+  if (queueData.queue.some((task) => task.title === item.title)) {
     return;
   }
   const now = new Date().toISOString();
@@ -94,7 +159,7 @@ function ensureTask(queueData: unknown, item: FeedbackItem) {
     id: `task-${randomUUID()}`,
     title: item.title,
     description: item.detail,
-    role: (item.recommendedRole as TaskEntry["role"]) ?? "architect",
+    role: item.recommendedRole || "architect",
     priority: item.severity === "high" ? "high" : item.severity === "medium" ? "medium" : "low",
     status: "pending",
     createdAt: now,
@@ -108,11 +173,9 @@ function ensureTask(queueData: unknown, item: FeedbackItem) {
 
 async function collectFeedback(): Promise<FeedbackItem[]> {
   const feedback: FeedbackItem[] = [];
-  const events = loadJson<{
-    events: Array<{ type: string; role?: string; detail?: string; timestamp?: string }>;
-  }>(EVENTS_FILE, { events: [] });
+  const rawEvents = readEventsArray(EVENTS_FILE);
   const last7Days = Date.now() - 7 * 24 * 3600 * 1000;
-  const recentEvents = events.events.filter((evt) => {
+  const recentEvents = rawEvents.filter((evt) => {
     if (!evt.timestamp) return false;
     return new Date(evt.timestamp).getTime() >= last7Days;
   });
@@ -182,7 +245,7 @@ async function collectFeedback(): Promise<FeedbackItem[]> {
 
 async function main() {
   const feedbackItems = await collectFeedback();
-  const queueData = loadJson<unknown>(TASKS_FILE, {
+  const queueData = readTasksQueueFile(TASKS_FILE, {
     version: "2.0.0",
     lastUpdated: new Date().toISOString(),
     queue: [],
@@ -192,7 +255,7 @@ async function main() {
   for (const item of feedbackItems) {
     ensureTask(queueData, item);
   }
-  queueData.metadata = recalcMetadata(queueData.queue as TaskEntry[]);
+  queueData.metadata = recalcMetadata(queueData.queue);
   queueData.lastUpdated = new Date().toISOString();
   saveJson(TASKS_FILE, queueData);
 
@@ -215,4 +278,4 @@ async function main() {
   console.log(`✅ Feedback généré (${feedbackItems.length} proposition(s))`);
 }
 
-main();
+void main();

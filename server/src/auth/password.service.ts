@@ -17,7 +17,7 @@ export class PasswordService {
       return hash;
     } catch (error) {
       logger.error('[PasswordService] Erreur lors du hashage', { error });
-      throw new Error('Erreur lors du hashage du mot de passe');
+      throw new Error('Erreur lors du hashage du mot de passe', { cause: error });
     }
   }
 

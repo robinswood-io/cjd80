@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import { api, queryKeys, type PaginatedResponse } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,16 +15,8 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Plus, Pencil, Trash2, Check, Clock, AlertCircle } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Check, AlertCircle } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -33,89 +25,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { MemberSearchSelect } from '@/components/ui/member-search-select';
-
-interface Member {
-  email: string;
-  firstName: string;
-  lastName: string;
-  company?: string;
-  status: string;
-}
-
-interface MemberTask {
-  id: string;
-  memberEmail: string;
-  title: string;
-  description?: string;
-  taskType: 'call' | 'email' | 'meeting' | 'custom';
-  status: 'todo' | 'in_progress' | 'completed' | 'cancelled';
-  dueDate?: string;
-  assignedTo?: string;
-  createdBy?: string;
-  createdAt?: string;
-  updatedAt?: string;
-}
-
-interface CreateTaskFormData {
-  memberEmail: string;
-  taskType: 'call' | 'email' | 'meeting' | 'custom';
-  dueDate?: string;
-  dueTime?: string;
-  description?: string;
-}
-
-interface EditTaskFormData {
-  title?: string;
-  description?: string;
-  taskType?: 'call' | 'email' | 'meeting' | 'custom';
-  status?: 'todo' | 'in_progress' | 'completed' | 'cancelled';
-  dueDate?: string;
-}
-
-const statusLabels: Record<MemberTask['status'], string> = {
-  'todo': 'À faire',
-  'in_progress': 'En cours',
-  'completed': 'Complété',
-  'cancelled': 'Annulé',
-};
-
-const statusColors: Record<MemberTask['status'], string> = {
-  'todo': 'bg-warning-light text-warning-dark border-warning',
-  'in_progress': 'bg-info-light text-info-dark border-info',
-  'completed': 'bg-success/10 text-success-dark border-success/30',
-  'cancelled': 'bg-gray-50 text-gray-900 border-gray-200',
-};
-
-const taskTypeLabels: Record<MemberTask['taskType'], string> = {
-  'call': 'Appel',
-  'email': 'Email',
-  'meeting': 'Réunion',
-  'custom': 'Autre',
-};
-
-type StatusFilter = 'all' | MemberTask['status'];
-type TaskTypeFilter = 'all' | MemberTask['taskType'];
-
-const statusFilterValues: readonly StatusFilter[] = ['all', 'todo', 'in_progress', 'completed', 'cancelled'];
-const taskTypeFilterValues: readonly TaskTypeFilter[] = ['all', 'call', 'email', 'meeting', 'custom'];
-
-function toStatusFilter(value: string): StatusFilter {
-  return statusFilterValues.includes(value as StatusFilter) ? (value as StatusFilter) : 'all';
-}
-
-function toTaskTypeFilter(value: string): TaskTypeFilter {
-  return taskTypeFilterValues.includes(value as TaskTypeFilter) ? (value as TaskTypeFilter) : 'all';
-}
-
-function toTaskStatus(value: string): MemberTask['status'] {
-  return value === 'todo' || value === 'in_progress' || value === 'completed' || value === 'cancelled' ? value : 'todo';
-}
-
-function toTaskType(value: string): MemberTask['taskType'] {
-  return value === 'call' || value === 'email' || value === 'meeting' || value === 'custom' ? value : 'call';
-}
+import { TaskDialogs } from './_components/TaskDialogs';
+import {
+  statusColors,
+  statusLabels,
+  taskTypeLabels,
+  toStatusFilter,
+  toTaskTypeFilter,
+  type CreateTaskFormData,
+  type EditTaskFormData,
+  type Member,
+  type MemberTask,
+  type StatusFilter,
+  type TaskTypeFilter,
+} from './_components/tasks-types';
 
 /**
  * Page Gestion Tâches Membres
@@ -123,7 +46,7 @@ function toTaskType(value: string): MemberTask['taskType'] {
  */
 export default function AdminMemberTasksPage() {
   const { toast } = useToast();
-  const queryClient = useQueryClient();
+  const [nowMs] = useState(() => Date.now());
 
   // État local
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -161,12 +84,12 @@ export default function AdminMemberTasksPage() {
   });
 
   // Récupérer les tâches pour chaque membre
-  const allMembers = membersData?.data || [];
+  const allMembers = useMemo(() => membersData?.data ?? [], [membersData]);
   const [allTasks, setAllTasks] = useState<MemberTask[]>([]);
   const [tasksLoading, setTasksLoading] = useState(true);
 
   // Charger les tâches de tous les membres
-  const loadAllTasks = async () => {
+  const loadAllTasks = useCallback(async () => {
     setTasksLoading(true);
     try {
       // Fetch tasks in PARALLEL instead of sequential to prevent DB pool exhaustion
@@ -174,7 +97,7 @@ export default function AdminMemberTasksPage() {
         allMembers.map(member =>
           api.get<{ success: boolean; data: MemberTask[] }>(
             `/api/admin/members/${encodeURIComponent(member.email)}/tasks`
-          ).catch(error => {
+          ).catch((error: unknown) => {
             console.error(`Erreur lors du chargement des tâches de ${member.email}:`, error);
             return { data: [] };  // Graceful fallback
           })
@@ -195,14 +118,16 @@ export default function AdminMemberTasksPage() {
     } finally {
       setTasksLoading(false);
     }
-  };
+  }, [allMembers, toast]);
 
   // Charger les tâches quand les membres sont chargés
   useEffect(() => {
     if (allMembers.length > 0) {
-      loadAllTasks();
+      queueMicrotask(() => {
+        void loadAllTasks();
+      });
     }
-  }, [allMembers.length]);
+  }, [allMembers.length, loadAllTasks]);
 
   // Mutation pour créer une tâche
   const createMutation = useMutation({
@@ -227,7 +152,7 @@ export default function AdminMemberTasksPage() {
         title: 'Tâche créée',
         description: 'La tâche a été créée avec succès',
       });
-      loadAllTasks();
+      void loadAllTasks();
       setCreateDialogOpen(false);
       setCreateFormData({
         memberEmail: '',
@@ -263,7 +188,7 @@ export default function AdminMemberTasksPage() {
         title: 'Tâche modifiée',
         description: 'La tâche a été modifiée avec succès',
       });
-      loadAllTasks();
+      void loadAllTasks();
       setEditDialogOpen(false);
       setSelectedTask(null);
     },
@@ -284,7 +209,7 @@ export default function AdminMemberTasksPage() {
         title: 'Tâche supprimée',
         description: 'La tâche a été supprimée avec succès',
       });
-      loadAllTasks();
+      void loadAllTasks();
     },
     onError: (error: Error) => {
       toast({
@@ -304,7 +229,7 @@ export default function AdminMemberTasksPage() {
         title: 'Tâche complétée',
         description: 'La tâche a été marquée comme complétée',
       });
-      loadAllTasks();
+      void loadAllTasks();
     },
     onError: (error: Error) => {
       toast({
@@ -350,10 +275,10 @@ export default function AdminMemberTasksPage() {
     setSelectedTask(task);
     setEditFormData({
       title: task.title,
-      description: task.description,
+      description: task.description ?? '',
       taskType: task.taskType,
       status: task.status,
-      dueDate: task.dueDate ? task.dueDate.split('T')[0] : '',
+      dueDate: task.dueDate ? (task.dueDate.split('T')[0] ?? '') : '',
     });
     setEditDialogOpen(true);
   };
@@ -519,8 +444,8 @@ export default function AdminMemberTasksPage() {
                 filteredTasks.map((task) => {
                   const dueDate = task.dueDate ? new Date(task.dueDate) : null;
                   const isOverdue =
-                    dueDate &&
-                    dueDate < new Date() &&
+                    dueDate !== null &&
+                    dueDate.getTime() < nowMs &&
                     task.status !== 'completed' &&
                     task.status !== 'cancelled';
 
@@ -619,248 +544,24 @@ export default function AdminMemberTasksPage() {
         </CardContent>
       </Card>
 
-      {/* Dialog Créer une tâche */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>Créer une tâche</DialogTitle>
-            <DialogDescription>
-              Créez une nouvelle tâche de suivi pour un membre
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {/* Membre */}
-            <div className="space-y-2">
-              <Label>Membre *</Label>
-              <MemberSearchSelect
-                value={createFormData.memberEmail}
-                onValueChange={(value) =>
-                  setCreateFormData((prev) => ({ ...prev, memberEmail: value }))
-                }
-                members={allMembers}
-                placeholder="Rechercher un membre..."
-              />
-            </div>
-
-            {/* Type de tâche */}
-            <div className="space-y-2">
-              <Label htmlFor="create-taskType">Type de tâche</Label>
-              <Select
-                value={createFormData.taskType}
-                onValueChange={(value) =>
-                  setCreateFormData((prev) => ({ ...prev, taskType: value as MemberTask['taskType'] }))
-                }
-              >
-                <SelectTrigger id="create-taskType">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="call">Appel</SelectItem>
-                  <SelectItem value="email">Email</SelectItem>
-                  <SelectItem value="meeting">Réunion</SelectItem>
-                  <SelectItem value="custom">Autre</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Date + Heure */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="create-dueDate">Date</Label>
-                <Input
-                  id="create-dueDate"
-                  type="date"
-                  value={createFormData.dueDate}
-                  onChange={(e) =>
-                    setCreateFormData((prev) => ({ ...prev, dueDate: e.target.value }))
-                  }
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="create-dueTime">Heure</Label>
-                <Input
-                  id="create-dueTime"
-                  type="time"
-                  value={createFormData.dueTime}
-                  onChange={(e) =>
-                    setCreateFormData((prev) => ({ ...prev, dueTime: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-
-            {/* Description */}
-            <div className="space-y-2">
-              <Label htmlFor="create-description">Description</Label>
-              <Textarea
-                id="create-description"
-                placeholder="Détails supplémentaires..."
-                value={createFormData.description}
-                onChange={(e) =>
-                  setCreateFormData((prev) => ({ ...prev, description: e.target.value }))
-                }
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={handleCloseCreateDialog}
-              disabled={createMutation.isPending}
-            >
-              Annuler
-            </Button>
-            <Button onClick={handleSaveCreate} disabled={createMutation.isPending}>
-              {createMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Création...
-                </>
-              ) : (
-                'Créer'
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog Modifier une tâche */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>Modifier la tâche</DialogTitle>
-            <DialogDescription>
-              Mettez à jour les informations de la tâche
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedTask && (
-            <div className="space-y-4">
-              {/* Membre (non modifiable) */}
-              <div className="space-y-2">
-                <Label>Membre</Label>
-                <div className="flex items-center gap-2 p-3 bg-muted rounded-lg">
-                  <div>
-                    <div className="text-sm font-medium">
-                      {allMembers.find((m) => m.email === selectedTask.memberEmail)
-                        ? `${
-                            allMembers.find((m) => m.email === selectedTask.memberEmail)?.firstName
-                          } ${allMembers.find((m) => m.email === selectedTask.memberEmail)?.lastName}`
-                        : selectedTask.memberEmail}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {selectedTask.memberEmail}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Titre */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-title">Titre</Label>
-                <Input
-                  id="edit-title"
-                  placeholder="Titre de la tâche"
-                  value={editFormData.title}
-                  onChange={(e) =>
-                    setEditFormData((prev) => ({ ...prev, title: e.target.value }))
-                  }
-                />
-              </div>
-
-              {/* Description */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-description">Description</Label>
-                <Textarea
-                  id="edit-description"
-                  placeholder="Détails supplémentaires..."
-                  value={editFormData.description}
-                  onChange={(e) =>
-                    setEditFormData((prev) => ({ ...prev, description: e.target.value }))
-                  }
-                />
-              </div>
-
-              {/* Type de tâche */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-taskType">Type de tâche</Label>
-                <Select
-                  value={editFormData.taskType}
-                  onValueChange={(value) =>
-                    setEditFormData((prev) => ({ ...prev, taskType: toTaskType(value) }))
-                  }
-                >
-                  <SelectTrigger id="edit-taskType">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="call">Appel</SelectItem>
-                    <SelectItem value="email">Email</SelectItem>
-                    <SelectItem value="meeting">Réunion</SelectItem>
-                    <SelectItem value="custom">Autre</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Statut */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-status">Statut</Label>
-                <Select
-                  value={editFormData.status}
-                  onValueChange={(value) =>
-                    setEditFormData((prev) => ({ ...prev, status: toTaskStatus(value) }))
-                  }
-                >
-                  <SelectTrigger id="edit-status">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todo">À faire</SelectItem>
-                    <SelectItem value="in_progress">En cours</SelectItem>
-                    <SelectItem value="completed">Complété</SelectItem>
-                    <SelectItem value="cancelled">Annulé</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Échéance */}
-              <div className="space-y-2">
-                <Label htmlFor="edit-dueDate">Échéance</Label>
-                <Input
-                  id="edit-dueDate"
-                  type="date"
-                  value={editFormData.dueDate}
-                  onChange={(e) =>
-                    setEditFormData((prev) => ({ ...prev, dueDate: e.target.value }))
-                  }
-                />
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={handleCloseEditDialog}
-              disabled={updateMutation.isPending}
-            >
-              Annuler
-            </Button>
-            <Button onClick={handleSaveEdit} disabled={updateMutation.isPending}>
-              {updateMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Mise à jour...
-                </>
-              ) : (
-                'Enregistrer'
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TaskDialogs
+        allMembers={allMembers}
+        createDialogOpen={createDialogOpen}
+        setCreateDialogOpen={setCreateDialogOpen}
+        createFormData={createFormData}
+        setCreateFormData={setCreateFormData}
+        onCloseCreate={handleCloseCreateDialog}
+        onSaveCreate={handleSaveCreate}
+        isCreating={createMutation.isPending}
+        editDialogOpen={editDialogOpen}
+        setEditDialogOpen={setEditDialogOpen}
+        selectedTask={selectedTask}
+        editFormData={editFormData}
+        setEditFormData={setEditFormData}
+        onCloseEdit={handleCloseEditDialog}
+        onSaveEdit={handleSaveEdit}
+        isUpdating={updateMutation.isPending}
+      />
     </div>
   );
 }

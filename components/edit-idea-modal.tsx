@@ -28,22 +28,22 @@ export default function EditIdeaModal({ open, onOpenChange, idea }: EditIdeaModa
 
   // Mettre à jour les états quand l'idée change ou le modal s'ouvre
   useEffect(() => {
-    if (open && idea) {
-      setTitle(idea.title || "");
-      setDescription(idea.description || "");
-      setProposedBy(idea.proposedBy || "");
-      setProposedByEmail(idea.proposedByEmail || "");
-      // Format date for datetime-local input (remove seconds and timezone)
-      const formattedDate = idea.createdAt ? new Date(idea.createdAt).toISOString().slice(0, 16) : "";
-      setCreatedAt(formattedDate);
-    } else if (!open) {
-      // Réinitialiser les champs quand le modal se ferme
-      setTitle("");
-      setDescription("");
-      setProposedBy("");
-      setProposedByEmail("");
-      setCreatedAt("");
-    }
+    queueMicrotask(() => {
+      if (open && idea) {
+        setTitle(idea.title || "");
+        setDescription(idea.description || "");
+        setProposedBy(idea.proposedBy || "");
+        setProposedByEmail(idea.proposedByEmail || "");
+        const formattedDate = idea.createdAt ? new Date(idea.createdAt).toISOString().slice(0, 16) : "";
+        setCreatedAt(formattedDate);
+      } else if (!open) {
+        setTitle("");
+        setDescription("");
+        setProposedBy("");
+        setProposedByEmail("");
+        setCreatedAt("");
+      }
+    });
   }, [open, idea]);
 
   const updateIdeaMutation = useMutation({
@@ -59,15 +59,25 @@ export default function EditIdeaModal({ open, onOpenChange, idea }: EditIdeaModa
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || "Erreur lors de la mise à jour");
+        const error: unknown = await response.json();
+        const message =
+          typeof error === "object" &&
+          error !== null &&
+          !Array.isArray(error) &&
+          "message" in error &&
+          typeof error.message === "string" &&
+          error.message.length > 0
+            ? error.message
+            : "Erreur lors de la mise à jour";
+        throw new Error(message);
       }
 
-      return response.json();
+      const result: unknown = await response.json();
+      return result;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/ideas"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/ideas"] });
       toast({
         title: "✅ Idée modifiée",
         description: "L'idée a été mise à jour avec succès",
@@ -101,7 +111,7 @@ export default function EditIdeaModal({ open, onOpenChange, idea }: EditIdeaModa
       description: description.trim() || null,
       proposedBy: proposedBy.trim(),
       proposedByEmail: proposedByEmail.trim(),
-      createdAt: createdAt ? new Date(createdAt).toISOString() : undefined,
+      ...(createdAt ? { createdAt: new Date(createdAt).toISOString() } : {}),
     });
   };
 

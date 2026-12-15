@@ -1,12 +1,8 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
-type DrizzleArg = { logger?: false | { logQuery: (query: string, params: unknown) => void } };
-type DrizzleModule = { drizzle: ReturnType<typeof vi.fn<[DrizzleArg], unknown>> };
-
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
-type CjsModule = { id: string; filename: string; loaded: boolean; children: unknown[]; paths: string[]; exports: unknown };
 
 class MockPool {
   public totalCount: number;
@@ -30,7 +26,7 @@ class MockPool {
   }
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -44,19 +40,18 @@ const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilien
 const injectedPaths = [dbModulePath, neonModulePath, pgModulePath, drizzleNeonModulePath, drizzlePgModulePath, wsModulePath, schemaModulePath, loggerModulePath, resilienceModulePath] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? { id: modulePath, filename: modulePath, loaded: true, children: [], paths: [] }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function cleanupHarness(): void {
   injectedPaths.forEach((modulePath) => {
     delete cjsRequire.cache[modulePath];
   });
-  delete process.env.DATABASE_URL;
-  delete process.env.NODE_ENV;
+  unstubAllEnvs();
 }
 
 describe('server/db.js iteration129 neon drizzle logger callback', () => {
@@ -66,8 +61,8 @@ describe('server/db.js iteration129 neon drizzle logger callback', () => {
   });
 
   it('executes neon drizzle logQuery callback and logs query prefix', () => {
-    process.env.DATABASE_URL = 'postgresql://user:pass@cluster.neon.tech/appdb';
-    process.env.NODE_ENV = 'development';
+    stubEnv('DATABASE_URL', 'postgresql://user:pass@cluster.neon.tech/appdb');
+    stubEnv('NODE_ENV', 'development');
 
     class NeonPoolMock extends MockPool {
       public constructor(options: Record<string, unknown>) {
@@ -79,9 +74,12 @@ describe('server/db.js iteration129 neon drizzle logger callback', () => {
     const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(process, 'on').mockImplementation(() => process);
 
+    const drizzleNeonMock = vi.fn(
+      (_config: { logger?: false | { logQuery: (query: string, params: unknown) => void } }) => ({ mode: 'neon' }),
+    );
     setCjsMock(neonModulePath, { neonConfig: {}, Pool: NeonPoolMock });
     setCjsMock(pgModulePath, { Pool: PgPoolMock });
-    setCjsMock(drizzleNeonModulePath, { drizzle: vi.fn(() => ({ mode: 'neon' })) });
+    setCjsMock(drizzleNeonModulePath, { drizzle: drizzleNeonMock });
     setCjsMock(drizzlePgModulePath, { drizzle: vi.fn(() => ({ mode: 'pg' })) });
     setCjsMock(wsModulePath, { __esModule: true, default: { kind: 'ws' } });
     setCjsMock(schemaModulePath, {});
@@ -95,11 +93,10 @@ describe('server/db.js iteration129 neon drizzle logger callback', () => {
     delete cjsRequire.cache[dbModulePath];
     cjsRequire(dbModulePath);
 
-    const neonDrizzle = cjsRequire('drizzle-orm/neon-serverless') as DrizzleModule;
-    const arg = neonDrizzle.drizzle.mock.calls[0]?.[0];
-    const logger = arg.logger as { logQuery: (query: string, params: unknown) => void };
-
-    logger.logQuery('select id from admins', []);
+    const arg = drizzleNeonMock.mock.calls[0]?.[0];
+    if (arg && typeof arg.logger === 'object') {
+      arg.logger.logQuery('select id from admins', []);
+    }
 
     expect(consoleLogSpy).toHaveBeenCalledWith('[DB Query] select id from admins...');
   });

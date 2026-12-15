@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -20,9 +20,7 @@ describe('server/db.js wave17 zeno branch coverage', () => {
     expect(setup.drizzlePgMock).toHaveBeenCalledTimes(1);
     expect(setup.drizzleNeonMock).not.toHaveBeenCalled();
 
-    const drizzleConfig = setup.drizzlePgMock.mock.calls[0]?.[0] as
-      | { client: unknown; schema: unknown; logger: unknown }
-      | undefined;
+    const drizzleConfig = setup.drizzlePgMock.mock.calls[0]?.[0];
 
     expect(drizzleConfig?.client).toBe(setup.pgPools[0]);
     expect(drizzleConfig?.logger).toBe(false);

@@ -1,25 +1,25 @@
-import { describe, expect, it } from 'vitest';
-
+import { describe, expect, it } from 'bun:test';
 import {
   createNewEventEmailTemplate,
   createNewIdeaEmailTemplate,
   createNewLoanItemEmailTemplate,
   createNewMemberProposalEmailTemplate,
   createTestEmailTemplate,
-} from '../../../server/email-templates.js';
+} from '../../../server/email-templates';
+import { makeEventRow, makeIdeaRow, makeLoanItemRow } from '../../utils/schema-fixtures';
 
 describe('server/email-templates.js - iteration 16', () => {
   it('renders idea template with optional fields and newline formatting', () => {
     const tpl = createNewIdeaEmailTemplate(
-      {
+      makeIdeaRow({
         title: 'Idée A',
         description: 'Ligne 1\nLigne 2',
         proposedByEmail: 'idea@example.com',
         status: 'pending',
-        deadline: '2026-05-10T10:00:00.000Z',
-      },
+        deadline: new Date('2026-05-10T10:00:00.000Z'),
+      }),
       'Alice',
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(tpl.subject).toContain('Nouvelle idée : Idée A');
@@ -30,24 +30,24 @@ describe('server/email-templates.js - iteration 16', () => {
 
   it('renders event template with and without optional fields', () => {
     const full = createNewEventEmailTemplate(
-      {
+      makeEventRow({
         title: 'Événement A',
         description: 'Desc\nEvent',
-        date: '2026-06-01T12:30:00.000Z',
+        date: new Date('2026-06-01T12:30:00.000Z'),
         location: 'Paris',
         maxParticipants: 42,
-      },
+      }),
       'Bob',
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     const minimal = createNewEventEmailTemplate(
-      {
+      makeEventRow({
         title: 'Événement B',
-        date: '2026-06-02T12:30:00.000Z',
-      },
+        date: new Date('2026-06-02T12:30:00.000Z'),
+      }),
       'Bob',
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(full.subject).toContain('Nouvel événement');
@@ -68,7 +68,7 @@ describe('server/email-templates.js - iteration 16', () => {
         proposedBy: 'Claire',
         notes: 'Note 1\nNote 2',
       },
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     const withoutOptional = createNewMemberProposalEmailTemplate(
@@ -78,7 +78,7 @@ describe('server/email-templates.js - iteration 16', () => {
         email: 'pm@example.com',
         proposedBy: 'Claire',
       },
-      { adminDashboardUrl: 'https://admin.example.com' },
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(withOptional.subject).toContain('Nouveau membre proposé');
@@ -94,14 +94,14 @@ describe('server/email-templates.js - iteration 16', () => {
 
   it('renders loan item template with description branch and contact values', () => {
     const tpl = createNewLoanItemEmailTemplate(
-      {
+      makeLoanItemRow({
         title: 'Projecteur',
         description: 'Bon état\n4K',
         lenderName: 'Marc',
         proposedBy: 'Sophie',
         proposedByEmail: 'sophie@example.com',
-      },
-      { adminDashboardUrl: 'https://admin.example.com' },
+      }),
+      { baseUrl: 'https://example.com', adminDashboardUrl: 'https://admin.example.com' },
     );
 
     expect(tpl.subject).toContain('Nouveau matériel proposé au prêt');

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { createStorage, resetStorageTestState } from './storage.test-helpers';
 
 describe('server/storage.js iteration 93', () => {
@@ -11,7 +11,13 @@ describe('server/storage.js iteration 93', () => {
 
     vi.spyOn(storage, 'getFeatureConfigByKey').mockResolvedValue({
       success: true,
-      data: { featureKey: 'f93', enabled: false },
+      data: {
+        id: 93,
+        featureKey: 'f93',
+        enabled: false,
+        updatedBy: null,
+        updatedAt: new Date(),
+      },
     });
 
     const result = await storage.isFeatureEnabled('f93');

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -16,12 +16,8 @@ describe('server/db.js wave48 zeno branch coverage', () => {
       nodeEnv: 'testing',
     });
     const failure = new Error('term-close-fail');
-    setup.pgPools[0].end.mockRejectedValueOnce(failure);
-
-    const processOnMock = vi.mocked(process.on);
-    const sigtermHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGTERM')?.[1] as
-      | (() => Promise<void>)
-      | undefined;
+    setup.pgPools[0]?.end.mockRejectedValueOnce(failure);
+    const sigtermHandler = setup.getSignalHandler('SIGTERM');
 
     await sigtermHandler?.();
 

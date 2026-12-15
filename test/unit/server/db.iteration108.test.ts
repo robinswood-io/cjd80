@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration108 closePool catch path', () => {
@@ -14,11 +14,10 @@ describe('server/db.js iteration108 closePool catch path', () => {
     });
 
     setup.pgPools[0]?.end.mockRejectedValueOnce(new Error('end-failed'));
-    const processOnMock = vi.mocked(process.on);
-    const sigtermHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGTERM')?.[1];
+    const sigtermHandler = setup.getSignalHandler('SIGTERM');
 
     expect(typeof sigtermHandler).toBe('function');
-    await (sigtermHandler as () => Promise<void>)();
+    await sigtermHandler?.();
     expect(setup.pgPools[0]?.end).toHaveBeenCalledTimes(1);
   });
 });

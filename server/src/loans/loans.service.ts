@@ -28,7 +28,7 @@ export class LoansService {
     const result = await this.storageService.instance.getLoanItems({
       page,
       limit,
-      search,
+      ...(search !== undefined ? { search } : {}),
     });
 
     if (!result.success) {
@@ -81,7 +81,11 @@ export class LoansService {
   // ===== Routes admin =====
 
   async getAllLoanItems(page: number = 1, limit: number = 20, search?: string) {
-    const result = await this.storageService.instance.getAllLoanItems({ page, limit, search });
+    const result = await this.storageService.instance.getAllLoanItems({
+      page,
+      limit,
+      ...(search !== undefined ? { search } : {}),
+    });
 
     if (!result.success) {
       const error = 'error' in result ? result.error : new Error('Unknown error');
@@ -117,7 +121,12 @@ export class LoansService {
   async updateLoanItem(id: string, data: unknown) {
     try {
       const validatedData = updateLoanItemSchema.parse(data);
-      const result = await this.storageService.instance.updateLoanItem(id, validatedData);
+      const result = await this.storageService.instance.updateLoanItem(id, {
+        ...(validatedData.title !== undefined ? { title: validatedData.title } : {}),
+        ...(validatedData.description !== undefined ? { description: validatedData.description } : {}),
+        ...(validatedData.lenderName !== undefined ? { lenderName: validatedData.lenderName } : {}),
+        ...(validatedData.photoUrl !== undefined ? { photoUrl: validatedData.photoUrl } : {}),
+      });
 
       if (!result.success) {
         const error = 'error' in result ? result.error : new Error('Unknown error');
@@ -163,7 +172,7 @@ export class LoansService {
         const urlParts = itemResult.data.photoUrl.split('/');
         const filename = urlParts[urlParts.length - 1];
         if (filename) {
-          await this.minioService.deleteFile('photos', filename).catch((err) => {
+          await this.minioService.deleteFile('photos', filename).catch((err: unknown) => {
             logger.warn('Failed to delete loan item photo from MinIO', { filename, error: err });
           });
         }
@@ -192,7 +201,7 @@ export class LoansService {
         const urlParts = itemResult.data.photoUrl.split('/');
         const oldFilename = urlParts[urlParts.length - 1];
         if (oldFilename) {
-          await this.minioService.deleteFile('photos', oldFilename).catch((err) => {
+          await this.minioService.deleteFile('photos', oldFilename).catch((err: unknown) => {
             logger.warn('Failed to delete old loan item photo', { filename: oldFilename, error: err });
           });
         }
@@ -204,7 +213,7 @@ export class LoansService {
       await this.minioService.uploadFile('photos', filename, buffer, file.mimetype);
 
       // Mettre à jour l'item avec la nouvelle URL
-      const photoUrl = await this.minioService.getPhotoUrl(filename);
+      const photoUrl = this.minioService.getPhotoUrl(filename);
       const updateResult = await this.storageService.instance.updateLoanItem(id, { photoUrl });
 
       if (!updateResult.success) {

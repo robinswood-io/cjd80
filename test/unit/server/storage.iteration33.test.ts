@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeInsertUserInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
 type DbMock = {
   select: ReturnType<typeof vi.fn>;
@@ -18,23 +20,15 @@ type LoggerMock = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 const schemaPath = cjsRequire.resolve('../../../shared/schema.js');
-const schema = cjsRequire(schemaPath) as Record<string, unknown>;
+const schema = loadIsolatedModule<SchemaModule>(cjsRequire, schemaPath, ['admins', 'ideas', 'events']);
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -52,7 +46,7 @@ const loggerMock: LoggerMock = {
 };
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -62,7 +56,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -90,11 +84,9 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
@@ -118,14 +110,14 @@ function selectBuilder(dataByTable: Map<unknown, unknown[]>): {
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
 describe('server/storage.js - iteration 33 financial comparison/report branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -375,7 +367,8 @@ describe('server/storage.js - iteration 33 financial comparison/report branches'
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(admin);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(admin);
     }
   });
 
@@ -388,7 +381,7 @@ describe('server/storage.js - iteration 33 financial comparison/report branches'
       }),
     }));
 
-    const result = await storage.createUser({ email: 'existing@komuno.fr' });
+    const result = await storage.createUser(makeInsertUserInput({ email: 'existing@komuno.fr' }));
 
     expect(result.success).toBe(false);
     expect(mockDb.insert).not.toHaveBeenCalled();
@@ -414,12 +407,13 @@ describe('server/storage.js - iteration 33 financial comparison/report branches'
       }),
     });
 
-    const result = await storage.createUser({ email: 'new@komuno.fr', status: 'pending' });
+    const result = await storage.createUser(makeInsertUserInput({ email: 'new@komuno.fr' }));
 
     expect(result.success).toBe(true);
     expect(mockDb.insert).toHaveBeenCalled();
     if (result.success) {
-      expect(result.data).toEqual(createdAdmin);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(createdAdmin);
     }
   });
 
@@ -440,7 +434,7 @@ describe('server/storage.js - iteration 33 financial comparison/report branches'
       }),
     });
 
-    const result = await storage.createUser({ email: 'broken@komuno.fr' });
+    const result = await storage.createUser(makeInsertUserInput({ email: 'broken@komuno.fr' }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

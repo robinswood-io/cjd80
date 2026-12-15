@@ -1,22 +1,38 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { createIsolatedRequire, expectArrayContaining, expectEqualUnknown, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { createTableRelationsHelpers } from 'drizzle-orm/relations';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
-function executeRelationConfig(relation: { table: unknown; config: (helpers: unknown) => unknown }) {
-  const helpers = createTableRelationsHelpers(relation.table);
-  const relationMap = relation.config(helpers) as Record<string, unknown>;
-  return relationMap;
+function executeRelationConfig(relation: object): Record<string, unknown> {
+  const table: unknown = Reflect.get(relation, 'table');
+  const configFn: unknown = Reflect.get(relation, 'config');
+  if (typeof configFn !== 'function' || typeof table !== 'object' || table === null) {
+    throw new Error('Expected relation with table and config');
+  }
+  const helpers: unknown = Reflect.apply(createTableRelationsHelpers, undefined, [table]);
+  const raw: unknown = Reflect.apply(configFn, relation, [helpers]);
+  if (typeof raw !== 'object' || raw === null) {
+    return {};
+  }
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(raw)) {
+    result[key] = Reflect.get(raw, key);
+  }
+  return result;
 }
 
 describe('shared/schema.js iteration 19 - remaining callback/function coverage', () => {
@@ -37,8 +53,9 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     const updatesConfig = getTableConfig(schema.patronUpdates);
     const proposalsConfig = getTableConfig(schema.ideaPatronProposals);
 
-    expect(ideasConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      ideasConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'ideas_status_idx',
         'ideas_email_idx',
         'ideas_featured_idx',
@@ -46,12 +63,14 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
       ]),
     );
 
-    expect(eventsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining(['events_status_idx', 'events_date_idx', 'events_status_date_idx']),
+    expectEqualUnknown(
+      eventsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining(['events_status_idx', 'events_date_idx', 'events_status_date_idx']),
     );
 
-    expect(loanItemsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      loanItemsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'loan_items_status_idx',
         'loan_items_created_at_idx',
         'loan_items_title_search_idx',
@@ -59,12 +78,14 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
       ]),
     );
 
-    expect(pushSubscriptionsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining(['push_subscriptions_endpoint_idx', 'push_subscriptions_email_idx']),
+    expectEqualUnknown(
+      pushSubscriptionsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining(['push_subscriptions_endpoint_idx', 'push_subscriptions_email_idx']),
     );
 
-    expect(developmentRequestsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      developmentRequestsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'dev_requests_type_idx',
         'dev_requests_status_idx',
         'dev_requests_requested_by_idx',
@@ -72,8 +93,9 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
       ]),
     );
 
-    expect(patronsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      patronsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'patrons_email_idx',
         'patrons_created_by_idx',
         'patrons_created_at_idx',
@@ -86,14 +108,16 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     expect(patronReferrerFk?.columns.map((column) => column.name)).toEqual(['referrer_id']);
     expect(patronReferrerFk?.foreignColumns.map((column) => column.name)).toEqual(['id']);
 
-    expect(donationsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining(['patron_donations_patron_id_idx', 'patron_donations_donated_at_idx']),
+    expectEqualUnknown(
+      donationsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining(['patron_donations_patron_id_idx', 'patron_donations_donated_at_idx']),
     );
     const donationFk = donationsConfig.foreignKeys[0]?.reference();
     expect(donationFk?.foreignTable).toBe(schema.patrons);
 
-    expect(updatesConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      updatesConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'patron_updates_patron_id_idx',
         'patron_updates_type_idx',
         'patron_updates_date_idx',
@@ -103,11 +127,13 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     const updateFk = updatesConfig.foreignKeys[0]?.reference();
     expect(updateFk?.foreignTable).toBe(schema.patrons);
 
-    expect(proposalsConfig.uniqueConstraints.map((constraint) => constraint.getName())).toEqual(
-      expect.arrayContaining(['idea_patron_proposals_idea_id_patron_id_unique']),
+    expectEqualUnknown(
+      proposalsConfig.uniqueConstraints.map((constraint) => constraint.getName()),
+      expectArrayContaining(['idea_patron_proposals_idea_id_patron_id_unique']),
     );
-    expect(proposalsConfig.indexes.map((indexDef) => indexDef.config.name)).toEqual(
-      expect.arrayContaining([
+    expectEqualUnknown(
+      proposalsConfig.indexes.map((indexDef) => indexDef.config.name),
+      expectArrayContaining([
         'idea_patron_proposals_idea_id_idx',
         'idea_patron_proposals_patron_id_idx',
         'idea_patron_proposals_status_idx',
@@ -115,8 +141,9 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     );
 
     const proposalRefs = proposalsConfig.foreignKeys.map((foreignKey) => foreignKey.reference());
-    expect(proposalRefs.map((ref) => ref.foreignTable)).toEqual(
-      expect.arrayContaining([schema.ideas, schema.patrons]),
+    expectEqualUnknown(
+      proposalRefs.map((ref) => ref.foreignTable),
+      expectArrayContaining([schema.ideas, schema.patrons]),
     );
   });
 
@@ -143,18 +170,21 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     }
 
     const eventRelationsMap = executeRelationConfig(schema.eventsRelations);
-    expect(Object.keys(eventRelationsMap)).toEqual(
-      expect.arrayContaining(['inscriptions', 'unsubscriptions', 'sponsorships']),
+    expectEqualUnknown(
+      Object.keys(eventRelationsMap),
+      expectArrayContaining(['inscriptions', 'unsubscriptions', 'sponsorships']),
     );
 
     const ideaRelationsMap = executeRelationConfig(schema.ideasRelations);
-    expect(Object.keys(ideaRelationsMap)).toEqual(
-      expect.arrayContaining(['votes', 'patronProposals']),
+    expectEqualUnknown(
+      Object.keys(ideaRelationsMap),
+      expectArrayContaining(['votes', 'patronProposals']),
     );
 
     const membersRelationsMap = executeRelationConfig(schema.membersRelations);
-    expect(Object.keys(membersRelationsMap)).toEqual(
-      expect.arrayContaining(['activities', 'subscriptions']),
+    expectEqualUnknown(
+      Object.keys(membersRelationsMap),
+      expectArrayContaining(['activities', 'subscriptions']),
     );
   });
 
@@ -172,12 +202,16 @@ describe('shared/schema.js iteration 19 - remaining callback/function coverage',
     }
 
     const categoryRelationMap = executeRelationConfig(schema.financialCategoriesRelations);
-    expect(Object.keys(categoryRelationMap)).toEqual(
-      expect.arrayContaining(['parent', 'children', 'budgets', 'expenses', 'forecasts']),
+    expectEqualUnknown(
+      Object.keys(categoryRelationMap),
+      expectArrayContaining(['parent', 'children', 'budgets', 'expenses', 'forecasts']),
     );
 
     const expensesRelationMap = executeRelationConfig(schema.financialExpensesRelations);
-    expect(Object.keys(expensesRelationMap)).toEqual(expect.arrayContaining(['category', 'budget']));
+    expectEqualUnknown(
+      Object.keys(expensesRelationMap),
+      expectArrayContaining(['category', 'budget']),
+    );
   });
 
   it('covers remaining optional transform fallback branches on sponsorship and member tag schemas', () => {

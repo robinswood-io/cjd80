@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
+import { makeEventRow, makeInscriptionRow, makeInsertEventInput } from '../../utils/schema-fixtures';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -25,15 +26,12 @@ type InscriptionRow = {
   email: string;
 };
 
-type EventCreateInput = {
-  title: string;
-  date: string;
-  maxParticipants?: number;
-};
-
 type InitialInscriptionInput = {
   name: string;
   email: string;
+  company: string | undefined;
+  phone: string | undefined;
+  comments: string | undefined;
 };
 
 type SelectCountChain = {
@@ -91,7 +89,7 @@ type DbMock = {
   transaction: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -148,23 +146,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // No-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 11b events list/get/update/create', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -249,7 +245,8 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(inscriptions);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(inscriptions);
     }
   });
 
@@ -303,18 +300,19 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-9',
         title: 'Événement initial',
         date: new Date('2038-06-01T10:00:00.000Z'),
-      },
+      }),
     });
 
     const result = await storage.updateEvent('evt-9', { title: 'Événement modifié' });
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updatedEvent);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updatedEvent);
     }
   });
 
@@ -326,11 +324,11 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
 
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: {
+      data: makeEventRow({
         id: 'evt-10',
         title: 'Événement initial',
         date: new Date('2039-01-01T09:00:00.000Z'),
-      },
+      }),
     });
 
     const result = await storage.updateEvent('evt-10', { title: 'Nouveau titre' });
@@ -343,15 +341,15 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
   });
 
   it('createEventWithInscriptions returns success with event and created inscriptions', async () => {
-    const createdEvent: EventRow = {
+    const createdEvent = makeEventRow({
       id: 'evt-11',
       title: 'Séminaire',
       date: new Date('2040-03-20T08:30:00.000Z'),
-    };
+    });
 
-    const createdInscriptions: InscriptionRow[] = [
-      { id: 'ins-a', eventId: 'evt-11', name: 'Noah', email: 'noah@example.com' },
-      { id: 'ins-b', eventId: 'evt-11', name: 'Lina', email: 'lina@example.com' },
+    const createdInscriptions = [
+      makeInscriptionRow({ id: 'ins-a', eventId: 'evt-11', name: 'Noah', email: 'noah@example.com' }),
+      makeInscriptionRow({ id: 'ins-b', eventId: 'evt-11', name: 'Lina', email: 'lina@example.com' }),
     ];
 
     let insertCalls = 0;
@@ -387,15 +385,15 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
 
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
-    const eventInput: EventCreateInput = {
+    const eventInput = makeInsertEventInput({
       title: 'Séminaire',
       date: '2040-03-20T08:30:00.000Z',
       maxParticipants: 10,
-    };
+    });
 
     const inscriptionsInput: InitialInscriptionInput[] = [
-      { name: 'Noah', email: 'noah@example.com' },
-      { name: 'Lina', email: 'lina@example.com' },
+      { name: 'Noah', email: 'noah@example.com', company: undefined, phone: undefined, comments: undefined },
+      { name: 'Lina', email: 'lina@example.com', company: undefined, phone: undefined, comments: undefined },
     ];
 
     const result = await storage.createEventWithInscriptions(eventInput, inscriptionsInput);
@@ -414,13 +412,13 @@ describe('server/storage.js - iteration 11b events list/get/update/create', () =
     vi.spyOn(storage, 'isDuplicateEvent').mockResolvedValue(false);
 
     const result = await storage.createEventWithInscriptions(
-      {
+      makeInsertEventInput({
         title: 'Atelier design',
         date: '2041-05-11T14:00:00.000Z',
-      },
+      }),
       [
-        { name: 'Alex', email: 'dup@example.com' },
-        { name: 'Alex 2', email: 'DUP@example.com' },
+        { name: 'Alex', email: 'dup@example.com', company: undefined, phone: undefined, comments: undefined },
+        { name: 'Alex 2', email: 'DUP@example.com', company: undefined, phone: undefined, comments: undefined },
       ],
     );
 

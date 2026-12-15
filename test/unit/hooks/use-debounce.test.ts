@@ -1,9 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'bun:test';
 
 // Simple debounce implementation for testing
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = [value, vi.fn()];
+function useDebounce<T>(value: T, _delay: number): T {
+  const [debouncedValue] = [value, vi.fn()];
   // In real implementation, this would use setTimeout
   return debouncedValue;
 }

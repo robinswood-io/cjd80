@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import webPush from 'web-push';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type SubscriptionInput = {
   endpoint: string;
@@ -42,7 +49,7 @@ type NotificationServiceInternals = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternals;
   notificationService?: {
     loadingPromise?: Promise<unknown> | null;
   };
@@ -50,8 +57,11 @@ type NotificationServiceModule = {
 
 type PreparedModules = {
   serviceModule: NotificationServiceModule;
-  sendNotificationSpy: ReturnType<typeof vi.spyOn>;
+  sendNotificationSpy: ReturnType<typeof vi.fn>;
+  runDbQuerySpy: ReturnType<typeof vi.fn>;
 };
+
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
 const baseSubscription: SubscriptionInput = {
   endpoint: 'https://push.example/subscription/iteration7',
@@ -66,55 +76,79 @@ const basePayload: NotificationPayload = {
   data: { type: 'iteration-7' },
 };
 
-const asInternals = (service: NotificationServiceLike): NotificationServiceInternals => {
-  return service as unknown as NotificationServiceInternals;
+const asInternals = (service: NotificationServiceInternals): NotificationServiceInternals => {
+  return service;
 };
 
-const configureVapidEnv = async (enabled: boolean): Promise<void> => {
+const configureVapidEnv = (enabled: boolean): void => {
   if (!enabled) {
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
     return;
   }
 
-  const webPushModule = await import('web-push');
-  const vapidKeys = webPushModule.default.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  process.env.VAPID_SUBJECT = 'mailto:iteration7@example.com';
+  const vapidKeys = webPush.generateVAPIDKeys();
+  stubEnv('VAPID_PUBLIC_KEY', vapidKeys.publicKey);
+  stubEnv('VAPID_PRIVATE_KEY', vapidKeys.privateKey);
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration7@example.com');
 };
 
 const prepareModules = async (vapidEnabled = true): Promise<PreparedModules> => {
-  vi.resetModules();
-  await configureVapidEnv(vapidEnabled);
+  cjsRequire.resetModules();
+  configureVapidEnv(vapidEnabled);
 
-  const loggerModule = await import('../../../server/lib/logger.js');
-  const webPushModule = await import('web-push');
+  const sendNotificationSpy = vi.fn(async () => undefined);
+  const runDbQuerySpy = vi.fn(async () => []);
 
-  const sendNotificationSpy = vi
-    .spyOn(webPushModule.default, 'sendNotification')
-    .mockResolvedValue(undefined);
-  vi.spyOn(webPushModule.default, 'setVapidDetails').mockImplementation(() => undefined);
+  cjsRequire.mockModule('../../../server/db.js', () => ({
+    runDbQuery: runDbQuerySpy,
+    db: {
+      select: vi.fn(() => ({ from: vi.fn(() => []) })),
+      insert: vi.fn(() => ({ values: vi.fn(async () => undefined) })),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
+      delete: vi.fn(() => ({ where: vi.fn(async () => undefined) })),
+    },
+  }));
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
+    logger: {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    },
+  }));
+  cjsRequire.mockModule('web-push', () => ({
+    default: {
+      setVapidDetails: vi.fn(),
+      sendNotification: sendNotificationSpy,
+      generateVAPIDKeys: webPush.generateVAPIDKeys,
+    },
+  }));
 
-  vi.spyOn(loggerModule.logger, 'info').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'warn').mockImplementation(() => undefined);
-  vi.spyOn(loggerModule.logger, 'error').mockImplementation(() => undefined);
-
-  const serviceModule = (await import('../../../server/notification-service.js')) as NotificationServiceModule;
+  const serviceModule = loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    '../../../server/notification-service.js',
+    ['NotificationService'],
+  );
 
   // Stabilise les tests: le module démarre un chargement async via singleton exporté.
-  // On attend la fin (ou l'échec) pour éviter les erreurs de teardown Vitest.
   if (serviceModule.notificationService?.loadingPromise) {
     await serviceModule.notificationService.loadingPromise.catch(() => undefined);
   }
 
-  return { serviceModule, sendNotificationSpy };
+  return { serviceModule, sendNotificationSpy, runDbQuerySpy };
 };
 
 describe('server/notification-service.js - iteration 7 targeted branches', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    unstubAllEnvs();
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('returns existing loadingPromise when one is already in progress', async () => {
@@ -133,9 +167,8 @@ describe('server/notification-service.js - iteration 7 targeted branches', () =>
   });
 
   it('falls back to degraded mode when DB loader throws a non-Error value', async () => {
-    const { serviceModule } = await prepareModules(true);
-    const dbModule = await import('../../../server/db.js');
-    vi.spyOn(dbModule, 'runDbQuery').mockRejectedValue('database-unavailable');
+    const { serviceModule, runDbQuerySpy } = await prepareModules(true);
+    runDbQuerySpy.mockRejectedValueOnce('database-unavailable');
     const service = new serviceModule.NotificationService();
     const internal = asInternals(service);
 

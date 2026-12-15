@@ -24,12 +24,15 @@ test_endpoint() {
   local endpoint=$1
   local name=$2
   
-  local start_time=$(date +%s%N)
-  local response=$(curl -s -w "\n%{http_code}" "$BASE_URL$endpoint" 2>/dev/null || echo -e "\n000")
-  local end_time=$(date +%s%N)
+  local start_time
+  start_time=$(date +%s%N)
+  local response
+  response=$(curl -s -w "\n%{http_code}" "$BASE_URL$endpoint" 2>/dev/null || echo -e "\n000")
+  local end_time
+  end_time=$(date +%s%N)
   local duration=$(( (end_time - start_time) / 1000000 ))
-  local http_code=$(echo "$response" | tail -1)
-  local body=$(echo "$response" | head -n -1)
+  local http_code
+  http_code=$(echo "$response" | tail -1)
   
   if [ "$http_code" = "200" ] || [ "$http_code" = "201" ]; then
     echo "   ✅ $name: OK (${duration}ms)"
@@ -42,37 +45,41 @@ test_endpoint() {
 
 # Fonction pour obtenir les stats
 get_stats() {
-  local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
+  local timestamp
+  timestamp=$(date '+%Y-%m-%d %H:%M:%S')
   echo ""
   echo "🕐 $timestamp"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  
+
   local errors=0
-  
+
   # Test health
   if ! test_endpoint "/api/health" "Health"; then
     errors=$((errors + 1))
   fi
-  
+
   # Test health/db
   if ! test_endpoint "/api/health/db" "Health DB"; then
     errors=$((errors + 1))
   fi
-  
+
   # Test version
   if ! test_endpoint "/api/version" "Version"; then
     errors=$((errors + 1))
   fi
-  
+
   # Vérifier les services Docker
-  local docker_services=$(docker compose -f docker-compose.services.yml ps --format json 2>/dev/null | jq -r '.[] | select(.State == "running" or .Health == "healthy") | .Name' | wc -l | tr -d ' ')
+  local docker_services
+  docker_services=$(docker compose -f docker-compose.services.yml ps --format json 2>/dev/null | jq -r '.[] | select(.State == "running" or .Health == "healthy") | .Name' | wc -l | tr -d ' ')
   echo "   📦 Services Docker: $docker_services/5"
-  
+
   # Vérifier l'utilisation mémoire (si disponible)
   if command -v ps > /dev/null 2>&1; then
-    local node_process=$(ps aux | grep -E "tsx.*main|node.*main" | grep -v grep | head -1)
-    if [ -n "$node_process" ]; then
-      local memory=$(echo "$node_process" | awk '{print $6}')
+    local node_pid
+    node_pid=$(pgrep -f "tsx.*main|node.*main" | head -1 || true)
+    if [ -n "$node_pid" ]; then
+      local memory
+      memory=$(ps -o rss= -p "$node_pid" | tr -d ' ')
       local memory_mb=$((memory / 1024))
       echo "   💾 Mémoire: ${memory_mb}MB"
     fi
@@ -90,6 +97,6 @@ get_stats() {
 # Boucle de monitoring
 while true; do
   get_stats
-  sleep $INTERVAL
+  sleep "$INTERVAL"
 done
 

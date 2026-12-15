@@ -1,13 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, it, vi } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { FinancialService } from '../../server/src/financial/financial.service';
-import { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 type FailureResult = { success: false; error?: Error };
 
 type StorageMock = {
   getFinancialKPIsExtended: ReturnType<
-    typeof vi.fn<[string | undefined, number | undefined], Promise<FailureResult>>
+    typeof vi.fn<(arg0?: string, arg1?: number) => Promise<FailureResult>>
   >;
 };
 
@@ -20,9 +20,7 @@ describe('FinancialService wave18 lorentz - getFinancialKPIsExtended fallback br
       getFinancialKPIsExtended: vi.fn(),
     };
 
-    const storageService = {
-      instance: storageMock,
-    } as unknown as StorageService;
+    const storageService = createStubbedStorageService(storageMock);
 
     service = new FinancialService(storageService);
   });
@@ -30,7 +28,7 @@ describe('FinancialService wave18 lorentz - getFinancialKPIsExtended fallback br
   it('throws BadRequestException with "Unknown error" when KPI retrieval fails without error payload', async () => {
     storageMock.getFinancialKPIsExtended.mockResolvedValue({ success: false });
 
-    await expect(service.getFinancialKPIsExtended('annual', 2030)).rejects.toThrow(BadRequestException);
-    await expect(service.getFinancialKPIsExtended('annual', 2030)).rejects.toThrow('Unknown error');
+    await expectRejection(service.getFinancialKPIsExtended('annual', 2030), BadRequestException);
+    await expectRejection(service.getFinancialKPIsExtended('annual', 2030), 'Unknown error');
   });
 });

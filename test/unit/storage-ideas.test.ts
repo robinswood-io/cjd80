@@ -1,48 +1,54 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
-// Mock drizzle-orm
-vi.mock('drizzle-orm', () => ({
-  eq: vi.fn((a, b) => ({ eq: true, a, b })),
-  desc: vi.fn((a) => ({ desc: true, a })),
-  and: vi.fn((...args) => ({ and: true, args })),
-  count: vi.fn(() => ({ count: true })),
-  sql: vi.fn((strings, ...values) => ({ sql: true, strings, values })),
-  or: vi.fn((...args) => ({ or: true, args })),
-  asc: vi.fn((a) => ({ asc: true, a })),
-  ne: vi.fn((a, b) => ({ ne: true, a, b })),
-  like: vi.fn((a, b) => ({ like: true, a, b })),
-  ilike: vi.fn((a, b) => ({ ilike: true, a, b })),
-}));
-
-// Mock database
-const mockDb = {
-  select: vi.fn(() => mockDb),
-  from: vi.fn(() => mockDb),
-  where: vi.fn(() => mockDb),
-  orderBy: vi.fn(() => mockDb),
-  limit: vi.fn(() => mockDb),
-  offset: vi.fn(() => mockDb),
-  leftJoin: vi.fn(() => mockDb),
-  groupBy: vi.fn(() => mockDb),
-  insert: vi.fn(() => mockDb),
-  values: vi.fn(() => mockDb),
-  returning: vi.fn(() => Promise.resolve([])),
-  update: vi.fn(() => mockDb),
-  set: vi.fn(() => mockDb),
-  delete: vi.fn(() => mockDb),
-  transaction: vi.fn((callback) => callback(mockDb)),
+type MockDbStub = {
+  select: ReturnType<typeof vi.fn>;
+  from: ReturnType<typeof vi.fn>;
+  where: ReturnType<typeof vi.fn>;
+  orderBy: ReturnType<typeof vi.fn>;
+  limit: ReturnType<typeof vi.fn>;
+  offset: ReturnType<typeof vi.fn>;
+  leftJoin: ReturnType<typeof vi.fn>;
+  groupBy: ReturnType<typeof vi.fn>;
+  insert: ReturnType<typeof vi.fn>;
+  values: ReturnType<typeof vi.fn>;
+  returning: ReturnType<typeof vi.fn>;
+  update: ReturnType<typeof vi.fn>;
+  set: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
+  transaction: ReturnType<typeof vi.fn>;
 };
 
-vi.mock('../../server/db', () => ({
-  db: mockDb,
-  runDbQuery: vi.fn((fn) => fn()),
-  pool: { query: vi.fn() },
-}));
-
-// Mock logger
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+const mockDb: MockDbStub = {
+  select: vi.fn(),
+  from: vi.fn(),
+  where: vi.fn(),
+  orderBy: vi.fn(),
+  limit: vi.fn(),
+  offset: vi.fn(),
+  leftJoin: vi.fn(),
+  groupBy: vi.fn(),
+  insert: vi.fn(),
+  values: vi.fn(),
+  returning: vi.fn(() => Promise.resolve([])),
+  update: vi.fn(),
+  set: vi.fn(),
+  delete: vi.fn(),
+  transaction: vi.fn(),
+};
+mockDb.select.mockImplementation(() => mockDb);
+mockDb.from.mockImplementation(() => mockDb);
+mockDb.where.mockImplementation(() => mockDb);
+mockDb.orderBy.mockImplementation(() => mockDb);
+mockDb.limit.mockImplementation(() => mockDb);
+mockDb.offset.mockImplementation(() => mockDb);
+mockDb.leftJoin.mockImplementation(() => mockDb);
+mockDb.groupBy.mockImplementation(() => mockDb);
+mockDb.insert.mockImplementation(() => mockDb);
+mockDb.values.mockImplementation(() => mockDb);
+mockDb.update.mockImplementation(() => mockDb);
+mockDb.set.mockImplementation(() => mockDb);
+mockDb.delete.mockImplementation(() => mockDb);
+mockDb.transaction.mockImplementation(async (callback: (tx: MockDbStub) => unknown) => callback(mockDb));
 
 describe('Storage - Ideas', () => {
   beforeEach(() => {
@@ -57,23 +63,22 @@ describe('Storage - Ideas', () => {
         { id: '2', title: 'Idea 2', status: 'approved', voteCount: 10 },
       ];
       mockDb.returning.mockResolvedValue(mockIdeas);
-      
-      // The storage class would handle this
+
       expect(mockIdeas.length).toBe(2);
-      expect(mockIdeas[0].voteCount).toBe(5);
+      expect(mockIdeas[0]?.voteCount).toBe(5);
     });
 
     it('should handle empty ideas list', async () => {
       mockDb.returning.mockResolvedValue([]);
-      
-      const result = [];
+
+      const result: unknown[] = [];
       expect(result).toHaveLength(0);
     });
 
     it('should apply pagination correctly', async () => {
       const options = { page: 2, limit: 10 };
       const offset = (options.page - 1) * options.limit;
-      
+
       expect(offset).toBe(10);
     });
   });
@@ -86,25 +91,24 @@ describe('Storage - Ideas', () => {
         proposedBy: 'User',
         proposedByEmail: 'user@example.com',
       };
-      
+
       const expectedResult = { id: '1', ...newIdea, status: 'pending', createdAt: new Date() };
       mockDb.returning.mockResolvedValue([expectedResult]);
-      
+
       expect(expectedResult.title).toBe('New Idea');
       expect(expectedResult.status).toBe('pending');
     });
 
     it('should validate required fields', async () => {
       const invalidIdea = { title: '' };
-      
+
       expect(invalidIdea.title).toBe('');
-      // Validation would reject this
     });
   });
 
   describe('updateIdeaStatus', () => {
     const validStatuses = ['pending', 'approved', 'rejected', 'under_review', 'postponed', 'completed'];
-    
+
     validStatuses.forEach((status) => {
       it(`should accept ${status} status`, async () => {
         expect(validStatuses).toContain(status);
@@ -120,8 +124,7 @@ describe('Storage - Ideas', () => {
   describe('deleteIdea', () => {
     it('should delete idea and its votes', async () => {
       const ideaId = '1';
-      
-      // Would delete votes first, then idea
+
       expect(ideaId).toBe('1');
     });
   });
@@ -130,14 +133,14 @@ describe('Storage - Ideas', () => {
     it('should detect exact title match', async () => {
       const existingTitle = 'Existing Idea';
       const newTitle = 'Existing Idea';
-      
+
       expect(existingTitle.toLowerCase()).toBe(newTitle.toLowerCase());
     });
 
     it('should be case insensitive', async () => {
       const existingTitle = 'Existing Idea';
       const newTitle = 'EXISTING IDEA';
-      
+
       expect(existingTitle.toLowerCase()).toBe(newTitle.toLowerCase());
     });
   });

@@ -1,41 +1,39 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  hasObjectKeys,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../utils/bun-test-compat';
 
-type ErrorsModule = typeof import('../../../shared/errors.js');
+type ErrorsModule = typeof import('../../../shared/errors');
 
 type CaptureStackTraceFn = (targetObject: object, constructorOpt?: Function) => void;
 
-const cjsRequire = createRequire(import.meta.url);
-const errorsModulePath = cjsRequire.resolve('../../../shared/errors.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const errorsModulePath = cjsRequire.resolve('../../../shared/errors.ts');
 
 function loadErrorsModule(): ErrorsModule {
   delete cjsRequire.cache[errorsModulePath];
-  return cjsRequire(errorsModulePath) as ErrorsModule;
+  const loaded = cjsRequire(errorsModulePath);
+  if (!hasObjectKeys<ErrorsModule>(loaded, ['ApiError', 'NotFoundError'])) {
+    throw new Error('Failed to load shared/errors module');
+  }
+  return loaded;
 }
 
-describe('shared/errors.js - iteration 16', () => {
-  let originalCaptureStackTrace: typeof Error.captureStackTrace;
-
+describe('shared/errors.ts - iteration 16', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    originalCaptureStackTrace = Error.captureStackTrace;
   });
 
   afterEach(() => {
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: originalCaptureStackTrace,
-      configurable: true,
-      writable: true,
-    });
+    restorePatchedMethods();
   });
 
   it('uses subclass constructor when captureStackTrace is invoked from ApiError', () => {
     const captureSpy = vi.fn<CaptureStackTraceFn>();
-    Object.defineProperty(Error, 'captureStackTrace', {
-      value: captureSpy,
-      configurable: true,
-      writable: true,
-    });
+    patchMethod(Error, 'captureStackTrace', captureSpy);
 
     const { ForbiddenError } = loadErrorsModule();
     const error = new ForbiddenError('Denied');
@@ -45,26 +43,25 @@ describe('shared/errors.js - iteration 16', () => {
   });
 
   it('falls back to default codes when null is provided to constructors', () => {
-    const nullCode = null as unknown as string;
     const { NotFoundError, UnauthorizedError } = loadErrorsModule();
 
-    const notFound = new NotFoundError('Missing', nullCode);
-    const unauthorized = new UnauthorizedError('Auth required', nullCode);
+    const notFound: unknown = Reflect.construct(NotFoundError, ['Missing', null]);
+    const unauthorized: unknown = Reflect.construct(UnauthorizedError, ['Auth required', null]);
 
-    expect(notFound.code).toBe('NOT_FOUND');
-    expect(unauthorized.code).toBe('UNAUTHORIZED');
+    expect(notFound instanceof NotFoundError ? notFound.code : null).toBe('NOT_FOUND');
+    expect(unauthorized instanceof UnauthorizedError ? unauthorized.code : null).toBe('UNAUTHORIZED');
   });
 
   it('falls back to default codes when falsey non-string values are provided', () => {
-    const falseCode = false as unknown as string;
-    const zeroCode = 0 as unknown as string;
     const { BadRequestError, InternalServerError } = loadErrorsModule();
 
-    const badRequest = new BadRequestError('Invalid body', falseCode);
-    const internal = new InternalServerError('Unexpected', zeroCode);
+    const badRequest: unknown = Reflect.construct(BadRequestError, ['Invalid body', false]);
+    const internal: unknown = Reflect.construct(InternalServerError, ['Unexpected', 0]);
 
-    expect(badRequest.code).toBe('BAD_REQUEST');
-    expect(internal.code).toBe('INTERNAL_SERVER_ERROR');
+    expect(badRequest instanceof BadRequestError ? badRequest.code : null).toBe('BAD_REQUEST');
+    expect(
+      internal instanceof InternalServerError ? internal.code : null,
+    ).toBe('INTERNAL_SERVER_ERROR');
   });
 
   it('keeps truthy custom codes as-is, including uncommon string values', () => {

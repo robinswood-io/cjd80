@@ -1,10 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { BadRequestException } from '@nestjs/common';
+import { describe, expect, it } from 'bun:test';
 import { z } from 'zod';
-import type { Admin } from '../../shared/schema';
+import type { Admin } from '../../../shared/schema';
 
 describe('AuthController', () => {
-  // Schemas de validation (répliqué du controller pour tester)
   const loginSchema = z.object({
     email: z.string().email('Email invalide'),
     password: z.string().min(1, 'Mot de passe requis'),
@@ -164,7 +162,7 @@ describe('AuthController', () => {
 
   describe('Session management', () => {
     it('should handle returnTo session parameter', () => {
-      const session: unknown = {};
+      const session: { returnTo?: string } = {};
       const returnTo = '/admin/dashboard';
 
       session.returnTo = returnTo;
@@ -172,14 +170,14 @@ describe('AuthController', () => {
     });
 
     it('should clear returnTo after use', () => {
-      const session: unknown = { returnTo: '/admin/dashboard' };
+      const session: { returnTo?: string } = { returnTo: '/admin/dashboard' };
 
       delete session.returnTo;
       expect(session.returnTo).toBeUndefined();
     });
 
     it('should default to /admin if no returnTo', () => {
-      const session: unknown = {};
+      const session: { returnTo?: string } = {};
       const defaultPath = '/admin';
 
       const redirectPath = session.returnTo || defaultPath;
@@ -197,7 +195,7 @@ describe('AuthController', () => {
         role: 'super_admin',
       };
 
-      const { password, ...userWithoutPassword } = user;
+      const { password: _password, ...userWithoutPassword } = user;
 
       expect(userWithoutPassword).not.toHaveProperty('password');
       expect(userWithoutPassword.email).toBe('admin@example.com');
@@ -232,6 +230,7 @@ describe('AuthController', () => {
         role: 'super_admin',
         status: 'active',
         isActive: true,
+        notificationEmail: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         addedBy: null,
@@ -248,13 +247,13 @@ describe('AuthController', () => {
     });
 
     it('should handle returnTo parameter', () => {
-      const session: unknown = { returnTo: '/admin/ideas' };
+      const session: { returnTo?: string } = { returnTo: '/admin/ideas' };
 
       expect(session.returnTo).toBe('/admin/ideas');
     });
 
     it('should redirect to default path if no returnTo', () => {
-      const session: unknown = {};
+      const session: { returnTo?: string } = {};
       const defaultPath = '/admin';
 
       const redirectPath = session.returnTo || defaultPath;

@@ -1,93 +1,134 @@
-"use strict";
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || function (mod) {
-    if (mod && mod.__esModule) return mod;
-    var result = {};
-    if (mod != null) for (var k in mod) if (k !== "default" && Object.prototype.hasOwnProperty.call(mod, k)) __createBinding(result, mod, k);
-    __setModuleDefault(result, mod);
-    return result;
-};
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.log = log;
-exports.setupVite = setupVite;
-exports.serveStatic = serveStatic;
-const express_1 = __importDefault(require("express"));
-const fs_1 = __importDefault(require("fs"));
-const path_1 = __importDefault(require("path"));
-const nanoid_1 = require("nanoid");
-function log(message, source = "express") {
-    const formattedTime = new Date().toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: true,
-    });
-    console.log(`${formattedTime} [${source}] ${message}`);
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nanoid } from 'nanoid';
+
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * @typedef {{
+ *   info?: (msg: string, opts?: unknown) => void;
+ *   warn?: (msg: string, opts?: unknown) => void;
+ *   error: (msg: string, opts?: unknown) => void;
+ * }} ViteLogger
+ * @typedef {{
+ *   middlewares: import('express').RequestHandler;
+ *   transformIndexHtml: (url: string, template: string) => Promise<string>;
+ *   ssrFixStacktrace: (err: Error) => void;
+ * }} ViteDevServer
+ * @typedef {{
+ *   createServer: (opts: unknown) => Promise<ViteDevServer>;
+ *   createLogger: () => ViteLogger;
+ * }} ViteModule
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is ViteModule}
+ */
+function isViteModule(value) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'createServer') === 'function' &&
+    typeof Reflect.get(value, 'createLogger') === 'function'
+  );
 }
-async function setupVite(app, server) {
-    // Import dynamique de Vite pour éviter de charger les devDependencies en production
-    const { createServer: createViteServer, createLogger } = await Promise.resolve().then(() => __importStar(require("vite")));
-    const viteLogger = createLogger();
-    const serverOptions = {
-        middlewareMode: true,
-        hmr: { server },
-        allowedHosts: true,
-    };
-    const vite = await createViteServer({
-        configFile: false,
-        customLogger: {
-            ...viteLogger,
-            error: (msg, options) => {
-                viteLogger.error(msg, options);
-                process.exit(1);
-            },
-        },
-        server: serverOptions,
-        appType: "custom",
-    });
-    app.use(vite.middlewares);
-    app.use(async (req, res, next) => {
-        const url = req.originalUrl;
-        try {
-            const clientTemplate = path_1.default.resolve(__dirname, "..", "client", "index.html");
-            // always reload the index.html file from disk incase it changes
-            let template = await fs_1.default.promises.readFile(clientTemplate, "utf-8");
-            template = template.replace(`src="/src/main.tsx"`, `src="/src/main.tsx?v=${(0, nanoid_1.nanoid)()}"`);
-            const page = await vite.transformIndexHtml(url, template);
-            res.status(200).set({ "Content-Type": "text/html" }).end(page);
-        }
-        catch (e) {
-            vite.ssrFixStacktrace(e);
-            next(e);
-        }
-    });
+
+/**
+ * @param {string} message
+ * @param {string} [source]
+ * @returns {void}
+ */
+export function log(message, source = 'express') {
+  const formattedTime = new Date().toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  });
+  console.log(`${formattedTime} [${source}] ${message}`);
 }
-function serveStatic(app) {
-    const distPath = path_1.default.resolve(__dirname, "public");
-    if (!fs_1.default.existsSync(distPath)) {
-        throw new Error(`Could not find the build directory: ${distPath}, make sure to build the client first`);
-    }
-    app.use(express_1.default.static(distPath));
-    // fall through to index.html if the file doesn't exist
-    app.use((_req, res) => {
-        res.sendFile(path_1.default.resolve(distPath, "index.html"));
-    });
+
+/**
+ * @param {import('express').Express} app
+ * @param {import('node:http').Server} server
+ * @returns {Promise<void>}
+ */
+export async function setupVite(app, server) {
+  const viteSpecifier = 'vite';
+  /** @type {unknown} */
+  const viteModule = await import(viteSpecifier);
+  if (!isViteModule(viteModule)) {
+    throw new Error('Vite module is unavailable');
+  }
+  const viteLogger = viteModule.createLogger();
+  const vite = await viteModule.createServer({
+    configFile: false,
+    customLogger: {
+      ...viteLogger,
+      /**
+       * @param {string} msg
+       * @param {unknown} [options]
+       * @returns {void}
+       */
+      error: (msg, options) => {
+        viteLogger.error(msg, options);
+        process.exit(1);
+      },
+    },
+    server: {
+      middlewareMode: true,
+      hmr: { server },
+      allowedHosts: true,
+    },
+    appType: 'custom',
+  });
+  app.use(vite.middlewares);
+  app.use(
+    /**
+     * @param {import('express').Request} req
+     * @param {import('express').Response} res
+     * @param {import('express').NextFunction} next
+     * @returns {Promise<void>}
+     */
+    async (req, res, next) => {
+      const url = req.originalUrl;
+      try {
+        const clientTemplate = path.resolve(currentDir, '..', 'client', 'index.html');
+        let template = await fs.promises.readFile(clientTemplate, 'utf-8');
+        template = template.replace('src="/src/main.tsx"', `src="/src/main.tsx?v=${nanoid()}"`);
+        const page = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(page);
+      } catch (e) {
+        if (e instanceof Error) {
+          vite.ssrFixStacktrace(e);
+        }
+        next(e);
+      }
+    },
+  );
+}
+
+/**
+ * @param {import('express').Express} app
+ * @returns {void}
+ */
+export function serveStatic(app) {
+  const distPath = path.resolve(currentDir, 'public');
+  if (!fs.existsSync(distPath)) {
+    throw new Error(`Could not find the build directory: ${distPath}, make sure to build the client first`);
+  }
+  app.use(express.static(distPath));
+  app.use(
+    /**
+     * @param {import('express').Request} _req
+     * @param {import('express').Response} res
+     * @returns {void}
+     */
+    (_req, res) => {
+      res.sendFile(path.resolve(distPath, 'index.html'));
+    },
+  );
 }

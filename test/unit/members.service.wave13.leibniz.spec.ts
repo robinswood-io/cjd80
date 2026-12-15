@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'bun:test';
 import { BadRequestException } from '@nestjs/common';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService, expectRejection } from '../utils/bun-test-compat';
 
 describe('Wave13 Leibniz - MembersService.createMemberTask storage error branch', () => {
   let service: MembersService;
@@ -10,11 +10,9 @@ describe('Wave13 Leibniz - MembersService.createMemberTask storage error branch'
   beforeEach(() => {
     createTaskMock = vi.fn();
 
-    const mockedStorage = {
-      instance: {
+    const mockedStorage = createStubbedStorageService({
         createTask: createTaskMock,
-      },
-    } as unknown as StorageService;
+      });
 
     service = new MembersService(mockedStorage);
   });
@@ -25,13 +23,12 @@ describe('Wave13 Leibniz - MembersService.createMemberTask storage error branch'
       error: new Error('task insert failed'),
     });
 
-    await expect(
+    await expectRejection(
       service.createMemberTask(
         'member@example.com',
         { title: 'Call member', priority: 'high', taskType: 'call' },
         'admin@example.com',
-      ),
-    ).rejects.toThrow(BadRequestException);
+      ), BadRequestException);
 
     expect(createTaskMock).toHaveBeenCalledTimes(1);
   });

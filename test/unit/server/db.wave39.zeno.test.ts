@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -13,14 +13,8 @@ describe('server/db.js wave39 zeno branch coverage', () => {
       databaseUrl: 'postgresql://user:pass@localhost:5432/appdb',
       nodeEnv: 'testing',
     });
-
-    const processOnMock = vi.mocked(process.on);
-    const sigintHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGINT')?.[1] as
-      | (() => Promise<void>)
-      | undefined;
-    const sigtermHandler = processOnMock.mock.calls.find(([signal]) => signal === 'SIGTERM')?.[1] as
-      | (() => Promise<void>)
-      | undefined;
+    const sigintHandler = setup.getSignalHandler('SIGINT');
+    const sigtermHandler = setup.getSignalHandler('SIGTERM');
 
     expect(sigintHandler).toBeDefined();
     expect(sigtermHandler).toBeDefined();
@@ -28,7 +22,7 @@ describe('server/db.js wave39 zeno branch coverage', () => {
     await sigintHandler?.();
     await sigtermHandler?.();
 
-    expect(setup.pgPools[0].end).toHaveBeenCalledTimes(1);
+    expect(setup.pgPools[0]?.end).toHaveBeenCalledTimes(1);
   });
 });
 

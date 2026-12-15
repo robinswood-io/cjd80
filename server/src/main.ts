@@ -1,6 +1,9 @@
 // IMPORTANT: reflect-metadata MUST be imported first for NestJS DI to work
 import 'reflect-metadata';
 
+import { type NestApplicationOptions } from '@nestjs/common';
+import { NestApplicationContextOptions } from '@nestjs/common/interfaces/nest-application-context-options.interface';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { logger } from '../lib/logger';
@@ -15,9 +18,6 @@ import { cookieBackedCsrfOriginGuard, getHelmetConfig } from './config/security-
 import { buildCorsOptions, getAllowedCorsOrigins } from './config/cors';
 import session from 'express-session';
 import passport from 'passport';
-import type { Express, RequestHandler } from 'express';
-// Import types for Express.User extension
-import type { Admin } from '@shared/schema';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 
 async function bootstrap() {
@@ -38,14 +38,16 @@ async function bootstrap() {
   const dependencies = await checkExternalDependencies();
   logger.info('[Startup] État des dépendances:', dependencies);
   // 3. Créer l'application NestJS
-  const app = await NestFactory.create(AppModule, {
-    logger: process.env.NODE_ENV === 'development' ? ['log', 'error', 'warn', 'debug'] : ['error', 'warn'],
-    abortOnError: false,
-    bufferLogs: true,
-    rawBody: true,
-  });
+  const nestOptions: NestApplicationOptions = new NestApplicationContextOptions();
+  nestOptions.logger = process.env.NODE_ENV === 'development'
+    ? ['log', 'error', 'warn', 'debug']
+    : ['error', 'warn'];
+  nestOptions.abortOnError = false;
+  nestOptions.bufferLogs = true;
+  nestOptions.rawBody = true;
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, nestOptions);
+  const expressApp = app;
   // 4. Configuration de sécurité
-  const expressApp = app.getHttpAdapter().getInstance() as Express;
 
   // Trust proxy pour les headers X-Forwarded-* (important derrière Traefik/nginx)
   expressApp.set('trust proxy', 1);
@@ -65,12 +67,12 @@ async function bootstrap() {
 
   // 5.5 Configuration Swagger/OpenAPI — désactivée par défaut en production.
   // L'exposition publique d'un schéma d'API admin facilite la reconnaissance.
-  const swaggerEnabled = process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true';
+  const swaggerEnabled = process.env.NODE_ENV !== 'production' || process.env['ENABLE_SWAGGER'] === 'true';
   if (swaggerEnabled) {
     const config = new DocumentBuilder()
       .setTitle('Komuno API')
       .setDescription('API Komuno')
-      .setVersion(process.env.npm_package_version || '2.0.0')
+      .setVersion(process.env['npm_package_version'] || '2.0.0')
       .addTag('auth', 'Authentification locale et gestion de session')
       .addTag('ideas', 'Gestion des idées collaboratives')
       .addTag('events', 'Gestion des événements')
@@ -99,10 +101,10 @@ async function bootstrap() {
   }
 
   // Configurer les sessions Express et Passport
-  const sessionConfig = app.get('SESSION_CONFIG');
-  expressApp.use(session(sessionConfig) as unknown as RequestHandler);
-  expressApp.use(passport.initialize() as unknown as RequestHandler);
-  expressApp.use(passport.session() as unknown as RequestHandler);
+  const sessionConfig = app.get<session.SessionOptions>('SESSION_CONFIG');
+  expressApp.use(session(sessionConfig));
+  expressApp.use(passport.initialize());
+  expressApp.use(passport.session());
   // Protection Origin/Referer pour les mutations de sessions Passport authentifiées.
   expressApp.use(cookieBackedCsrfOriginGuard());
 
@@ -126,15 +128,15 @@ async function bootstrap() {
     void minioService
       .initialize()
       .then(() => logger.info('MinIO service initialized at startup'))
-      .catch((error) => {
+      .catch((error: unknown) => {
         logger.error('Failed to initialize MinIO service at startup', { error });
       });
   } catch (error) {
     logger.error('Failed to schedule MinIO initialization at startup', { error });
   }
   // 6. Démarrer le serveur HTTP
-  const port = parseInt(process.env.PORT || '5000', 10);
-  const httpServer = await app.listen(port, '0.0.0.0');
+  const port = parseInt(process.env['PORT'] || '5000', 10);
+  await app.listen(port, '0.0.0.0');
   
   logger.info('======================================');
   logger.info(`✅ Application démarrée avec succès`);
@@ -157,7 +159,7 @@ async function bootstrap() {
   startAutoSync();
 
   // Démarrer la génération automatique des alertes de tracking
-  const trackingInterval = parseInt(process.env.TRACKING_ALERTS_INTERVAL_MINUTES || '1440', 10);
+  const trackingInterval = parseInt(process.env['TRACKING_ALERTS_INTERVAL_MINUTES'] || '1440', 10);
   startTrackingAlertsGeneration(trackingInterval);
   
   logger.info('[Background Services] ✅ Tous les services en arrière-plan sont démarrés');
@@ -170,7 +172,7 @@ async function bootstrap() {
   logger.info('======================================');
 }
 
-bootstrap().catch((error) => {
+bootstrap().catch((error: unknown) => {
   logger.error('❌ Erreur fatale lors du démarrage de l\'application', { error });
   process.exit(1);
 });

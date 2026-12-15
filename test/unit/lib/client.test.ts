@@ -1,12 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { api, ApiError } from '@/lib/api/client';
+import {
+  asRecord,
+  expectEqualUnknown,
+  expectObjectContaining,
+  expectRejection,
+  getSpyArg,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../utils/bun-test-compat';
 
 const mockFetch = vi.fn();
 
 describe('lib/api/client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('builds GET query params and filters empty values', async () => {
@@ -24,9 +37,10 @@ describe('lib/api/client', () => {
     });
 
     expect(result).toEqual({ success: true });
-    const [url, options] = mockFetch.mock.calls[0] as [string, RequestInit];
+    const url = getSpyArg(mockFetch.mock.calls, 0, 0);
+    const options = asRecord(getSpyArg(mockFetch.mock.calls, 0, 1));
     expect(url).toBe('/api/items?page=2&limit=10&active=true');
-    expect(options.credentials).toBe('include');
+    expect(options['credentials']).toBe('include');
   });
 
   it('returns empty object for empty response payload', async () => {
@@ -47,7 +61,8 @@ describe('lib/api/client', () => {
       json: async () => ({ message: 'Validation failed' }),
     });
 
-    await expect(api.post('/api/items', { label: 'X' })).rejects.toMatchObject({
+    const err = await expectRejection(api.post('/api/items', { label: 'X' }), ApiError);
+    expect(err).toMatchObject({
       name: 'ApiError',
       message: 'Validation failed',
       status: 400,
@@ -65,12 +80,14 @@ describe('lib/api/client', () => {
       text: async () => 'Raw internal error',
     });
 
-    await expect(api.get('/api/fail')).rejects.toEqual(
-      expect.objectContaining<ApiError>({
+    const err = await expectRejection(api.get('/api/fail'), ApiError);
+    expectEqualUnknown(
+      err,
+      expectObjectContaining({
         message: 'Server Error',
         status: 500,
         data: 'Raw internal error',
-      })
+      }),
     );
   });
 
@@ -82,12 +99,14 @@ describe('lib/api/client', () => {
       json: async () => ({ errors: ['invalid'] }),
     });
 
-    await expect(api.post('/api/items', { label: '' })).rejects.toEqual(
-      expect.objectContaining<ApiError>({
+    const err = await expectRejection(api.post('/api/items', { label: '' }), ApiError);
+    expectEqualUnknown(
+      err,
+      expectObjectContaining({
         message: 'Unprocessable Entity',
         status: 422,
         data: { errors: ['invalid'] },
-      })
+      }),
     );
   });
 
@@ -99,12 +118,14 @@ describe('lib/api/client', () => {
       json: async () => null,
     });
 
-    await expect(api.get('/api/missing')).rejects.toEqual(
-      expect.objectContaining<ApiError>({
+    const err = await expectRejection(api.get('/api/missing'), ApiError);
+    expectEqualUnknown(
+      err,
+      expectObjectContaining({
         message: 'Not Found',
         status: 404,
         data: null,
-      })
+      }),
     );
   });
 
@@ -112,7 +133,8 @@ describe('lib/api/client', () => {
     const networkError = new Error('Network unavailable');
     mockFetch.mockRejectedValueOnce(networkError);
 
-    await expect(api.get('/api/items')).rejects.toBe(networkError);
+    const err = await expectRejection(api.get('/api/items'), 'Network unavailable');
+    expect(err).toBe(networkError);
   });
 
   it('throws when successful response body is invalid JSON', async () => {
@@ -121,7 +143,7 @@ describe('lib/api/client', () => {
       text: async () => '{invalid-json',
     });
 
-    await expect(api.get('/api/items')).rejects.toBeInstanceOf(SyntaxError);
+    await expectRejection(api.get('/api/items'), SyntaxError);
   });
 
   it('sends JSON content-type and body on post', async () => {
@@ -132,9 +154,9 @@ describe('lib/api/client', () => {
 
     await api.post('/api/items', { label: 'Created' });
 
-    const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(options.method).toBe('POST');
-    expect(options.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(options.body).toBe(JSON.stringify({ label: 'Created' }));
+    const options = asRecord(getSpyArg(mockFetch.mock.calls, 0, 1));
+    expect(options['method']).toBe('POST');
+    expect(options['headers']).toEqual({ 'Content-Type': 'application/json' });
+    expect(options['body']).toBe(JSON.stringify({ label: 'Created' }));
   });
 });

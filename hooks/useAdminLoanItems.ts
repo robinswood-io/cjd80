@@ -10,6 +10,46 @@ interface PaginatedLoanItemsResponse {
   limit: number;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isLoanItem(value: unknown): value is LoanItem {
+  return isRecord(value) && typeof value["id"] === "string" && typeof value["title"] === "string";
+}
+
+function parsePaginatedLoanItems(raw: unknown): PaginatedLoanItemsResponse {
+  if (!isRecord(raw)) {
+    return { data: [], total: 0, page: 1, limit: 1000 };
+  }
+  const data = isUnknownArray(raw["data"]) ? raw["data"].filter(isLoanItem) : [];
+  return {
+    data,
+    total: typeof raw["total"] === "number" ? raw["total"] : data.length,
+    page: typeof raw["page"] === "number" ? raw["page"] : 1,
+    limit: typeof raw["limit"] === "number" ? raw["limit"] : 1000,
+  };
+}
+
+async function readApiErrorMessage(res: Response, fallback: string): Promise<string> {
+  const error: unknown = await res.json().catch(() => null);
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    !Array.isArray(error) &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.length > 0
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export function useAdminLoanItems(enabled: boolean = true) {
   const { toast } = useToast();
 
@@ -18,7 +58,8 @@ export function useAdminLoanItems(enabled: boolean = true) {
     queryFn: async () => {
       const res = await fetch("/api/admin/loan-items?page=1&limit=1000");
       if (!res.ok) throw new Error("Failed to fetch loan items");
-      return res.json();
+      const raw: unknown = await res.json();
+      return parsePaginatedLoanItems(raw);
     },
     enabled,
     staleTime: 30000, // Cache les résultats pendant 30 secondes
@@ -33,8 +74,7 @@ export function useAdminLoanItems(enabled: boolean = true) {
         body: JSON.stringify({ status }),
       });
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.message || "Erreur lors de la mise à jour");
+        throw new Error(await readApiErrorMessage(res, "Erreur lors de la mise à jour"));
       }
     },
     onSuccess: () => {
@@ -55,17 +95,17 @@ export function useAdminLoanItems(enabled: boolean = true) {
   });
 
   const updateItem = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<LoanItem> }) => {
+    mutationFn: async ({ id, data: itemData }: { id: string; data: Partial<LoanItem> }) => {
       const res = await fetch(`/api/admin/loan-items/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(itemData),
       });
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.message || "Erreur lors de la mise à jour");
+        throw new Error(await readApiErrorMessage(res, "Erreur lors de la mise à jour"));
       }
-      return res.json();
+      const result: unknown = await res.json();
+      return result;
     },
     onSuccess: () => {
       invalidateAndRefetch(["/api/admin/loan-items"]);
@@ -90,8 +130,7 @@ export function useAdminLoanItems(enabled: boolean = true) {
         method: "DELETE",
       });
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.message || "Erreur lors de la suppression");
+        throw new Error(await readApiErrorMessage(res, "Erreur lors de la suppression"));
       }
     },
     onSuccess: () => {
@@ -122,10 +161,10 @@ export function useAdminLoanItems(enabled: boolean = true) {
       });
       
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.message || "Erreur lors de l'upload");
+        throw new Error(await readApiErrorMessage(res, "Erreur lors de l'upload"));
       }
-      return res.json();
+      const result: unknown = await res.json();
+      return result;
     },
     onSuccess: () => {
       invalidateAndRefetch(["/api/admin/loan-items"]);

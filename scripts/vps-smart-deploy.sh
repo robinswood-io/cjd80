@@ -85,7 +85,7 @@ if [ -n "$OLD_COMMIT" ] && [ "$OLD_COMMIT" != "$(git rev-parse HEAD)" ]; then
     CHANGED_FILES=$(git diff --name-only "$OLD_COMMIT" HEAD 2>/dev/null || echo "")
     echo "   Fichiers modifiés depuis le dernier déploiement:"
     echo "$CHANGED_FILES" | head -10 | sed 's/^/     - /'
-    if [ $(echo "$CHANGED_FILES" | wc -l) -gt 10 ]; then
+    if [ "$(echo "$CHANGED_FILES" | wc -l)" -gt 10 ]; then
         echo "     ... et $(($(echo "$CHANGED_FILES" | wc -l) - 10)) autres"
     fi
 else
@@ -108,7 +108,7 @@ if [ -n "$CHANGED_FILES" ]; then
     else
         # Vérifier si seuls des fichiers frontend ont changé (rebuild plus rapide)
         ONLY_FRONTEND=$(echo "$CHANGED_FILES" | grep -vE "^(server/|shared/|Dockerfile|package\.json|tsconfig)" || echo "")
-        if [ -z "$ONLY_FRONTEND" ] && [ -n "$(echo "$CHANGED_FILES" | grep -E "^client/")" ]; then
+        if [ -z "$ONLY_FRONTEND" ] && echo "$CHANGED_FILES" | grep -qE "^client/"; then
             REBUILD_REASON="Changements frontend uniquement (rebuild optimisé)"
         else
             REBUILD_REASON="Changements détectés nécessitant un rebuild complet"
@@ -146,7 +146,9 @@ if [ "$NEED_REBUILD" = true ]; then
         if [ "$BACKUP_COUNT" -gt "$KEEP_BACKUPS" ]; then
             IMAGES_TO_REMOVE=$(echo "$BACKUP_IMAGES" | tail -n +$((KEEP_BACKUPS + 1)))
             while IFS= read -r tag; do
-                [ -n "$tag" ] && docker rmi "$IMAGE_NAME:$tag" 2>/dev/null || true
+                if [ -n "$tag" ]; then
+                    docker rmi "$IMAGE_NAME:$tag" 2>/dev/null || true
+                fi
             done <<< "$IMAGES_TO_REMOVE"
         fi
     fi

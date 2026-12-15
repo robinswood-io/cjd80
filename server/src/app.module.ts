@@ -121,7 +121,7 @@ const throttlerLimit = isDevelopment ? 10000 : 1000;
   ],
 })
 export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
+  configure(_consumer: MiddlewareConsumer) {
     // NextJS gère le routing et les fichiers statiques
     // NestJS gère uniquement les routes /api/*
   }

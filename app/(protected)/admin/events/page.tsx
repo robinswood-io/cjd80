@@ -7,97 +7,33 @@ import { api, queryKeys, type PaginatedResponse } from '@/lib/api/client';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Plus, Pencil, Trash2, Users, Calendar, MapPin, Eye, WalletCards } from 'lucide-react';
-import EventDetailModal, { type EventWithInscriptions } from '@/components/event-detail-modal';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import EventDetailModal from '@/components/event-detail-modal';
 import { useModuleStatus } from '@/hooks/use-module-guard';
 import { ModuleDisabledAlert } from '@/components/admin/module-disabled-alert';
-
-type EventStatus = 'draft' | 'published' | 'cancelled' | 'postponed' | 'completed';
-type ButtonMode = 'subscribe' | 'unsubscribe' | 'both' | 'custom';
-
-const buttonModes: readonly ButtonMode[] = ['subscribe', 'unsubscribe', 'both', 'custom'];
-
-function toButtonMode(value: string): ButtonMode {
-  return buttonModes.includes(value as ButtonMode) ? (value as ButtonMode) : 'subscribe';
-}
-
-interface Event {
-  id: string;
-  title: string;
-  description?: string;
-  date: string;
-  location?: string;
-  maxParticipants?: number;
-  helloAssoLink?: string;
-  status: EventStatus;
-  inscriptionCount?: number;
-  unsubscriptionCount?: number;
-  showInscriptionsCount?: boolean;
-  showAvailableSeats?: boolean;
-  allowUnsubscribe?: boolean;
-  redUnsubscribeButton?: boolean;
-  buttonMode?: ButtonMode;
-  customButtonText?: string;
-}
-
-interface Inscription {
-  id: string;
-  name: string;
-  email: string;
-  company?: string;
-  phone?: string;
-  createdAt: string;
-}
-
-function toEventDetail(event: Event): EventWithInscriptions {
-  return {
-    ...event,
-    inscriptionCount: event.inscriptionCount ?? 0,
-    unsubscriptionCount: event.unsubscriptionCount ?? 0,
-  };
-}
-
-function fromEventDetail(event: EventWithInscriptions): Event {
-  return {
-    id: event.id,
-    title: event.title,
-    description: event.description ?? undefined,
-    date: event.date instanceof Date ? event.date.toISOString() : event.date,
-    location: event.location ?? undefined,
-    maxParticipants: event.maxParticipants ?? undefined,
-    helloAssoLink: event.helloAssoLink ?? undefined,
-    status: (event.status as EventStatus | undefined) ?? 'published',
-    inscriptionCount: event.inscriptionCount,
-    unsubscriptionCount: event.unsubscriptionCount,
-  };
-}
+import { EventFormDialog } from './_components/EventFormDialog';
+import { EventInscriptionsDialog } from './_components/EventInscriptionsDialog';
+import {
+  buildEventPayload,
+  defaultEventForm,
+  fromEventDetail,
+  getStatusColor,
+  getStatusLabel,
+  toEventDetail,
+  type CreateEventPayload,
+  type Event,
+  type EventFormState,
+  type Inscription,
+} from './_components/events-types';
 
 /**
  * Page Gestion Événements Admin
@@ -107,32 +43,17 @@ export default function AdminEventsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { isEnabled: moduleEnabled } = useModuleStatus('events');
+  const [nowMs] = useState(() => Date.now());
   const [page, setPage] = useState(1);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showInscriptionsModal, setShowInscriptionsModal] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-
-  // Form state
-  const [formData, setFormData] = useState({
-    title: '',
-    description: '',
-    date: '',
-    location: '',
-    maxParticipants: '',
-    helloAssoLink: '',
-    status: 'published' as EventStatus,
-    showInscriptionsCount: true,
-    showAvailableSeats: true,
-    allowUnsubscribe: false,
-    redUnsubscribeButton: false,
-    buttonMode: 'subscribe' as ButtonMode,
-    customButtonText: '',
-  });
+  const [formData, setFormData] = useState<EventFormState>(defaultEventForm);
 
   // Query pour lister les événements
-  const { data, isLoading, error } = useQuery({
+  const { data: eventsResponse, isLoading, error: eventsError } = useQuery({
     queryKey: queryKeys.events.list({ page, limit: 20 }),
     queryFn: () => api.get<PaginatedResponse<Event>>('/api/admin/events', { page, limit: 20 }),
   });
@@ -146,34 +67,20 @@ export default function AdminEventsPage() {
 
   // Mutation pour créer un événement
   const createMutation = useMutation({
-    mutationFn: (data: {
-      title: string;
-      description?: string;
-      date: string;
-      location?: string;
-      maxParticipants?: number;
-      helloAssoLink?: string;
-      status: EventStatus;
-      showInscriptionsCount?: boolean;
-      showAvailableSeats?: boolean;
-      allowUnsubscribe?: boolean;
-      redUnsubscribeButton?: boolean;
-      buttonMode?: 'subscribe' | 'unsubscribe' | 'both' | 'custom';
-      customButtonText?: string;
-    }) => api.post('/api/events', data),
+    mutationFn: (payload: CreateEventPayload) => api.post('/api/events', payload),
     onSuccess: () => {
       toast({
         title: 'Événement créé',
-        description: 'L\'événement a été créé avec succès',
+        description: "L'événement a été créé avec succès",
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
       setShowCreateModal(false);
-      resetForm();
+      setFormData(defaultEventForm);
     },
-    onError: (error: Error) => {
+    onError: (mutationError: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: mutationError.message,
         variant: 'destructive',
       });
     },
@@ -181,22 +88,22 @@ export default function AdminEventsPage() {
 
   // Mutation pour mettre à jour un événement
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<Event> }) =>
-      api.put(`/api/events/${id}`, data),
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<Event> }) =>
+      api.put(`/api/events/${id}`, payload),
     onSuccess: () => {
       toast({
         title: 'Événement mis à jour',
-        description: 'L\'événement a été modifié avec succès',
+        description: "L'événement a été modifié avec succès",
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
       setShowEditModal(false);
       setSelectedEvent(null);
-      resetForm();
+      setFormData(defaultEventForm);
     },
-    onError: (error: Error) => {
+    onError: (mutationError: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: mutationError.message,
         variant: 'destructive',
       });
     },
@@ -208,36 +115,18 @@ export default function AdminEventsPage() {
     onSuccess: () => {
       toast({
         title: 'Événement supprimé',
-        description: 'L\'événement a été supprimé avec succès',
+        description: "L'événement a été supprimé avec succès",
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.events.all });
     },
-    onError: (error: Error) => {
+    onError: (mutationError: Error) => {
       toast({
         title: 'Erreur',
-        description: error.message,
+        description: mutationError.message,
         variant: 'destructive',
       });
     },
   });
-
-  const resetForm = () => {
-    setFormData({
-      title: '',
-      description: '',
-      date: '',
-      location: '',
-      maxParticipants: '',
-      helloAssoLink: '',
-      status: 'published',
-      showInscriptionsCount: true,
-      showAvailableSeats: true,
-      allowUnsubscribe: false,
-      redUnsubscribeButton: false,
-      buttonMode: 'subscribe' as 'subscribe' | 'unsubscribe' | 'both' | 'custom',
-      customButtonText: '',
-    });
-  };
 
   const handleCreate = () => {
     if (!formData.title || !formData.date) {
@@ -249,21 +138,7 @@ export default function AdminEventsPage() {
       return;
     }
 
-    createMutation.mutate({
-      title: formData.title,
-      description: formData.description || undefined,
-      date: new Date(formData.date).toISOString(),
-      location: formData.location || undefined,
-      maxParticipants: formData.maxParticipants ? parseInt(formData.maxParticipants) : undefined,
-      helloAssoLink: formData.helloAssoLink || undefined,
-      status: formData.status,
-      showInscriptionsCount: formData.showInscriptionsCount,
-      showAvailableSeats: formData.showAvailableSeats,
-      allowUnsubscribe: formData.allowUnsubscribe,
-      redUnsubscribeButton: formData.redUnsubscribeButton,
-      buttonMode: formData.buttonMode,
-      customButtonText: formData.customButtonText || undefined,
-    });
+    createMutation.mutate(buildEventPayload(formData));
   };
 
   const handleEdit = () => {
@@ -271,21 +146,7 @@ export default function AdminEventsPage() {
 
     updateMutation.mutate({
       id: selectedEvent.id,
-      data: {
-        title: formData.title,
-        description: formData.description || undefined,
-        date: new Date(formData.date).toISOString(),
-        location: formData.location || undefined,
-        maxParticipants: formData.maxParticipants ? parseInt(formData.maxParticipants) : undefined,
-        helloAssoLink: formData.helloAssoLink || undefined,
-        status: formData.status,
-        showInscriptionsCount: formData.showInscriptionsCount,
-        showAvailableSeats: formData.showAvailableSeats,
-        allowUnsubscribe: formData.allowUnsubscribe,
-        redUnsubscribeButton: formData.redUnsubscribeButton,
-        buttonMode: formData.buttonMode,
-        customButtonText: formData.customButtonText || undefined,
-      },
+      payload: buildEventPayload(formData),
     });
   };
 
@@ -315,45 +176,6 @@ export default function AdminEventsPage() {
     setShowEditModal(true);
   };
 
-  const openInscriptionsModal = (event: Event) => {
-    setSelectedEvent(event);
-    setShowInscriptionsModal(true);
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'published':
-        return 'bg-success-light text-success-dark border-success/20';
-      case 'draft':
-        return 'bg-gray-500/10 text-gray-700 border-gray-500/20';
-      case 'cancelled':
-        return 'bg-error-light text-error-dark border-error/20';
-      case 'postponed':
-        return 'bg-warning-light text-warning-dark border-warning/20';
-      case 'completed':
-        return 'bg-info-light text-info-dark border-info/20';
-      default:
-        return 'bg-gray-500/10 text-gray-700 border-gray-500/20';
-    }
-  };
-
-  const getStatusLabel = (status: string) => {
-    switch (status) {
-      case 'published':
-        return 'Publié';
-      case 'draft':
-        return 'Brouillon';
-      case 'cancelled':
-        return 'Annulé';
-      case 'postponed':
-        return 'Reporté';
-      case 'completed':
-        return 'Terminé';
-      default:
-        return status;
-    }
-  };
-
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -362,7 +184,7 @@ export default function AdminEventsPage() {
     );
   }
 
-  if (error) {
+  if (eventsError) {
     return (
       <div className="container py-8">
         <Card className="border-destructive">
@@ -371,17 +193,16 @@ export default function AdminEventsPage() {
             <CardDescription>Impossible de charger les événements</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{eventsError.message}</p>
           </CardContent>
         </Card>
       </div>
     );
   }
 
-  // Extract data with proper type narrowing
-  const events = (data && 'data' in data ? data.data : []) as Event[];
-  const total = (data && 'total' in data ? data.total : 0) as number;
-  const limit = (data && 'limit' in data ? data.limit : 20) as number;
+  const events = eventsResponse?.data ?? [];
+  const total = eventsResponse?.total ?? 0;
+  const limit = eventsResponse?.limit ?? 20;
 
   return (
     <div className="container py-8 space-y-8">
@@ -436,7 +257,7 @@ export default function AdminEventsPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-info-dark">
-              {events.filter((e: Event) => new Date(e.date) > new Date()).length}
+              {events.filter((e: Event) => new Date(e.date).getTime() > nowMs).length}
             </div>
           </CardContent>
         </Card>
@@ -615,426 +436,32 @@ export default function AdminEventsPage() {
         </CardContent>
       </Card>
 
-      {/* Modal de création */}
-      <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Créer un événement</DialogTitle>
-            <DialogDescription>
-              Remplissez les informations de l'événement
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="title">Titre *</Label>
-              <Input
-                id="title"
-                name="title"
-                value={formData.title}
-                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder="Titre de l'événement"
-              />
-            </div>
-            <div>
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                name="description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Description de l'événement"
-                rows={4}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="date">Date et heure *</Label>
-                <Input
-                  id="date"
-                  name="date"
-                  type="datetime-local"
-                  value={formData.date}
-                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="location">Lieu</Label>
-                <Input
-                  id="location"
-                  name="location"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  placeholder="Lieu de l'événement"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="maxParticipants">Nombre max de participants</Label>
-                <Input
-                  id="maxParticipants"
-                  type="number"
-                  value={formData.maxParticipants}
-                  onChange={(e) => setFormData({ ...formData, maxParticipants: e.target.value })}
-                  placeholder="Illimité si vide"
-                />
-              </div>
-              <div>
-                <Label htmlFor="status">Statut</Label>
-                <Select
-                  value={formData.status}
-                  onValueChange={(value: EventStatus) => setFormData({ ...formData, status: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="draft">Brouillon</SelectItem>
-                    <SelectItem value="published">Publié</SelectItem>
-                    <SelectItem value="postponed">Reporté</SelectItem>
-                    <SelectItem value="cancelled">Annulé</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="helloAssoLink">Lien HelloAsso</Label>
-              <Input
-                id="helloAssoLink"
-                value={formData.helloAssoLink}
-                onChange={(e) => setFormData({ ...formData, helloAssoLink: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-            <div className="space-y-3 border-t pt-4">
-              <Label className="font-semibold">Affichage public</Label>
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="showInscriptionsCount"
-                  checked={formData.showInscriptionsCount ?? true}
-                  onChange={(e) => setFormData({ ...formData, showInscriptionsCount: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="showInscriptionsCount" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Afficher le nombre d'inscrits publiquement
-                </label>
-              </div>
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="showAvailableSeats"
-                  checked={formData.showAvailableSeats ?? true}
-                  onChange={(e) => setFormData({ ...formData, showAvailableSeats: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="showAvailableSeats" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Afficher le nombre de places disponibles
-                </label>
-              </div>
-            </div>
+      <EventFormDialog
+        mode="create"
+        open={showCreateModal}
+        onOpenChange={setShowCreateModal}
+        formData={formData}
+        setFormData={setFormData}
+        onSubmit={handleCreate}
+        isPending={createMutation.isPending}
+      />
 
-            {/* Options d'inscription/désinscription */}
-            <div className="space-y-3 border-t pt-4">
-              <Label className="font-semibold">Options d'inscription</Label>
+      <EventFormDialog
+        mode="edit"
+        open={showEditModal}
+        onOpenChange={setShowEditModal}
+        formData={formData}
+        setFormData={setFormData}
+        onSubmit={handleEdit}
+        isPending={updateMutation.isPending}
+      />
 
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="allowUnsubscribe"
-                  checked={formData.allowUnsubscribe ?? false}
-                  onChange={(e) => setFormData({ ...formData, allowUnsubscribe: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="allowUnsubscribe" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Autoriser les désinscriptions
-                </label>
-              </div>
-
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="redUnsubscribeButton"
-                  checked={formData.redUnsubscribeButton ?? false}
-                  onChange={(e) => setFormData({ ...formData, redUnsubscribeButton: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                  disabled={!formData.allowUnsubscribe}
-                />
-                <label htmlFor="redUnsubscribeButton" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Bouton rouge pour désinscription
-                </label>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="buttonMode">Mode d'affichage des boutons</Label>
-                <select
-                  id="buttonMode"
-                  value={formData.buttonMode}
-                  onChange={(e) => setFormData({ ...formData, buttonMode: toButtonMode(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                >
-                  <option value="subscribe">Inscription uniquement</option>
-                  <option value="unsubscribe">Désinscription uniquement</option>
-                  <option value="both">Les deux (inscription + désinscription)</option>
-                  <option value="custom">Personnalisé</option>
-                </select>
-              </div>
-
-              {formData.buttonMode === 'custom' && (
-                <div className="space-y-2">
-                  <Label htmlFor="customButtonText">Texte personnalisé du bouton</Label>
-                  <Input
-                    id="customButtonText"
-                    value={formData.customButtonText}
-                    onChange={(e) => setFormData({ ...formData, customButtonText: e.target.value })}
-                    placeholder="Ex: S'inscrire à l'événement"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowCreateModal(false)}>
-              Annuler
-            </Button>
-            <Button onClick={handleCreate} disabled={createMutation.isPending}>
-              {createMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Créer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal d'édition */}
-      <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Modifier l'événement</DialogTitle>
-            <DialogDescription>
-              Modifiez les informations de l'événement
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="edit-title">Titre *</Label>
-              <Input
-                id="edit-title"
-                value={formData.title}
-                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder="Titre de l'événement"
-              />
-            </div>
-            <div>
-              <Label htmlFor="edit-description">Description</Label>
-              <Textarea
-                id="edit-description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Description de l'événement"
-                rows={4}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="edit-date">Date et heure *</Label>
-                <Input
-                  id="edit-date"
-                  type="datetime-local"
-                  value={formData.date}
-                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-location">Lieu</Label>
-                <Input
-                  id="edit-location"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                  placeholder="Lieu de l'événement"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="edit-maxParticipants">Nombre max de participants</Label>
-                <Input
-                  id="edit-maxParticipants"
-                  type="number"
-                  value={formData.maxParticipants}
-                  onChange={(e) => setFormData({ ...formData, maxParticipants: e.target.value })}
-                  placeholder="Illimité si vide"
-                />
-              </div>
-              <div>
-                <Label htmlFor="edit-status">Statut</Label>
-                <Select
-                  value={formData.status}
-                  onValueChange={(value: EventStatus) => setFormData({ ...formData, status: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="draft">Brouillon</SelectItem>
-                    <SelectItem value="published">Publié</SelectItem>
-                    <SelectItem value="postponed">Reporté</SelectItem>
-                    <SelectItem value="cancelled">Annulé</SelectItem>
-                    <SelectItem value="completed">Terminé</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div>
-              <Label htmlFor="edit-helloAssoLink">Lien HelloAsso</Label>
-              <Input
-                id="edit-helloAssoLink"
-                value={formData.helloAssoLink}
-                onChange={(e) => setFormData({ ...formData, helloAssoLink: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-            <div className="space-y-3 border-t pt-4">
-              <Label className="font-semibold">Affichage public</Label>
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="edit-showInscriptionsCount"
-                  checked={formData.showInscriptionsCount ?? true}
-                  onChange={(e) => setFormData({ ...formData, showInscriptionsCount: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="edit-showInscriptionsCount" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Afficher le nombre d'inscrits publiquement
-                </label>
-              </div>
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="edit-showAvailableSeats"
-                  checked={formData.showAvailableSeats ?? true}
-                  onChange={(e) => setFormData({ ...formData, showAvailableSeats: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="edit-showAvailableSeats" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Afficher le nombre de places disponibles
-                </label>
-              </div>
-            </div>
-
-            {/* Options d'inscription/désinscription */}
-            <div className="space-y-3 border-t pt-4">
-              <Label className="font-semibold">Options d'inscription</Label>
-
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="edit-allowUnsubscribe"
-                  checked={formData.allowUnsubscribe ?? false}
-                  onChange={(e) => setFormData({ ...formData, allowUnsubscribe: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                />
-                <label htmlFor="edit-allowUnsubscribe" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Autoriser les désinscriptions
-                </label>
-              </div>
-
-              <div className="flex items-center space-x-3">
-                <input
-                  type="checkbox"
-                  id="edit-redUnsubscribeButton"
-                  checked={formData.redUnsubscribeButton ?? false}
-                  onChange={(e) => setFormData({ ...formData, redUnsubscribeButton: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
-                  disabled={!formData.allowUnsubscribe}
-                />
-                <label htmlFor="edit-redUnsubscribeButton" className="text-sm font-medium text-gray-700 cursor-pointer">
-                  Bouton rouge pour désinscription
-                </label>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-buttonMode">Mode d'affichage des boutons</Label>
-                <select
-                  id="edit-buttonMode"
-                  value={formData.buttonMode}
-                  onChange={(e) => setFormData({ ...formData, buttonMode: toButtonMode(e.target.value) })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md"
-                >
-                  <option value="subscribe">Inscription uniquement</option>
-                  <option value="unsubscribe">Désinscription uniquement</option>
-                  <option value="both">Les deux (inscription + désinscription)</option>
-                  <option value="custom">Personnalisé</option>
-                </select>
-              </div>
-
-              {formData.buttonMode === 'custom' && (
-                <div className="space-y-2">
-                  <Label htmlFor="edit-customButtonText">Texte personnalisé du bouton</Label>
-                  <Input
-                    id="edit-customButtonText"
-                    value={formData.customButtonText}
-                    onChange={(e) => setFormData({ ...formData, customButtonText: e.target.value })}
-                    placeholder="Ex: S'inscrire à l'événement"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowEditModal(false)}>
-              Annuler
-            </Button>
-            <Button onClick={handleEdit} disabled={updateMutation.isPending}>
-              {updateMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Enregistrer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Modal des inscriptions */}
-      <Dialog open={showInscriptionsModal} onOpenChange={setShowInscriptionsModal}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>Inscriptions - {selectedEvent?.title}</DialogTitle>
-            <DialogDescription>
-              {inscriptions && Array.isArray(inscriptions) ? inscriptions.length : 0} inscription(s)
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[400px] overflow-y-auto">
-            {inscriptions && Array.isArray(inscriptions) && inscriptions.length > 0 ? (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Nom</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Entreprise</TableHead>
-                    <TableHead>Téléphone</TableHead>
-                    <TableHead>Date</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {inscriptions.map((inscription: Inscription) => (
-                    <TableRow key={inscription.id}>
-                      <TableCell className="font-medium">{inscription.name}</TableCell>
-                      <TableCell>{inscription.email}</TableCell>
-                      <TableCell>{inscription.company || '-'}</TableCell>
-                      <TableCell>{inscription.phone || '-'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {new Date(inscription.createdAt).toLocaleDateString('fr-FR')}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <p className="text-center text-muted-foreground py-8">
-                Aucune inscription pour le moment
-              </p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <EventInscriptionsDialog
+        open={showInscriptionsModal}
+        onOpenChange={setShowInscriptionsModal}
+        selectedEvent={selectedEvent}
+        inscriptions={inscriptions}
+      />
 
       {/* Modal de détails avec inscriptions et désinscriptions */}
       <EventDetailModal

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 describe('FormsController public error contract', () => {
   it('est couvert par le filtre global sans capture technique dispersée', () => {

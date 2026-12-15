@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, expectRejection, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type BrandingConfigResult = { success: boolean; data?: { config?: unknown } & Record<string, unknown> };
-type AdminRecord = { isActive: boolean; status: string; email: string };
+type AdminRecord = { isActive: boolean; status: string; email: string | null };
 type AdminsResult = { success: true; data: AdminRecord[] } | { success: false; error: Error };
 type RecruitmentResult = { success: true; data: { email?: string | null } | null } | { success: false; error: Error };
 type EmailSuccess = { success: true; data: { messageId: string } };
@@ -14,7 +14,7 @@ type EmailNotificationServiceLike = {
   context: {
     baseUrl: string;
     adminDashboardUrl: string;
-    branding?: { primaryColor?: string; appName?: string; orgFullName?: string };
+    branding?: { primaryColor?: string | undefined; appName?: string | undefined; orgFullName?: string | undefined };
   };
   loadBranding: () => Promise<void>;
   getAdminEmails: (options?: { forceRefresh?: boolean }) => Promise<{ success: boolean; data?: string[]; error?: Error }>;
@@ -34,7 +34,7 @@ type StorageMock = {
 };
 
 type EmailServiceMock = {
-  sendEmail: ReturnType<typeof vi.fn<() => Promise<EmailResult>>>;
+  sendEmail: ReturnType<typeof vi.fn<(input: { to: string[]; subject: string; html: string }) => Promise<EmailResult>>>;
 };
 
 type TemplatesMock = {
@@ -45,7 +45,7 @@ type TemplatesMock = {
   createTestEmailTemplate: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -85,7 +85,7 @@ function setupDependencies(options?: {
 
   if (options?.sendEmailThrows) {
     emailServiceMock.sendEmail = vi.fn(async () => {
-      throw options.sendEmailThrows as Error;
+      throw options.sendEmailThrows;
     });
   }
 
@@ -108,12 +108,12 @@ function setupDependencies(options?: {
 
 function loadServiceModule(): EmailNotificationServiceModule {
   delete cjsRequire.cache[modulePath];
-  return cjsRequire(modulePath) as EmailNotificationServiceModule;
+  return loadIsolatedModule<EmailNotificationServiceModule>(cjsRequire, modulePath, ['emailNotificationService']);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.BASE_URL = 'https://komuno.example';
+  process.env['BASE_URL'] = 'https://komuno.example';
 });
 
 describe('server/email-notification-service.js iteration122', () => {
@@ -121,8 +121,7 @@ describe('server/email-notification-service.js iteration122', () => {
     setupDependencies({ sendEmailThrows: new Error('smtp-throw-idea') });
     const { emailNotificationService } = loadServiceModule();
 
-    await expect(emailNotificationService.notifyNewIdea({ title: 'Idea 122', proposedBy: 'Nina' })).rejects.toThrow(
-      'smtp-throw-idea',
-    );
+    const rejectedErr = await expectRejection(emailNotificationService.notifyNewIdea({ title: 'Idea 122', proposedBy: 'Nina' }));
+    expect(rejectedErr.message).toContain('smtp-throw-idea');
   });
 });

@@ -201,7 +201,7 @@ export class AdminLoansController {
       limits: {
         fileSize: 5 * 1024 * 1024, // 5MB max
       },
-      fileFilter: (req, file, cb) => {
+      fileFilter: (_req: unknown, file, cb) => {
         const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
         const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
         const ext = file.originalname.split('.').pop()?.toLowerCase();

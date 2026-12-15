@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { api, ApiError } from '@/lib/api/client';
+import { expectEqualUnknown, expectObjectContaining, expectRejection, stubGlobal, unstubAllGlobals } from '../../../utils/bun-test-compat';
 
 interface MockResponse {
   ok: boolean;
@@ -18,15 +19,19 @@ function setSuccessfulResponse(payloadText: string): void {
   });
 }
 
-function firstCall(): [RequestInfo | URL, RequestInit | undefined] {
+function firstCall(): [RequestInfo | URL | undefined, RequestInit | undefined] {
   const call = mockFetch.mock.calls[0];
-  return [call[0], call[1]];
+  return [call?.[0], call?.[1]];
 }
 
 describe('lib/api/client iteration10', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('n’ajoute pas de query string quand params est absent', async () => {
@@ -65,10 +70,12 @@ describe('lib/api/client iteration10', () => {
     }
 
     expect(captured).toBeInstanceOf(ApiError);
-    const apiError = captured as ApiError;
-    expect(apiError.message).toBe('Conflict');
-    expect(apiError.status).toBe(409);
-    expect(apiError.data).toEqual({ message: '' });
+    if (!(captured instanceof ApiError)) {
+      throw new Error('Expected ApiError');
+    }
+    expect(captured.message).toBe('Conflict');
+    expect(captured.status).toBe(409);
+    expect(captured.data).toEqual({ message: '' });
   });
 
   it('retourne statusText si json échoue et text est vide', async () => {
@@ -82,8 +89,10 @@ describe('lib/api/client iteration10', () => {
       text: async () => '',
     });
 
-    await expect(api.get('/api/down')).rejects.toEqual(
-      expect.objectContaining({
+    const err = await expectRejection(api.get('/api/down'), ApiError);
+    expectEqualUnknown(
+      err,
+      expectObjectContaining({
         name: 'ApiError',
         message: 'Service Unavailable',
         status: 503,

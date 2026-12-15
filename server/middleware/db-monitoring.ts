@@ -13,7 +13,7 @@ export const dbMonitoringMiddleware = (req: Request, res: Response, next: NextFu
   
   // Intercept la fin de la réponse pour mesurer le temps
   const originalSend = res.send;
-  res.send = function(data) {
+  res.send = function(this: Response, data?: unknown): Response {
     const duration = Date.now() - startTime;
     
     // Log des requêtes lentes (> 1 seconde)
@@ -33,7 +33,7 @@ export const dbMonitoringMiddleware = (req: Request, res: Response, next: NextFu
 };
 
 // Endpoint pour les statistiques du pool (admin seulement)
-export const getPoolStatsEndpoint = (req: Request, res: Response) => {
+export const getPoolStatsEndpoint = (_req: Request, res: Response) => {
   const stats = getPoolStats();
   
   res.json({

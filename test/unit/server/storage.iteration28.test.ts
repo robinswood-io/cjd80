@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { makeInsertUserInput } from '../../utils/schema-fixtures';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -25,29 +26,14 @@ type SessionStoreConfig = {
   ttl: number;
 };
 
-type CjsCacheModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const expressSessionModulePath = cjsRequire.resolve('express-session');
 const connectPgSimpleModulePath = cjsRequire.resolve('connect-pg-simple');
 
-const injectedPaths = [
-  storageModulePath,
-  dbModulePath,
-  loggerModulePath,
-  expressSessionModulePath,
-  connectPgSimpleModulePath,
-] as const;
 
 const mockDb: DbMock = {
   select: vi.fn(),
@@ -64,7 +50,7 @@ const loggerMock: LoggerMock = {
 let capturedSessionStoreConfig: SessionStoreConfig | null = null;
 
 function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path] as CjsCacheModule | undefined;
+  const previous = cjsRequire.cache[path];
   cjsRequire.cache[path] = {
     ...(previous ?? {
       id: path,
@@ -74,7 +60,7 @@ function setCjsModule(path: string, exportsValue: unknown): void {
       paths: [],
     }),
     exports: exportsValue,
-  } as CjsCacheModule;
+  };
 }
 
 function setupStorageDependencies(): void {
@@ -99,17 +85,16 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        public constructor(config: SessionStoreConfig) {
-          capturedSessionStoreConfig = config;
-        }
+      function MockPostgresSessionStore(config: SessionStoreConfig) {
+        capturedSessionStoreConfig = config;
+        return {};
       },
   );
 }
 
 function createStorage(): InstanceType<StorageModule['DatabaseStorage']> {
   delete cjsRequire.cache[storageModulePath];
-  const storageModule = cjsRequire(storageModulePath) as StorageModule;
+  const storageModule = loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
   return new storageModule.DatabaseStorage();
 }
 
@@ -117,7 +102,7 @@ describe('server/storage.js - iteration 28 admin/runtime branches', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     capturedSessionStoreConfig = null;
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -126,7 +111,7 @@ describe('server/storage.js - iteration 28 admin/runtime branches', () => {
 
     expect(capturedSessionStoreConfig).not.toBeNull();
     expect(capturedSessionStoreConfig?.tableName).toBe('user_sessions');
-    expect(capturedSessionStoreConfig?.createTableIfMissing).toBe(false);
+    expect(capturedSessionStoreConfig?.createTableIfMissing).toBe(true);
     expect(capturedSessionStoreConfig?.schemaName).toBe('public');
     expect(capturedSessionStoreConfig?.ttl).toBe(24 * 60 * 60);
 
@@ -175,7 +160,8 @@ describe('server/storage.js - iteration 28 admin/runtime branches', () => {
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(rows);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(rows);
     }
   });
 
@@ -206,20 +192,13 @@ describe('server/storage.js - iteration 28 admin/runtime branches', () => {
       }),
     }));
 
-    const result = await storage.createUser({
-      email: 'new@example.com',
-      firstName: 'New',
-      lastName: 'Admin',
-      password: 'hashed-password',
-      role: 'ideas_reader',
-      status: 'pending',
-      isActive: false,
-    });
+    const result = await storage.createUser(makeInsertUserInput({ email: 'new@example.com', firstName: 'New', lastName: 'Admin', role: 'ideas_reader' }));
 
     expect(mockDb.insert).toHaveBeenCalledTimes(1);
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(insertedUser);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(insertedUser);
     }
   });
 });

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { DATABASE } from '../common/database/database.providers';
-import { DrizzleDb } from '../common/database/types';
+import type { DrizzleDb } from '../common/database/types';
 import { NotificationsService } from './notifications.service';
 import { members, memberTasks, events, admins } from '../../../shared/schema';
 import { sql, and, eq, lte, gte } from 'drizzle-orm';
@@ -14,6 +14,16 @@ import { sql, and, eq, lte, gte } from 'drizzle-orm';
  * - Événements à venir
  * - Nouvelles idées / changements de statut
  */
+function formatError(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  try {
+    return JSON.stringify(error) ?? 'Erreur inconnue';
+  } catch {
+    return 'Erreur inconnue';
+  }
+}
+
 @Injectable()
 export class NotificationsGeneratorService {
   private readonly logger = new Logger(NotificationsGeneratorService.name);
@@ -111,8 +121,8 @@ export class NotificationsGeneratorService {
             offset: 0,
           });
 
-          if (existingNotif.notifications.length > 0) {
-            const lastNotif = existingNotif.notifications[0];
+          const lastNotif = existingNotif.notifications[0];
+          if (lastNotif) {
             const lastNotifDate = new Date(lastNotif.createdAt);
             const today = new Date();
 
@@ -136,7 +146,7 @@ export class NotificationsGeneratorService {
               memberEmail: member.email,
               daysRemaining,
               subscriptionEndDate: member.subscriptionEndDate.toISOString(),
-            } as Record<string, unknown>,
+            },
             entityType: 'member',
             entityId: member.email,
           });
@@ -148,7 +158,7 @@ export class NotificationsGeneratorService {
       this.logger.debug(`${notificationsCreated} rappel(s) de cotisations créé(s)`);
       return notificationsCreated;
     } catch (error) {
-      this.logger.error(`Erreur lors de la génération des rappels de cotisations: ${error}`);
+      this.logger.error(`Erreur lors de la génération des rappels de cotisations: ${formatError(error)}`);
       return 0;
     }
   }
@@ -190,8 +200,8 @@ export class NotificationsGeneratorService {
         });
 
         // Si une notification existe déjà et a été créée aujourd'hui, ne pas en créer une nouvelle
-        if (existingNotif.notifications.length > 0) {
-          const lastNotif = existingNotif.notifications[0];
+        const lastNotif = existingNotif.notifications[0];
+        if (lastNotif) {
           const lastNotifDate = new Date(lastNotif.createdAt);
           const today = new Date();
 
@@ -219,7 +229,7 @@ export class NotificationsGeneratorService {
             taskId: task.id,
             daysRemaining,
             dueDate: task.dueDate.toISOString(),
-          } as Record<string, unknown>,
+          },
           entityType: 'task',
           entityId: task.id,
         });
@@ -230,7 +240,7 @@ export class NotificationsGeneratorService {
       this.logger.debug(`${notificationsCreated} rappel(s) de tâches à venir créé(s)`);
       return notificationsCreated;
     } catch (error) {
-      this.logger.error(`Erreur lors de la génération des rappels de tâches à venir: ${error}`);
+      this.logger.error(`Erreur lors de la génération des rappels de tâches à venir: ${formatError(error)}`);
       return 0;
     }
   }
@@ -269,8 +279,8 @@ export class NotificationsGeneratorService {
           offset: 0,
         });
 
-        if (existingNotif.notifications.length > 0) {
-          const lastNotif = existingNotif.notifications[0];
+        const lastNotif = existingNotif.notifications[0];
+        if (lastNotif) {
           const lastNotifDate = new Date(lastNotif.createdAt);
           const today = new Date();
 
@@ -299,7 +309,7 @@ export class NotificationsGeneratorService {
             daysOverdue,
             dueDate: task.dueDate.toISOString(),
             isOverdue: true,
-          } as Record<string, unknown>,
+          },
           entityType: 'task',
           entityId: task.id,
         });
@@ -310,7 +320,7 @@ export class NotificationsGeneratorService {
       this.logger.debug(`${notificationsCreated} alerte(s) de tâches en retard créée(s)`);
       return notificationsCreated;
     } catch (error) {
-      this.logger.error(`Erreur lors de la génération des alertes de tâches en retard: ${error}`);
+      this.logger.error(`Erreur lors de la génération des alertes de tâches en retard: ${formatError(error)}`);
       return 0;
     }
   }
@@ -362,8 +372,8 @@ export class NotificationsGeneratorService {
             offset: 0,
           });
 
-          if (existingNotif.notifications.length > 0) {
-            const lastNotif = existingNotif.notifications[0];
+          const lastNotif = existingNotif.notifications[0];
+          if (lastNotif) {
             const lastNotifDate = new Date(lastNotif.createdAt);
             const today = new Date();
 
@@ -388,7 +398,7 @@ export class NotificationsGeneratorService {
               daysUntilEvent,
               eventDate: event.date.toISOString(),
               location: event.location,
-            } as Record<string, unknown>,
+            },
             entityType: 'event',
             entityId: event.id,
           });
@@ -400,7 +410,7 @@ export class NotificationsGeneratorService {
       this.logger.debug(`${notificationsCreated} rappel(s) d'événements à venir créé(s)`);
       return notificationsCreated;
     } catch (error) {
-      this.logger.error(`Erreur lors de la génération des rappels d'événements: ${error}`);
+      this.logger.error(`Erreur lors de la génération des rappels d'événements: ${formatError(error)}`);
       return 0;
     }
   }
@@ -433,7 +443,7 @@ export class NotificationsGeneratorService {
             ideaId,
             proposedBy,
             action: 'created',
-          } as Record<string, unknown>,
+          },
           entityType: 'idea',
           entityId: ideaId,
         });
@@ -441,7 +451,7 @@ export class NotificationsGeneratorService {
 
       this.logger.debug(`Notifications envoyées pour nouvelle idée: ${ideaId}`);
     } catch (error) {
-      this.logger.error(`Erreur lors de la notification de nouvelle idée: ${error}`);
+      this.logger.error(`Erreur lors de la notification de nouvelle idée: ${formatError(error)}`);
     }
   }
 
@@ -469,14 +479,14 @@ export class NotificationsGeneratorService {
           oldStatus,
           newStatus,
           action: 'status_change',
-        } as Record<string, unknown>,
+        },
         entityType: 'idea',
         entityId: ideaId,
       });
 
       this.logger.debug(`Notification de changement de statut envoyée pour idée: ${ideaId}`);
     } catch (error) {
-      this.logger.error(`Erreur lors de la notification de changement de statut d'idée: ${error}`);
+      this.logger.error(`Erreur lors de la notification de changement de statut d'idée: ${formatError(error)}`);
     }
   }
 }

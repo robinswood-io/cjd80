@@ -1,4 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../../../test/utils/bun-test-compat';
+import type * as databaseProvidersTypes from './database.providers';
 
 type PoolOptions = Record<string, unknown>;
 
@@ -17,7 +25,7 @@ type NeonConfigMock = {
 };
 
 type LoadedModule = {
-  module: typeof import('./database.providers');
+  module: typeof databaseProvidersTypes;
   createdNeonPools: MockPool[];
   createdPgPools: MockPool[];
   neonConfigMock: NeonConfigMock;
@@ -27,26 +35,19 @@ type LoadedModule = {
   schemaMock: { schemaMarker: string };
 };
 
-const originalDatabaseUrl = process.env.DATABASE_URL;
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
-const loadDatabaseProvidersModule = async (
-  databaseUrl: string | undefined,
-): Promise<LoadedModule> => {
-  vi.resetModules();
-
-  if (databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = databaseUrl;
-  }
+const loadDatabaseProvidersModule = (databaseUrl: string | undefined): LoadedModule => {
+  cjsRequire.resetModules();
+  stubEnv('DATABASE_URL', databaseUrl);
 
   const createdNeonPools: MockPool[] = [];
   const createdPgPools: MockPool[] = [];
   const neonConfigMock: NeonConfigMock = {};
   const wsDefaultMock = { kind: 'ws-constructor' };
-  const schemaMock = { schemaMarker: 'schema' };
+  const schemaMock = Object.defineProperty({ schemaMarker: 'schema' }, '__esModule', { value: true });
 
-  vi.doMock('@neondatabase/serverless', () => {
+  cjsRequire.mockModule('@neondatabase/serverless', () => {
     class NeonPoolMock extends MockPool {
       public constructor(options: PoolOptions) {
         super(options);
@@ -60,7 +61,7 @@ const loadDatabaseProvidersModule = async (
     };
   });
 
-  vi.doMock('pg', () => {
+  cjsRequire.mockModule('pg', () => {
     class PgPoolMock extends MockPool {
       public constructor(options: PoolOptions) {
         super(options);
@@ -76,13 +77,16 @@ const loadDatabaseProvidersModule = async (
   const drizzleNeonMock = vi.fn(() => ({ adapter: 'neon' }));
   const drizzlePgMock = vi.fn(() => ({ adapter: 'pg' }));
 
-  vi.doMock('drizzle-orm/neon-serverless', () => ({ drizzle: drizzleNeonMock }));
-  vi.doMock('drizzle-orm/node-postgres', () => ({ drizzle: drizzlePgMock }));
+  cjsRequire.mockModule('drizzle-orm/neon-serverless', () => ({ drizzle: drizzleNeonMock }));
+  cjsRequire.mockModule('drizzle-orm/node-postgres', () => ({ drizzle: drizzlePgMock }));
+  cjsRequire.mockModule('ws', () => wsDefaultMock);
+  cjsRequire.mockModule('../../../../shared/schema', () => schemaMock);
 
-  vi.doMock('ws', () => ({ default: wsDefaultMock }));
-  vi.doMock('../../../../shared/schema', () => schemaMock);
-
-  const module = await import('./database.providers');
+  const module = loadIsolatedModule<typeof databaseProvidersTypes>(
+    cjsRequire,
+    './database.providers',
+    ['databaseProviders', 'DATABASE_POOL', 'DATABASE'],
+  );
 
   return {
     module,
@@ -97,23 +101,21 @@ const loadDatabaseProvidersModule = async (
 };
 
 afterEach(() => {
-  if (originalDatabaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = originalDatabaseUrl;
-  }
+  unstubAllEnvs();
+  cjsRequire.resetModules();
   vi.clearAllMocks();
 });
 
 describe('database.providers', () => {
   it('throws when DATABASE_URL is missing', async () => {
-    await expect(loadDatabaseProvidersModule(undefined)).rejects.toThrow(
+    await expectRejection(
+      Promise.resolve().then(() => loadDatabaseProvidersModule(undefined)),
       'DATABASE_URL must be set',
     );
   });
 
-  it('uses Neon provider and Neon-specific config when DATABASE_URL contains neon.tech', async () => {
-    const setup = await loadDatabaseProvidersModule(
+  it('uses Neon provider and Neon-specific config when DATABASE_URL contains neon.tech', () => {
+    const setup = loadDatabaseProvidersModule(
       'postgresql://user:pass@project.neon.tech/dbname',
     );
 
@@ -155,8 +157,8 @@ describe('database.providers', () => {
     });
   });
 
-  it('uses standard PostgreSQL provider when DATABASE_URL is not a Neon host', async () => {
-    const setup = await loadDatabaseProvidersModule(
+  it('uses standard PostgreSQL provider when DATABASE_URL is not a Neon host', () => {
+    const setup = loadDatabaseProvidersModule(
       'postgresql://user:pass@localhost:5432/komuno',
     );
 

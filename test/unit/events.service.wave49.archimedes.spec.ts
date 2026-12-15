@@ -1,36 +1,36 @@
-import { describe, expect, it, vi } from 'vitest';
-import { EventsService } from '../../server/src/events/events.service';
+import { afterEach, describe, expect, it, spyOn, vi } from 'bun:test';
 import { logger } from '../../server/lib/logger';
-
-vi.mock('../../server/lib/logger', () => ({
-  logger: {
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    debug: vi.fn(),
-  },
-}));
+import { EventsService } from '../../server/src/events/events.service';
+import { FederationService } from '../../server/src/federation/federation.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 describe('EventsService wave49 archimedes', () => {
-  it('keeps createUnsubscription successful when member upsert fails during activity tracking', async () => {
-    const storageService = {
-      instance: {
-        createUnsubscription: vi.fn(async () => ({
-          success: true as const,
-          data: { id: 'unsub-wave49' },
-        })),
-        getEvent: vi.fn(async () => ({
-          success: true as const,
-          data: { title: 'Event Wave49' },
-        })),
-        createOrUpdateMember: vi.fn(async () => {
-          throw new Error('wave49-member-upsert-failure');
-        }),
-        trackMemberActivity: vi.fn(async () => ({ success: true })),
-      },
-    };
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
-    const service = new EventsService(storageService as never);
+  it('keeps createUnsubscription successful when member upsert fails during activity tracking', async () => {
+    spyOn(logger, 'info').mockImplementation(() => logger);
+    spyOn(logger, 'warn').mockImplementation(() => logger);
+    const errorSpy = spyOn(logger, 'error').mockImplementation(() => logger);
+    spyOn(logger, 'debug').mockImplementation(() => logger);
+
+    const storageService = createStubbedStorageService({
+      createUnsubscription: vi.fn(async () => ({
+        success: true as const,
+        data: { id: 'unsub-wave49' },
+      })),
+      getEvent: vi.fn(async () => ({
+        success: true as const,
+        data: { title: 'Event Wave49' },
+      })),
+      createOrUpdateMember: vi.fn(async () => {
+        throw new Error('wave49-member-upsert-failure');
+      }),
+      trackMemberActivity: vi.fn(async () => ({ success: true })),
+    });
+
+    const service = new EventsService(storageService, new FederationService());
 
     const result = await service.createUnsubscription({
       eventId: 'f7656e35-29fa-4bf8-84ff-e184dc2f6b8d',
@@ -39,7 +39,7 @@ describe('EventsService wave49 archimedes', () => {
     });
 
     expect(result.id).toBe('unsub-wave49');
-    expect(vi.mocked(logger.error)).toHaveBeenCalledWith(
+    expect(errorSpy).toHaveBeenCalledWith(
       'Member activity tracking failed',
       expect.objectContaining({
         email: 'wave49@example.com',

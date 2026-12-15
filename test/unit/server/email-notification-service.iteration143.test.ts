@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type ServiceResult = { success: boolean; data?: unknown; error?: Error };
 
@@ -8,7 +8,7 @@ type EmailNotificationServiceLike = {
   notifyNewMemberProposal: (memberData: { firstName: string; lastName: string; email: string; company?: string }) => Promise<ServiceResult>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const modulePath = cjsRequire.resolve('../../../server/email-notification-service.js');
 const storagePath = cjsRequire.resolve('../../../server/storage.js');
 const emailServicePath = cjsRequire.resolve('../../../server/email-service.js');
@@ -61,13 +61,13 @@ function loadService(options?: {
   setCjsModule(schemaPath, { CJD_ROLES: { RESPONSABLE_RECRUTEMENT: 'RESPONSABLE_RECRUTEMENT' } });
 
   delete cjsRequire.cache[modulePath];
-  const loaded = cjsRequire(modulePath) as { emailNotificationService: EmailNotificationServiceLike };
+  const loaded = loadIsolatedModule<{ emailNotificationService: EmailNotificationServiceLike }>(cjsRequire, modulePath, ['emailNotificationService']);
   return { service: loaded.emailNotificationService, loggerMock };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.BASE_URL = 'https://komuno.example';
+  process.env['BASE_URL'] = 'https://komuno.example';
 });
 
 describe('server/email-notification-service.js iteration143', () => {
@@ -82,7 +82,7 @@ describe('server/email-notification-service.js iteration143', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeInstanceOf(Error);
-    expect((result.error as Error).message).toContain('role-lookup-143');
+    expect(result.error instanceof Error ? result.error.message : '').toContain('role-lookup-143');
   });
 
   it('returns no-recipient success payload when recruitment manager missing and admin list empty', async () => {

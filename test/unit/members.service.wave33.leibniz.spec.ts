@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 interface SubscriptionRecord {
   id: string;
@@ -13,7 +13,7 @@ describe('Wave33 Leibniz - MembersService.getMemberSubscriptions passthrough', (
 
   beforeEach(() => {
     getSubscriptionsMock = vi.fn();
-    const mockedStorage = { instance: { getSubscriptionsByMember: getSubscriptionsMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ getSubscriptionsByMember: getSubscriptionsMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -23,7 +23,9 @@ describe('Wave33 Leibniz - MembersService.getMemberSubscriptions passthrough', (
 
     const result = await service.getMemberSubscriptions('member@example.com');
 
-    expect(result).toEqual({ success: true, data: subscriptions });
+    const actualResult: unknown = result;
+
+    expect(actualResult).toEqual({ success: true, data: subscriptions });
     expect(getSubscriptionsMock).toHaveBeenCalledWith('member@example.com');
   });
 });

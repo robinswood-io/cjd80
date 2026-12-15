@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeEventRow, makeInscriptionRow, makeInsertInscriptionInput } from '../../utils/schema-fixtures';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 describe('server/storage.js iteration 142', () => {
@@ -35,7 +36,7 @@ describe('server/storage.js iteration 142', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: { id: 'evt-142-c', title: 'Event', date: new Date('2099-01-01T00:00:00.000Z') },
+      data: makeEventRow({ id: 'evt-142-c', title: 'Event', date: new Date('2099-01-01T00:00:00.000Z') }),
     });
 
     const result = await storage.updateEvent('evt-142-c', { date: '2000-01-01T00:00:00.000Z' });
@@ -51,7 +52,7 @@ describe('server/storage.js iteration 142', () => {
     const storage = createStorage();
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: { id: 'evt-142-d', title: 'Event', date: new Date('2099-01-01T00:00:00.000Z') },
+      data: makeEventRow({ id: 'evt-142-d', title: 'Event', date: new Date('2099-01-01T00:00:00.000Z') }),
     });
 
     type UpdateTx = {
@@ -99,19 +100,19 @@ describe('server/storage.js iteration 142', () => {
     vi.spyOn(storage, 'hasUserRegistered').mockResolvedValue(false);
     vi.spyOn(storage, 'getEvent').mockResolvedValue({
       success: true,
-      data: { id: 'evt-142-e', maxParticipants: 1 },
+      data: makeEventRow({ id: 'evt-142-e', maxParticipants: 1 }),
     });
     vi.spyOn(storage, 'getEventInscriptions').mockResolvedValue({
       success: true,
-      data: [{ id: 'insc-existing' }],
+      data: [makeInscriptionRow({ id: 'insc-existing' })],
     });
 
-    const result = await storage.createInscription({
+    const result = await storage.createInscription(makeInsertInscriptionInput({
       eventId: 'evt-142-e',
       name: 'Test User',
       email: 'test142@example.com',
       company: 'Komuno',
-    });
+    }));
 
     expect(result.success).toBe(false);
     if (!result.success) {

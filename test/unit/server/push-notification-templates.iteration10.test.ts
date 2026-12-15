@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -44,10 +50,12 @@ type NotificationServiceModule = {
   };
 };
 
-const prepareModule = async (): Promise<NotificationServiceModule> => {
-  vi.resetModules();
+const cjsRequire = createIsolatedRequire(import.meta.url);
 
-  vi.doMock('../../../server/db.js', () => ({
+const prepareModule = async (): Promise<NotificationServiceModule> => {
+  cjsRequire.resetModules();
+
+  cjsRequire.mockModule('../../../server/db.js', () => ({
     db: {
       select: vi.fn(() => ({
         from: vi.fn(() => []),
@@ -58,7 +66,7 @@ const prepareModule = async (): Promise<NotificationServiceModule> => {
     }),
   }));
 
-  vi.doMock('../../../server/lib/logger.js', () => ({
+  cjsRequire.mockModule('../../../server/lib/logger.js', () => ({
     logger: {
       info: vi.fn(),
       warn: vi.fn(),
@@ -67,7 +75,7 @@ const prepareModule = async (): Promise<NotificationServiceModule> => {
     },
   }));
 
-  vi.doMock('web-push', () => ({
+  cjsRequire.mockModule('web-push', () => ({
     default: {
       setVapidDetails: vi.fn(),
       sendNotification: vi.fn(),
@@ -78,10 +86,14 @@ const prepareModule = async (): Promise<NotificationServiceModule> => {
     },
   }));
 
-  const mod = (await import('../../../server/notification-service.js')) as NotificationServiceModule;
+  const mod = loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    '../../../server/notification-service.js',
+    ['NotificationService'],
+  );
 
   // Le module démarre un chargement asynchrone via un singleton exporté.
-  // On attend sa stabilisation pour éviter les erreurs de teardown Vitest.
+  // On attend sa stabilisation pour éviter les erreurs de teardown.
   if (mod.notificationService?.loadingPromise) {
     await mod.notificationService.loadingPromise.catch(() => undefined);
   }
@@ -92,9 +104,15 @@ const prepareModule = async (): Promise<NotificationServiceModule> => {
 describe('server/notification-service.js push templates - iteration 10', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
+    unstubAllEnvs();
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('notifyNewIdea builds expected payload template', async () => {

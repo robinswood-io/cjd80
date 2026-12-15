@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
 describe('server/db.js iteration141 closePool catch branch via signal handler', () => {
@@ -15,12 +15,8 @@ describe('server/db.js iteration141 closePool catch branch via signal handler', 
     });
 
     const failure = new Error('pool-end-failed');
-    setup.pgPools[0].end.mockRejectedValueOnce(failure);
-
-    const processOnMock = vi.mocked(process.on);
-    const sigintHandler = processOnMock.mock.calls.find(([eventName]) => eventName === 'SIGINT')?.[1] as
-      | (() => Promise<void>)
-      | undefined;
+    setup.pgPools[0]?.end.mockRejectedValueOnce(failure);
+    const sigintHandler = setup.getSignalHandler('SIGINT');
 
     expect(sigintHandler).toBeDefined();
     await sigintHandler?.();

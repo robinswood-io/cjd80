@@ -13,6 +13,12 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { CheckCircle2, Trash2, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import type { Notification } from '@/shared/schema';
+import {
+  getNotificationMetadataField,
+  parseGroupedNotificationsPayload,
+  parseNotificationsPayload,
+  parseUnreadCountPayload,
+} from '@/lib/notification-parsers';
 
 interface GroupedNotifications {
   groupId: string;
@@ -51,19 +57,22 @@ export const NotificationsCenter: React.FC<NotificationsCenterProps> = ({
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   // Fetch all notifications
-  const fetchNotifications = async () => {
+  const fetchNotifications = React.useCallback(async () => {
     try {
       setLoading(true);
       const response = await fetch(`/api/notifications?limit=100`);
       if (!response.ok) throw new Error('Failed to fetch notifications');
 
-      const data = await response.json();
-      setAllNotifications(data.notifications);
+      const data: unknown = await response.json();
+      setAllNotifications(parseNotificationsPayload(data).notifications);
 
       // Fetch unread count
       const countResponse = await fetch(`/api/notifications/unread`);
-      const countData = await countResponse.json();
-      setUnreadCount(countData.unreadCount);
+      const countData: unknown = await countResponse.json();
+      const parsedUnread = parseUnreadCountPayload(countData);
+      if (parsedUnread !== null) {
+        setUnreadCount(parsedUnread);
+      }
 
       setError(null);
     } catch (err) {
@@ -71,43 +80,48 @@ export const NotificationsCenter: React.FC<NotificationsCenterProps> = ({
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Fetch grouped notifications
-  const fetchGroupedNotifications = async (groupBy: 'project' | 'offer') => {
+  const fetchGroupedNotifications = React.useCallback(async (groupBy: 'project' | 'offer') => {
     try {
       const response = await fetch(
         `/api/notifications/grouped?by=${groupBy}`
       );
       if (!response.ok) throw new Error(`Failed to fetch ${groupBy} notifications`);
 
-      const data = await response.json();
+      const data: unknown = await response.json();
+      const parsed = parseGroupedNotificationsPayload(data);
 
       if (groupBy === 'project') {
-        setGroupedByProject(data);
+        setGroupedByProject(parsed);
       } else {
-        setGroupedByOffer(data);
+        setGroupedByOffer(parsed);
       }
     } catch (err) {
       console.error(`Error fetching ${groupBy} notifications:`, err);
     }
-  };
+  }, []);
 
   // Initial load
   useEffect(() => {
-    fetchNotifications();
-    fetchGroupedNotifications('project');
-    fetchGroupedNotifications('offer');
-  }, [userId]);
+    if (!userId) return;
+    const loadAll = async () => {
+      await fetchNotifications();
+      await fetchGroupedNotifications('project');
+      await fetchGroupedNotifications('offer');
+    };
+    void loadAll();
+  }, [userId, fetchNotifications, fetchGroupedNotifications]);
 
   // Auto-refresh
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchNotifications();
+      void fetchNotifications();
     }, refreshInterval);
 
     return () => clearInterval(interval);
-  }, [refreshInterval]);
+  }, [refreshInterval, fetchNotifications]);
 
   // Mark notification as read
   const handleMarkAsRead = async (notificationId: string, isRead: boolean) => {
@@ -350,18 +364,18 @@ const NotificationGroup: React.FC<NotificationGroupProps> = ({
     <div className="border rounded-lg">
       <button
         onClick={onToggleExpand}
-        className="w-full flex items-center justify-between p-3 hover:bg-gray-50"
+        className="w-full flex items-center justify-between p-3 hover:bg-muted/50"
       >
         <div className="flex items-center gap-3">
           <span className="font-medium">{group.groupId}</span>
           <Badge variant="outline">{group.count}</Badge>
           {group.unreadCount > 0 && (
-            <Badge variant="default" className="bg-error-light0">
+            <Badge variant="default" className="bg-error text-error-foreground">
               {group.unreadCount} non lu(s)
             </Badge>
           )}
         </div>
-        <div className="text-gray-500">
+        <div className="text-muted-foreground">
           {isExpanded ? '▼' : '▶'}
         </div>
       </button>
@@ -397,11 +411,14 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
   onMarkAsRead,
   onDelete,
 }) => {
+  const projectId = getNotificationMetadataField(notification.metadata, 'projectId');
+  const offerId = getNotificationMetadataField(notification.metadata, 'offerId');
+
   return (
     <div
       className={`p-3 rounded border ${
         notification.isRead
-          ? 'bg-white border-gray-200'
+          ? 'bg-card border-border'
           : 'bg-info-light border-info'
       }`}
     >
@@ -410,22 +427,22 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
           <div className="flex items-center gap-2">
             <h4 className="font-semibold text-sm">{notification.title}</h4>
             {!notification.isRead && (
-              <div className="w-2 h-2 rounded-full bg-info-light0" />
+              <div className="w-2 h-2 rounded-full bg-info" />
             )}
           </div>
-          <p className="text-xs text-gray-600 mt-1">{notification.body}</p>
+          <p className="text-xs text-muted-foreground mt-1">{notification.body}</p>
           <div className="flex gap-2 mt-2">
-            <span className="text-xs bg-gray-100 px-2 py-1 rounded">
+            <span className="text-xs bg-muted px-2 py-1 rounded">
               {notification.type}
             </span>
-            {(notification.metadata as unknown as {projectId?: string})?.projectId && (
-              <span className="text-xs bg-purple-100 text-purple-700 px-2 py-1 rounded">
-                Projet: {(notification.metadata as unknown as {projectId: string}).projectId}
+            {projectId && (
+              <span className="text-xs bg-accent text-accent-foreground px-2 py-1 rounded">
+                Projet: {projectId}
               </span>
             )}
-            {(notification.metadata as unknown as {offerId?: string})?.offerId && (
+            {offerId && (
               <span className="text-xs bg-success/20 text-success-dark px-2 py-1 rounded">
-                Offre: {(notification.metadata as unknown as {offerId: string}).offerId}
+                Offre: {offerId}
               </span>
             )}
           </div>
@@ -434,11 +451,11 @@ const NotificationItem: React.FC<NotificationItemProps> = ({
         <div className="flex items-center gap-1">
           <button
             onClick={() => onMarkAsRead(notification.id, notification.isRead)}
-            className="p-1.5 hover:bg-gray-100 rounded transition"
+            className="p-1.5 hover:bg-muted rounded transition"
             title={notification.isRead ? 'Marquer comme non lu' : 'Marquer comme lu'}
           >
             {notification.isRead ? (
-              <EyeOff className="h-4 w-4 text-gray-400" />
+              <EyeOff className="h-4 w-4 text-muted-foreground" />
             ) : (
               <Eye className="h-4 w-4 text-info-dark" />
             )}

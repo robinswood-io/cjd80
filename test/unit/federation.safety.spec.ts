@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
+import { expectAny, expectEqualUnknown, expectRejection } from '../utils/bun-test-compat';
 
 import {
   decryptFederationToken,
@@ -45,15 +46,19 @@ describe('Fédération — invariants de sécurité sans DB', () => {
   });
 
   it('chiffre les tokens sortants hors DB et les déchiffre uniquement avec la clé applicative', () => {
-    const env = { FEDERATION_TOKEN_ENCRYPTION_KEY: 'x'.repeat(48) } as NodeJS.ProcessEnv;
+    const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', FEDERATION_TOKEN_ENCRYPTION_KEY: 'x'.repeat(48) };
+    const wrongEnv: NodeJS.ProcessEnv = { NODE_ENV: 'test', FEDERATION_TOKEN_ENCRYPTION_KEY: 'y'.repeat(48) };
     const token = 'komuno_shared_secret_for_outbound_sync';
     const encrypted = encryptFederationToken(token, env);
 
     expect(encrypted).not.toBeNull();
-    expect(encrypted?.encrypted).not.toContain(token);
-    expect(encrypted?.keyId).toHaveLength(12);
-    expect(decryptFederationToken(encrypted!.encrypted, env)).toBe(token);
-    expect(decryptFederationToken(encrypted!.encrypted, { FEDERATION_TOKEN_ENCRYPTION_KEY: 'y'.repeat(48) } as NodeJS.ProcessEnv)).toBeNull();
+    if (!encrypted) {
+      throw new Error('Expected encrypted federation token');
+    }
+    expect(encrypted.encrypted).not.toContain(token);
+    expect(encrypted.keyId).toHaveLength(12);
+    expect(decryptFederationToken(encrypted.encrypted, env)).toBe(token);
+    expect(decryptFederationToken(encrypted.encrypted, wrongEnv)).toBeNull();
   });
 
 
@@ -85,38 +90,42 @@ describe('Fédération — invariants de sécurité sans DB', () => {
     expect(isBlockedFederationAddress('2001:db8::1')).toBe(true);
     expect(isBlockedFederationAddress('2606:2800:220:1:248:1893:25c8:1946')).toBe(false);
 
-    await expect(validateFederationTargetConnectionUrl('https://tenant.example', async () => [
+    expect(await validateFederationTargetConnectionUrl('https://tenant.example', async () => [
       { address: '93.184.216.34' },
       { address: '2606:2800:220:1:248:1893:25c8:1946' },
-    ])).resolves.toBe('https://tenant.example');
-    await expect(validateFederationTargetConnectionUrl('https://tenant.example', async () => [
+    ])).toBe('https://tenant.example');
+    expect(await validateFederationTargetConnectionUrl('https://tenant.example', async () => [
       { address: '93.184.216.34' },
       { address: '10.0.0.7' },
-    ])).resolves.toBeNull();
-    await expect(validateFederationTargetConnectionUrl('https://tenant.example', async () => [
+    ])).toBeNull();
+    expect(await validateFederationTargetConnectionUrl('https://tenant.example', async () => [
       { address: 'fd00::7' },
-    ])).resolves.toBeNull();
+    ])).toBeNull();
   });
 
   it('épingle la résolution DNS utilisée par la connexion fédérée sortante', async () => {
     const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
-    await expect(resolveFederationPinnedAddress('tenant.example', publicLookup)).resolves.toEqual({ address: '93.184.216.34', family: 4 });
+    expect(await resolveFederationPinnedAddress('tenant.example', publicLookup)).toEqual({ address: '93.184.216.34', family: 4 });
 
     const pinnedLookup = createFederationPinnedLookup(publicLookup);
-    await expect(new Promise((resolve, reject) => {
+    const pinnedResolved = await new Promise<{ address: unknown; family: unknown }>((resolve, reject) => {
       pinnedLookup('tenant.example', { family: 4 }, (error, address, family) => {
         if (error) reject(error);
         else resolve({ address, family });
       });
-    })).resolves.toEqual({ address: '93.184.216.34', family: 4 });
+    });
+    expect(pinnedResolved).toEqual({ address: '93.184.216.34', family: 4 });
 
-    await expect(validateFederationTargetConnectionUrl('https://tenant.example', publicLookup)).resolves.toBe('https://tenant.example');
-    await expect(new Promise((resolve, reject) => {
-      createFederationPinnedLookup(async () => [{ address: '10.0.0.7', family: 4 }])('tenant.example', { family: 4 }, (error, address, family) => {
-        if (error) reject(error);
-        else resolve({ address, family });
-      });
-    })).rejects.toThrow(/non-global address/);
+    expect(await validateFederationTargetConnectionUrl('https://tenant.example', publicLookup)).toBe('https://tenant.example');
+    await expectRejection(
+      new Promise<{ address: unknown; family: unknown }>((resolve, reject) => {
+        createFederationPinnedLookup(async () => [{ address: '10.0.0.7', family: 4 }])('tenant.example', { family: 4 }, (error, address, family) => {
+          if (error) reject(error);
+          else resolve({ address, family });
+        });
+      }),
+      /non-global address/,
+    );
   });
 
   it('centralise les appels fédérés sur le transport épinglé sans suivi de redirection', () => {
@@ -160,12 +169,12 @@ describe('Fédération — invariants de sécurité sans DB', () => {
       federationToken: 'super-secret-token',
     });
 
-    expect(safe).toEqual({
+    expectEqualUnknown(safe, {
       id: 'relation-1',
       status: 'active',
       hasFederationToken: true,
       hasOutboundFederationToken: true,
-      federationTokenFingerprint: expect.any(String),
+      federationTokenFingerprint: expectAny(String),
       federationTokenEncryptedAt: null,
     });
     expect(safe.federationTokenFingerprint).toHaveLength(12);
@@ -174,12 +183,18 @@ describe('Fédération — invariants de sécurité sans DB', () => {
 
   it('ne renvoie jamais federationTokenHash dans les objets exposés aux admins', () => {
     const tokenHash = hashFederationToken('hash-only-secret');
-    const safe = withoutFederationRelationSecret({
+    const relation: {
+      id: string;
+      federationToken: string | null;
+      federationTokenHash: string | null;
+      federationTokenFingerprint: string | null;
+    } = {
       id: 'relation-2',
       federationToken: null,
       federationTokenHash: tokenHash,
       federationTokenFingerprint: null,
-    });
+    };
+    const safe = withoutFederationRelationSecret(relation);
 
     expect(safe.hasFederationToken).toBe(true);
     expect(safe.federationTokenFingerprint).toBe(tokenHash.slice(0, 12).toUpperCase());

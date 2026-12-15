@@ -17,10 +17,11 @@ type InvitationRow = {
 let pool: Pool | null = null;
 
 function getPool() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
+  const databaseUrl = process.env['DATABASE_URL'];
+  if (!databaseUrl) throw new Error('DATABASE_URL is required');
   if (!pool) {
     pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: databaseUrl,
       max: 2,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,

@@ -1,25 +1,38 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, spyOn } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { createStubbedStorageService, expectAny, expectObjectContaining, expectRejection } from '../../../test/utils/bun-test-compat';
 import { TrackingService } from './tracking.service';
-import { StorageService } from '../common/storage/storage.service';
-import { ZodError } from 'zod';
+import type { StorageService } from '../common/storage/storage.service';
+import type { IStorage } from '../../storage/storage.interface';
+
+const createEmptyDashboard = () => ({
+  members: { total: 0, proposed: 0, active: 0, highPotential: 0, stale: 0 },
+  patrons: { total: 0, proposed: 0, active: 0, highPotential: 0, stale: 0 },
+  recentActivity: [] as unknown[],
+  conversionRate: { members: 0, patrons: 0 },
+  engagementTrends: [] as { date: string; members: number; patrons: number }[],
+});
 
 describe('TrackingService', () => {
   let service: TrackingService;
   let storageService: StorageService;
+  let getTrackingDashboardSpy: ReturnType<typeof spyOn<IStorage, 'getTrackingDashboard'>>;
+  let getTrackingMetricsSpy: ReturnType<typeof spyOn<IStorage, 'getTrackingMetrics'>>;
+  let createTrackingMetricSpy: ReturnType<typeof spyOn<IStorage, 'createTrackingMetric'>>;
+  let getTrackingAlertsSpy: ReturnType<typeof spyOn<IStorage, 'getTrackingAlerts'>>;
+  let createTrackingAlertSpy: ReturnType<typeof spyOn<IStorage, 'createTrackingAlert'>>;
+  let updateTrackingAlertSpy: ReturnType<typeof spyOn<IStorage, 'updateTrackingAlert'>>;
+  let generateTrackingAlertsSpy: ReturnType<typeof spyOn<IStorage, 'generateTrackingAlerts'>>;
 
   beforeEach(() => {
-    storageService = {
-      instance: {
-        getTrackingDashboard: vi.fn(),
-        getTrackingMetrics: vi.fn(),
-        createTrackingMetric: vi.fn(),
-        getTrackingAlerts: vi.fn(),
-        createTrackingAlert: vi.fn(),
-        updateTrackingAlert: vi.fn(),
-        generateTrackingAlerts: vi.fn(),
-      },
-    } as unknown as StorageService;
+    storageService = createStubbedStorageService({});
+    getTrackingDashboardSpy = spyOn(storageService.instance, 'getTrackingDashboard');
+    getTrackingMetricsSpy = spyOn(storageService.instance, 'getTrackingMetrics');
+    createTrackingMetricSpy = spyOn(storageService.instance, 'createTrackingMetric');
+    getTrackingAlertsSpy = spyOn(storageService.instance, 'getTrackingAlerts');
+    createTrackingAlertSpy = spyOn(storageService.instance, 'createTrackingAlert');
+    updateTrackingAlertSpy = spyOn(storageService.instance, 'updateTrackingAlert');
+    generateTrackingAlertsSpy = spyOn(storageService.instance, 'generateTrackingAlerts');
 
     service = new TrackingService(storageService);
   });
@@ -27,12 +40,12 @@ describe('TrackingService', () => {
   describe('getTrackingDashboard', () => {
     it('should return dashboard data on success', async () => {
       const mockData = {
-        totalMetrics: 150,
-        totalAlerts: 45,
-        criticalAlerts: 5,
+        ...createEmptyDashboard(),
+        members: { total: 100, proposed: 20, active: 70, highPotential: 8, stale: 2 },
+        patrons: { total: 50, proposed: 10, active: 35, highPotential: 4, stale: 1 },
       };
 
-      vi.mocked(storageService.instance.getTrackingDashboard).mockResolvedValueOnce({
+      getTrackingDashboardSpy.mockResolvedValueOnce({
         success: true,
         data: mockData,
       });
@@ -48,12 +61,12 @@ describe('TrackingService', () => {
     it('should throw BadRequestException on storage error', async () => {
       const error = new Error('Database connection failed');
 
-      vi.mocked(storageService.instance.getTrackingDashboard).mockResolvedValueOnce({
+      getTrackingDashboardSpy.mockResolvedValueOnce({
         success: false,
         error,
       });
 
-      await expect(service.getTrackingDashboard()).rejects.toThrow(BadRequestException);
+      await expectRejection(service.getTrackingDashboard(), BadRequestException);
     });
   });
 
@@ -77,7 +90,7 @@ describe('TrackingService', () => {
         metricType: 'engagement',
       };
 
-      vi.mocked(storageService.instance.getTrackingMetrics).mockResolvedValueOnce({
+      getTrackingMetricsSpy.mockResolvedValueOnce({
         success: true,
         data: mockMetrics,
       });
@@ -89,7 +102,7 @@ describe('TrackingService', () => {
         data: mockMetrics,
       });
 
-      expect(storageService.instance.getTrackingMetrics).toHaveBeenCalledWith(
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'member',
           entityEmail: 'john@example.com',
@@ -105,17 +118,17 @@ describe('TrackingService', () => {
         limit: 50,
       };
 
-      vi.mocked(storageService.instance.getTrackingMetrics).mockResolvedValueOnce({
+      getTrackingMetricsSpy.mockResolvedValueOnce({
         success: true,
         data: [],
       });
 
       await service.getTrackingMetrics(options);
 
-      expect(storageService.instance.getTrackingMetrics).toHaveBeenCalledWith(
-        expect.objectContaining({
-          startDate: expect.any(Date),
-          endDate: expect.any(Date),
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
+        expectObjectContaining({
+          startDate: expectAny(Date),
+          endDate: expectAny(Date),
           limit: 50,
         })
       );
@@ -124,12 +137,12 @@ describe('TrackingService', () => {
     it('should throw BadRequestException on error', async () => {
       const error = new Error('Query failed');
 
-      vi.mocked(storageService.instance.getTrackingMetrics).mockResolvedValueOnce({
+      getTrackingMetricsSpy.mockResolvedValueOnce({
         success: false,
         error,
       });
 
-      await expect(service.getTrackingMetrics({})).rejects.toThrow(BadRequestException);
+      await expectRejection(service.getTrackingMetrics({}), BadRequestException);
     });
   });
 
@@ -151,7 +164,7 @@ describe('TrackingService', () => {
         recordedAt: new Date(),
       };
 
-      vi.mocked(storageService.instance.createTrackingMetric).mockResolvedValueOnce({
+      createTrackingMetricSpy.mockResolvedValueOnce({
         success: true,
         data: createdMetric,
       });
@@ -172,14 +185,14 @@ describe('TrackingService', () => {
         metricType: 'activity',
       };
 
-      vi.mocked(storageService.instance.createTrackingMetric).mockResolvedValueOnce({
+      createTrackingMetricSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'metric-1' },
       });
 
       await service.createTrackingMetric(inputData, 'admin@example.com');
 
-      expect(storageService.instance.createTrackingMetric).toHaveBeenCalledWith(
+      expect(createTrackingMetricSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           recordedBy: 'admin@example.com',
         })
@@ -194,9 +207,10 @@ describe('TrackingService', () => {
         metricType: 'engagement',
       };
 
-      await expect(
-        service.createTrackingMetric(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingMetric(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
 
     it('should throw BadRequestException for missing required fields', async () => {
@@ -207,9 +221,10 @@ describe('TrackingService', () => {
         metricType: 'engagement',
       };
 
-      await expect(
-        service.createTrackingMetric(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingMetric(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
 
     it('should throw BadRequestException on storage error', async () => {
@@ -220,14 +235,15 @@ describe('TrackingService', () => {
         metricType: 'engagement',
       };
 
-      vi.mocked(storageService.instance.createTrackingMetric).mockResolvedValueOnce({
+      createTrackingMetricSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Save failed'),
       });
 
-      await expect(
-        service.createTrackingMetric(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingMetric(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
   });
 
@@ -255,7 +271,7 @@ describe('TrackingService', () => {
         isResolved: false,
       };
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: mockAlerts,
       });
@@ -267,7 +283,7 @@ describe('TrackingService', () => {
         data: mockAlerts,
       });
 
-      expect(storageService.instance.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'member',
           severity: 'high',
@@ -282,14 +298,14 @@ describe('TrackingService', () => {
         isResolved: true,
       };
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: [],
       });
 
       await service.getTrackingAlerts(options);
 
-      expect(storageService.instance.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           isRead: false,
           isResolved: true,
@@ -298,12 +314,12 @@ describe('TrackingService', () => {
     });
 
     it('should throw BadRequestException on error', async () => {
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Query failed'),
       });
 
-      await expect(service.getTrackingAlerts({})).rejects.toThrow(BadRequestException);
+      await expectRejection(service.getTrackingAlerts({}), BadRequestException);
     });
   });
 
@@ -328,7 +344,7 @@ describe('TrackingService', () => {
         createdAt: new Date(),
       };
 
-      vi.mocked(storageService.instance.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
         data: createdAlert,
       });
@@ -351,14 +367,14 @@ describe('TrackingService', () => {
         message: 'This patron has high engagement',
       };
 
-      vi.mocked(storageService.instance.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-1' },
       });
 
       await service.createTrackingAlert(inputData, 'admin@example.com');
 
-      expect(storageService.instance.createTrackingAlert).toHaveBeenCalledWith(
+      expect(createTrackingAlertSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           createdBy: 'admin@example.com',
         })
@@ -376,16 +392,16 @@ describe('TrackingService', () => {
         expiresAt: '2026-12-31T23:59:59Z',
       };
 
-      vi.mocked(storageService.instance.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-1' },
       });
 
       await service.createTrackingAlert(inputData, 'admin@example.com');
 
-      expect(storageService.instance.createTrackingAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          expiresAt: expect.any(Date),
+      expect(createTrackingAlertSpy).toHaveBeenCalledWith(
+        expectObjectContaining({
+          expiresAt: expectAny(Date),
         })
       );
     });
@@ -401,14 +417,14 @@ describe('TrackingService', () => {
         // severity not provided, should default to 'medium'
       };
 
-      vi.mocked(storageService.instance.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-1' },
       });
 
       await service.createTrackingAlert(inputData, 'admin@example.com');
 
-      expect(storageService.instance.createTrackingAlert).toHaveBeenCalled();
+      expect(createTrackingAlertSpy).toHaveBeenCalled();
     });
 
     it('should throw BadRequestException for invalid alert type', async () => {
@@ -421,9 +437,10 @@ describe('TrackingService', () => {
         message: 'Test message',
       };
 
-      await expect(
-        service.createTrackingAlert(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingAlert(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
 
     it('should throw BadRequestException for missing required fields', async () => {
@@ -436,9 +453,10 @@ describe('TrackingService', () => {
         message: 'Test message',
       };
 
-      await expect(
-        service.createTrackingAlert(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingAlert(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
 
     it('should throw BadRequestException on storage error', async () => {
@@ -451,14 +469,15 @@ describe('TrackingService', () => {
         message: 'No activity',
       };
 
-      vi.mocked(storageService.instance.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Save failed'),
       });
 
-      await expect(
-        service.createTrackingAlert(inputData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.createTrackingAlert(inputData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
   });
 
@@ -482,7 +501,7 @@ describe('TrackingService', () => {
         createdAt: new Date(),
       };
 
-      vi.mocked(storageService.instance.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
         data: updatedAlert,
       });
@@ -501,14 +520,14 @@ describe('TrackingService', () => {
         resolved: true, // The service checks this property
       };
 
-      vi.mocked(storageService.instance.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-1' },
       });
 
       await service.updateTrackingAlert('alert-1', updateData, 'admin@example.com');
 
-      expect(storageService.instance.updateTrackingAlert).toHaveBeenCalledWith(
+      expect(updateTrackingAlertSpy).toHaveBeenCalledWith(
         'alert-1',
         expect.objectContaining({
           isResolved: true,
@@ -522,19 +541,16 @@ describe('TrackingService', () => {
         isRead: true,
       };
 
-      vi.mocked(storageService.instance.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-1' },
       });
 
       await service.updateTrackingAlert('alert-1', updateData, 'admin@example.com');
 
-      expect(storageService.instance.updateTrackingAlert).toHaveBeenCalledWith(
-        'alert-1',
-        expect.objectContaining({
-          resolvedBy: undefined,
-        })
-      );
+      expect(updateTrackingAlertSpy).toHaveBeenCalledWith('alert-1', {
+        isRead: true,
+      });
     });
 
     it('should throw NotFoundException when alert not found', async () => {
@@ -542,14 +558,15 @@ describe('TrackingService', () => {
         isRead: true,
       };
 
-      vi.mocked(storageService.instance.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Alert not found'),
       });
 
-      await expect(
-        service.updateTrackingAlert('nonexistent-id', updateData, 'admin@example.com')
-      ).rejects.toThrow(NotFoundException);
+      await expectRejection(
+        service.updateTrackingAlert('nonexistent-id', updateData, 'admin@example.com'),
+        NotFoundException,
+      );
     });
 
     it('should throw BadRequestException for invalid data', async () => {
@@ -557,9 +574,10 @@ describe('TrackingService', () => {
         isRead: 'invalid', // should be boolean
       };
 
-      await expect(
-        service.updateTrackingAlert('alert-1', updateData, 'admin@example.com')
-      ).rejects.toThrow(BadRequestException);
+      await expectRejection(
+        service.updateTrackingAlert('alert-1', updateData, 'admin@example.com'),
+        BadRequestException,
+      );
     });
   });
 
@@ -570,12 +588,12 @@ describe('TrackingService', () => {
         errors: 0,
       };
 
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: generationResult,
       });
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: [],
       });
@@ -611,22 +629,22 @@ describe('TrackingService', () => {
         },
       ];
 
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: generationResult,
       });
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: criticalAlerts,
       });
 
-      const loggerSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const loggerSpy = spyOn(console, 'log').mockImplementation(() => {});
 
       const result = await service.generateTrackingAlerts();
 
       expect(result.data.created).toBe(5);
-      expect(storageService.instance.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           severity: 'critical',
           isResolved: false,
@@ -643,7 +661,7 @@ describe('TrackingService', () => {
         errors: 0,
       };
 
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: generationResult,
       });
@@ -651,7 +669,7 @@ describe('TrackingService', () => {
       const result = await service.generateTrackingAlerts();
 
       expect(result.data.created).toBe(0);
-      expect(storageService.instance.getTrackingAlerts).not.toHaveBeenCalled();
+      expect(getTrackingAlertsSpy).not.toHaveBeenCalled();
     });
 
     it('should handle errors during critical alerts lookup gracefully', async () => {
@@ -660,12 +678,12 @@ describe('TrackingService', () => {
         errors: 0,
       };
 
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: generationResult,
       });
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Query failed'),
       });
@@ -678,12 +696,12 @@ describe('TrackingService', () => {
     });
 
     it('should throw BadRequestException when generation fails', async () => {
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: false,
         error: new Error('Generation failed'),
       });
 
-      await expect(service.generateTrackingAlerts()).rejects.toThrow(BadRequestException);
+      await expectRejection(service.generateTrackingAlerts(), BadRequestException);
     });
 
     it('should return correct message format', async () => {
@@ -692,12 +710,12 @@ describe('TrackingService', () => {
         errors: 2,
       };
 
-      vi.mocked(storageService.instance.generateTrackingAlerts).mockResolvedValueOnce({
+      generateTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: generationResult,
       });
 
-      vi.mocked(storageService.instance.getTrackingAlerts).mockResolvedValueOnce({
+      getTrackingAlertsSpy.mockResolvedValueOnce({
         success: true,
         data: [],
       });

@@ -28,7 +28,7 @@ export function useExport(options: UseExportOptions) {
 
       const exportOptions: ExportOptions = {
         filename: options.filename,
-        title: options.title,
+        ...(options.title !== undefined ? { title: options.title } : {}),
         columns: options.columns,
         data,
       };

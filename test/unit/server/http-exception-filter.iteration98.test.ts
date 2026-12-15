@@ -1,8 +1,9 @@
-import { ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HttpException, HttpStatus } from '@nestjs/common';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { HttpExceptionFilter } from '../../../server/src/common/filters/http-exception.filter';
 import { logger } from '../../../server/lib/logger';
+import { asRecord, createMockArgumentsHost, getSpyArg } from '../../utils/bun-test-compat';
 
 type RequestShape = {
   method: string;
@@ -22,16 +23,10 @@ const createResponse = (): ResponseShape => {
   return response;
 };
 
-const createHost = (request: RequestShape, response: ResponseShape): ArgumentsHost => {
-  return {
-    switchToHttp: () => ({ getRequest: () => request, getResponse: () => response, getNext: () => undefined }),
-  } as unknown as ArgumentsHost;
-};
-
 describe('http-exception.filter iteration 98', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    delete process.env.NODE_ENV;
+    Reflect.deleteProperty(process.env, 'NODE_ENV');
   });
 
   it('redacte les champs sensibles top-level avec variantes de clé', () => {
@@ -55,19 +50,19 @@ describe('http-exception.filter iteration 98', () => {
       },
     };
 
-    filter.catch(new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED), createHost(request, response));
+    filter.catch(new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED), createMockArgumentsHost(request, response));
 
-    const metadata = errorSpy.mock.calls[0]?.[1] as Record<string, unknown>;
-    const loggedQuery = metadata.query as Record<string, unknown>;
-    const loggedBody = metadata.body as Record<string, unknown>;
+    const metadata = asRecord(getSpyArg(errorSpy.mock.calls, 0, 1));
+    const loggedQuery = asRecord(metadata['query']);
+    const loggedBody = asRecord(metadata['body']);
 
-    expect(loggedQuery.access_token).toBe('[REDACTED]');
-    expect(loggedQuery.bearerToken).toBe('[REDACTED]');
-    expect(loggedQuery.search).toBe('hello');
+    expect(loggedQuery['access_token']).toBe('[REDACTED]');
+    expect(loggedQuery['bearerToken']).toBe('[REDACTED]');
+    expect(loggedQuery['search']).toBe('hello');
 
-    expect(loggedBody.pass_word).toBe('[REDACTED]');
+    expect(loggedBody['pass_word']).toBe('[REDACTED]');
     expect(loggedBody['api-key']).toBe('[REDACTED]');
     expect(loggedBody['session.id']).toBe('[REDACTED]');
-    expect(loggedBody.note).toBe('safe-value');
+    expect(loggedBody['note']).toBe('safe-value');
   });
 });

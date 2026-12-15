@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 
 import { createStorage, mockDb, resetStorageTestState } from './storage.test-helpers';
 
@@ -12,10 +12,28 @@ describe('server/storage.js wave3 locke', () => {
 
     vi.spyOn(storage, 'getUser').mockResolvedValue({
       success: true,
-      data: { id: 'existing-admin' } as unknown,
+      data: {
+        email: 'duplicate@example.com',
+        firstName: 'Admin',
+        lastName: 'Existing',
+        password: null,
+        addedBy: null,
+        role: 'ideas_reader',
+        status: 'active',
+        isActive: true,
+        notificationEmail: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
     });
 
-    const input = { email: 'duplicate@example.com' } as import('../../../shared/schema').InsertUser;
+    const input: import('../../../shared/schema').InsertUser = {
+      email: 'duplicate@example.com',
+      firstName: 'Admin',
+      lastName: 'Duplicate',
+      addedBy: undefined,
+      role: 'ideas_reader',
+    };
     const result = await storage.createUser(input);
 
     expect(result.success).toBe(false);

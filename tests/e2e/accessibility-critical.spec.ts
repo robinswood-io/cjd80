@@ -1,12 +1,21 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
-const enabled = process.env.E2E_ACCESSIBILITY === '1' || process.env.E2E_DEEP_UI === '1';
-const adminEmail = process.env.E2E_ADMIN_EMAIL;
-const adminPassword = process.env.E2E_ADMIN_PASSWORD;
+const enabled = process.env['E2E_ACCESSIBILITY'] === '1' || process.env['E2E_DEEP_UI'] === '1';
+const adminEmail = process.env['E2E_ADMIN_EMAIL'];
+const adminPassword = process.env['E2E_ADMIN_PASSWORD'];
 const publicRoutes = ['/', '/events', '/ideas', '/propose', '/tools', '/loan', '/statuts', '/changelog', '/login'];
 
+type AxePage = ConstructorParameters<typeof AxeBuilder>[0]['page'];
+
+function isAxePage(value: unknown): value is AxePage {
+  return typeof value === 'object' && value !== null && 'evaluate' in value && 'mainFrame' in value;
+}
+
 async function expectNoBlockingViolations(page: Page, route: string) {
+  if (!isAxePage(page)) {
+    throw new Error('Expected Playwright Page compatible with AxeBuilder');
+  }
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -50,10 +59,13 @@ test.describe('Accessibilité des parcours prioritaires', () => {
   });
 
   test('les pages administrateur prioritaires sont accessibles après authentification', async ({ page }) => {
-    test.skip(!adminEmail || !adminPassword, 'Identifiants E2E administrateur requis pour les pages protégées.');
+    if (!adminEmail || !adminPassword) {
+      test.skip(true, 'Identifiants E2E administrateur requis pour les pages protégées.');
+      return;
+    }
     await page.goto('/login');
-    await page.getByLabel('Email').fill(adminEmail!);
-    await page.getByLabel('Mot de passe').fill(adminPassword!);
+    await page.getByLabel('Email').fill(adminEmail);
+    await page.getByLabel('Mot de passe').fill(adminPassword);
     await page.getByRole('button', { name: /se connecter/i }).click();
     await expect(page).toHaveURL(/\/admin|\/$/, { timeout: 20_000 });
     for (const route of ['/admin/members', '/admin/ideas', '/admin/events', '/admin/financial', '/admin/loans', '/admin/forms']) {

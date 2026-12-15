@@ -1,10 +1,9 @@
-import { createRequire } from 'node:module';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 type PoolStats = { totalCount: number; idleCount: number; waitingCount: number };
-type CjsModule = { id: string; filename: string; loaded: boolean; children: unknown[]; paths: string[]; exports: unknown };
 
 class MockPool {
   public totalCount: number;
@@ -29,11 +28,11 @@ class MockPool {
 
   public emit(event: string, ...args: unknown[]): void {
     const handler = this.handlers.get(event);
-    if (handler) handler(...args);
+    if (handler) void handler(...args);
   }
 }
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -47,33 +46,32 @@ const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilien
 const injectedPaths = [dbModulePath, neonModulePath, pgModulePath, drizzleNeonModulePath, drizzlePgModulePath, wsModulePath, schemaModulePath, loggerModulePath, resilienceModulePath] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? { id: modulePath, filename: modulePath, loaded: true, children: [], paths: [] }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function cleanupHarness(): void {
   injectedPaths.forEach((modulePath) => {
     delete cjsRequire.cache[modulePath];
   });
-  delete process.env.DATABASE_URL;
-  delete process.env.NODE_ENV;
+  unstubAllEnvs();
 }
 
 function loadDbModule(): { module: DbJsModule; neonPool: MockPool } {
   cleanupHarness();
-  process.env.DATABASE_URL = 'postgresql://user:pass@cluster.neon.tech/appdb';
-  process.env.NODE_ENV = 'development';
+  stubEnv('DATABASE_URL', 'postgresql://user:pass@cluster.neon.tech/appdb');
+  stubEnv('NODE_ENV', 'development');
 
   const stats: PoolStats = { totalCount: 8, idleCount: 2, waitingCount: 0 };
-  let createdNeonPool: MockPool | null = null;
+  const createdNeonPools: MockPool[] = [];
 
   class NeonPoolMock extends MockPool {
     public constructor(options: Record<string, unknown>) {
       super(options, stats);
-      createdNeonPool = this;
+      createdNeonPools.push(this);
     }
   }
   class PgPoolMock extends MockPool {}
@@ -95,8 +93,10 @@ function loadDbModule(): { module: DbJsModule; neonPool: MockPool } {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = cjsRequire(dbModulePath) as DbJsModule;
-  return { module, neonPool: createdNeonPool as MockPool };
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
+  const neonPool = createdNeonPools[0];
+  if (!neonPool) throw new Error('Expected neonPool');
+  return { module, neonPool };
 }
 
 describe('server/db.js iteration125 neon remove listener callback', () => {

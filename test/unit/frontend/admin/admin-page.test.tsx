@@ -1,7 +1,7 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { render, screen } from '@testing-library/react';
-import AdminDashboardPage from '@/app/(protected)/admin/page';
+import type AdminDashboardPageType from '@/app/(protected)/admin/page';
+import { createIsolatedRequire, loadIsolatedModule } from '../../../utils/bun-test-compat';
 
 interface DashboardStats {
   members?: {
@@ -31,7 +31,7 @@ interface AdminStatsResponse {
 }
 
 interface QueryState {
-  data?: AdminStatsResponse;
+  data?: AdminStatsResponse | undefined;
   isLoading: boolean;
   error: Error | null;
 }
@@ -41,26 +41,33 @@ interface QueryOptions {
   queryFn: () => Promise<unknown>;
 }
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
   statsQueryKey: ['admin', 'stats'] as const,
   getMock: vi.fn<(path: string) => Promise<unknown>>(),
   useQueryMock: vi.fn<(options: QueryOptions) => QueryState>(),
-}));
+};
 
-vi.mock('@/lib/api/client', () => ({
-  api: {
-    get: mocks.getMock,
-  },
-  queryKeys: {
-    admin: {
-      stats: () => mocks.statsQueryKey,
+const cjsRequire = createIsolatedRequire(import.meta.url, {
+  '@/lib/api/client': () => ({
+    api: {
+      get: mocks.getMock,
     },
-  },
-}));
+    queryKeys: {
+      admin: {
+        stats: () => mocks.statsQueryKey,
+      },
+    },
+  }),
+  '@tanstack/react-query': () => ({
+    useQuery: (options: QueryOptions) => mocks.useQueryMock(options),
+  }),
+});
 
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: QueryOptions) => mocks.useQueryMock(options),
-}));
+const { default: AdminDashboardPage } = loadIsolatedModule<{ default: typeof AdminDashboardPageType }>(
+  cjsRequire,
+  '@/app/(protected)/admin/page',
+  ['default'],
+);
 
 describe('AdminDashboardPage', () => {
   beforeEach(() => {
@@ -157,11 +164,9 @@ describe('AdminDashboardPage', () => {
   });
 
   it('passe la bonne clé de requête et un queryFn qui appelle la route stats', async () => {
-    let capturedOptions: QueryOptions | null = null;
     mocks.getMock.mockResolvedValue({ data: {} });
 
-    mocks.useQueryMock.mockImplementation((options) => {
-      capturedOptions = options;
+    mocks.useQueryMock.mockImplementation(() => {
       return {
         data: { data: {} },
         isLoading: false,
@@ -171,7 +176,8 @@ describe('AdminDashboardPage', () => {
 
     render(<AdminDashboardPage />);
 
-    expect(capturedOptions).not.toBeNull();
+    const capturedOptions = mocks.useQueryMock.mock.calls[0]?.[0];
+    expect(capturedOptions).toBeDefined();
     expect(capturedOptions?.queryKey).toEqual(mocks.statsQueryKey);
 
     await capturedOptions?.queryFn();

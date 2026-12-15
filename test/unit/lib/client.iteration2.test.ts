@@ -1,19 +1,33 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { api, ApiError, queryKeys } from '@/lib/api/client';
+import {
+  asRecord,
+  expectEqualUnknown,
+  expectObjectContaining,
+  expectRejection,
+  getSpyArg,
+  stubGlobal,
+  unstubAllGlobals,
+} from '../../utils/bun-test-compat';
 
 const mockFetch = vi.fn();
 
 describe('lib/api/client iteration2', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('fetch', mockFetch);
+    stubGlobal('fetch', mockFetch);
+  });
+
+  afterEach(() => {
+    unstubAllGlobals();
   });
 
   it('propagates network errors for PUT requests', async () => {
     const networkError = new TypeError('connection reset');
     mockFetch.mockRejectedValueOnce(networkError);
 
-    await expect(api.put('/api/items/1', { title: 'X' })).rejects.toBe(networkError);
+    const err = await expectRejection(api.put('/api/items/1', { title: 'X' }), 'connection reset');
+    expect(err).toBe(networkError);
   });
 
   it('falls back to statusText when json parsing fails and text fallback is empty', async () => {
@@ -27,8 +41,10 @@ describe('lib/api/client iteration2', () => {
       text: async () => '',
     });
 
-    await expect(api.patch('/api/items/1', { enabled: true })).rejects.toEqual(
-      expect.objectContaining<ApiError>({
+    const err = await expectRejection(api.patch('/api/items/1', { enabled: true }), ApiError);
+    expectEqualUnknown(
+      err,
+      expectObjectContaining({
         message: 'Bad Gateway',
         status: 502,
         data: '',
@@ -42,7 +58,7 @@ describe('lib/api/client iteration2', () => {
       text: async () => '{broken-json',
     });
 
-    await expect(api.patch('/api/items/2', { enabled: false })).rejects.toBeInstanceOf(SyntaxError);
+    await expectRejection(api.patch('/api/items/2', { enabled: false }), SyntaxError);
   });
 
   it('does not serialize falsy payload for PUT helper (fallback body undefined)', async () => {
@@ -54,10 +70,10 @@ describe('lib/api/client iteration2', () => {
     const result = await api.put<{ success: boolean }>('/api/items/2', 0);
 
     expect(result).toEqual({ success: true });
-    const [, options] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(options.method).toBe('PUT');
-    expect(options.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(options.body).toBeUndefined();
+    const options = asRecord(getSpyArg(mockFetch.mock.calls, 0, 1));
+    expect(options['method']).toBe('PUT');
+    expect(options['headers']).toEqual({ 'Content-Type': 'application/json' });
+    expect(options['body']).toBeUndefined();
   });
 
   it('builds query key factories for all domains', () => {

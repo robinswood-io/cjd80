@@ -16,14 +16,14 @@ const SURVEY_SLUG_MAX_LENGTH = 120;
 export type QuestionOption = { label: string; value: string };
 export type AnswerMap = Record<string, unknown>;
 export type SurveyQuestionInput = {
-  id?: string;
+  id?: string | undefined;
   label: string;
-  description?: string | null;
+  description?: string | null | undefined;
   type: string;
   required: boolean;
   options?: unknown;
   validation?: unknown;
-  orderIndex?: number;
+  orderIndex?: number | undefined;
 };
 export type SurveyQuestionSnapshot = Pick<SurveyQuestion, 'id' | 'label' | 'description' | 'type' | 'required' | 'options' | 'orderIndex'>;
 
@@ -66,37 +66,50 @@ export async function resolveUniqueSurveySlug(
   throw new BadRequestException('Impossible de générer une URL unique pour ce formulaire');
 }
 
-export function normalizeSurveyFormPayload(data: unknown): unknown {
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) return data;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
 
-  const payload = { ...(data as Record<string, unknown>) };
-  const rawSlug = typeof payload.slug === 'string' ? payload.slug.trim() : undefined;
-  const rawTitle = typeof payload.title === 'string' ? payload.title.trim() : undefined;
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function scalarText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return String(value);
+  return '';
+}
+
+export function normalizeSurveyFormPayload(data: unknown): unknown {
+  if (!isPlainRecord(data)) return data;
+
+  const payload: Record<string, unknown> = { ...data };
+  const rawSlug = typeof payload['slug'] === 'string' ? payload['slug'].trim() : undefined;
+  const rawTitle = typeof payload['title'] === 'string' ? payload['title'].trim() : undefined;
 
   if (rawSlug !== undefined) {
     const normalizedSlug = rawSlug ? slugifySurveyValue(rawSlug) : '';
-    if (normalizedSlug.length >= 3) payload.slug = normalizedSlug;
-    else if (rawTitle && slugifySurveyValue(rawTitle).length >= 3) payload.slug = slugifySurveyValue(rawTitle);
-    else if (rawSlug === '') delete payload.slug;
-    else payload.slug = normalizedSlug;
+    if (normalizedSlug.length >= 3) payload['slug'] = normalizedSlug;
+    else if (rawTitle && slugifySurveyValue(rawTitle).length >= 3) payload['slug'] = slugifySurveyValue(rawTitle);
+    else if (rawSlug === '') delete payload['slug'];
+    else payload['slug'] = normalizedSlug;
   }
 
   return payload;
 }
 
 export function normalizeSurveyOptions(options: unknown): QuestionOption[] {
-  if (!Array.isArray(options)) return [];
+  if (!isUnknownArray(options)) return [];
   return options
     .map((option) => {
       if (typeof option === 'string') {
         const label = option.trim();
         return label ? { label, value: slugifySurveyValue(label) } : null;
       }
-      if (typeof option !== 'object' || option === null) return null;
-      const record = option as Record<string, unknown>;
-      const label = String(record.label ?? record.value ?? '').trim();
+      if (!isPlainRecord(option)) return null;
+      const label = scalarText(option['label'] ?? option['value']).trim();
       if (!label) return null;
-      const value = String(record.value ?? slugifySurveyValue(label)).trim() || slugifySurveyValue(label);
+      const value = scalarText(option['value'] ?? slugifySurveyValue(label)).trim() || slugifySurveyValue(label);
       return { label, value };
     })
     .filter((option): option is QuestionOption => Boolean(option));
@@ -156,15 +169,38 @@ export function buildSurveyFormSnapshot(
   };
 }
 
+function toSnapshotQuestion(raw: unknown): SurveyQuestion | null {
+  if (!isPlainRecord(raw)) return null;
+  const id = typeof raw['id'] === 'string' ? raw['id'] : null;
+  const label = typeof raw['label'] === 'string' ? raw['label'] : null;
+  const type = typeof raw['type'] === 'string' ? raw['type'] : null;
+  if (!id || !label || !type) return null;
+  return {
+    id,
+    formId: typeof raw['formId'] === 'string' ? raw['formId'] : '',
+    label,
+    description: typeof raw['description'] === 'string' ? raw['description'] : null,
+    type,
+    required: Boolean(raw['required']),
+    options: Array.isArray(raw['options']) ? normalizeSurveyOptions(raw['options']) : [],
+    validation: isPlainRecord(raw['validation']) ? raw['validation'] : {},
+    orderIndex: typeof raw['orderIndex'] === 'number' ? raw['orderIndex'] : 0,
+    createdAt: raw['createdAt'] instanceof Date ? raw['createdAt'] : new Date(0),
+    updatedAt: raw['updatedAt'] instanceof Date ? raw['updatedAt'] : new Date(0),
+  };
+}
+
 export function questionCatalogWithSnapshots(currentQuestions: SurveyQuestion[], responses: SurveyResponse[] = []): SurveyQuestion[] {
   const byId = new Map<string, SurveyQuestion>();
   for (const question of currentQuestions) byId.set(question.id, question);
 
   for (const response of responses) {
-    const snapshot = response.formSnapshot as { questions?: SurveyQuestion[] } | null;
-    for (const question of snapshot?.questions ?? []) {
-      if (question?.id && !byId.has(question.id)) {
-        byId.set(question.id, question as SurveyQuestion);
+    const snapshot = isPlainRecord(response.formSnapshot) ? response.formSnapshot : null;
+    const rawQuestions = snapshot && isUnknownArray(snapshot['questions']) ? snapshot['questions'] : [];
+    for (const rawQuestion of rawQuestions) {
+      const question = toSnapshotQuestion(rawQuestion);
+      if (question && !byId.has(question.id)) {
+        byId.set(question.id, question);
       }
     }
   }
@@ -183,7 +219,7 @@ export function labelForSurveyOption(question: SurveyQuestion, value: string): s
 
 export function formatSurveyAnswerForDisplay(question: SurveyQuestion, value: unknown): unknown {
   if (isEmptySurveyAnswer(value)) return null;
-  if (question.type === QUESTION_TYPE_MULTISELECT && Array.isArray(value)) {
+  if (question.type === QUESTION_TYPE_MULTISELECT && isUnknownArray(value)) {
     return value.map((item) => labelForSurveyOption(question, String(item)));
   }
   if (question.type === QUESTION_TYPE_SELECT || question.type === QUESTION_TYPE_RADIO) {
@@ -251,15 +287,28 @@ export function validateSurveyAnswer(question: SurveyQuestion, value: unknown) {
   }
 }
 
+function unknownToCsvText(value: unknown): string {
+  const scalar = scalarText(value);
+  if (scalar !== '' || typeof value === 'string') return scalar;
+  if (value instanceof Date) return value.toISOString();
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export function csvEscapeSurveyValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const rawValue = Array.isArray(value) ? value.join(', ') : String(value);
+  const rawValue = Array.isArray(value) ? value.map(unknownToCsvText).join(', ') : unknownToCsvText(value);
   const raw = /^[=+\-@]/.test(rawValue) ? `'${rawValue}` : rawValue;
   return /[";\n\r]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
 }
 
 export function summarizeSurveyQuestion(question: SurveyQuestion, responses: SurveyResponse[]) {
-  const answers = responses.map((response) => (response.answers as AnswerMap)[question.id]).filter((value) => !isEmptySurveyAnswer(value));
+  const answers = responses
+    .map((response) => (isPlainRecord(response.answers) ? response.answers[question.id] : undefined))
+    .filter((value) => !isEmptySurveyAnswer(value));
   const totalAnswered = answers.length;
 
   if (surveyOptionTypes.has(question.type)) {

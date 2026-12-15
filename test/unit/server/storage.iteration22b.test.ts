@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { asRecord, createIsolatedRequire, loadIsolatedModule } from '../../utils/bun-test-compat';
 
 type StorageModule = typeof import('../../../server/storage.js');
 
@@ -37,7 +37,7 @@ type DbMock = {
   update: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const storageModulePath = cjsRequire.resolve('../../../server/storage.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
@@ -94,23 +94,21 @@ function setupStorageDependencies(): void {
   setCjsModule(
     connectPgSimpleModulePath,
     () =>
-      class MockPostgresSessionStore {
-        constructor(_config: unknown) {
-          // no-op
-        }
-      },
+      function MockPostgresSessionStore(_config: unknown) {
+      return {};
+    },
   );
 }
 
 function loadStorageModule(): StorageModule {
   delete cjsRequire.cache[storageModulePath];
-  return cjsRequire(storageModulePath) as StorageModule;
+  return loadIsolatedModule<StorageModule>(cjsRequire, storageModulePath, ['DatabaseStorage']);
 }
 
 describe('server/storage.js - iteration 22b tracking dashboard + updateTrackingAlert', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.DATABASE_URL = 'postgresql://user:pwd@localhost:5432/komuno_test';
+    process.env['DATABASE_URL'] = 'postgresql://user:pwd@localhost:5432/komuno_test';
     setupStorageDependencies();
   });
 
@@ -172,14 +170,15 @@ describe('server/storage.js - iteration 22b tracking dashboard + updateTrackingA
 
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data).toEqual(updated);
+      const actualData: unknown = result.data;
+      expect(actualData).toEqual(updated);
     }
 
-    const setPayload = capturedSetPayload as Record<string, unknown>;
-    expect(setPayload.isRead).toBe(true);
-    expect(setPayload.isResolved).toBe(true);
-    expect(setPayload.resolvedBy).toBe('admin@example.com');
-    expect(setPayload.resolvedAt).toBeInstanceOf(Date);
+    const setPayload = asRecord(capturedSetPayload);
+    expect(setPayload['isRead']).toBe(true);
+    expect(setPayload['isResolved']).toBe(true);
+    expect(setPayload['resolvedBy']).toBe('admin@example.com');
+    expect(setPayload['resolvedAt']).toBeInstanceOf(Date);
   });
 
   it('updateTrackingAlert returns NotFoundError when no row is updated', async () => {

@@ -12,12 +12,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
 import { JwtAuthGuard } from '../auth/guards/auth.guard';
 import { AdminGuard } from '../auth/guards/admin.guard';
-import {
-  Notification,
+import type {
   InsertNotification,
   UpdateNotification,
 } from '../../../shared/schema';
@@ -191,11 +190,11 @@ export class NotificationsController {
     }
 
     const result = await this.notificationsService.searchNotifications(userId, {
-      type,
-      isRead: isRead ? isRead === 'true' : undefined,
-      projectId,
-      offerId,
-      entityType,
+      ...(type !== undefined ? { type } : {}),
+      ...(isRead !== undefined ? { isRead: isRead === 'true' } : {}),
+      ...(projectId !== undefined ? { projectId } : {}),
+      ...(offerId !== undefined ? { offerId } : {}),
+      ...(entityType !== undefined ? { entityType } : {}),
       limit: Math.min(limit, 100),
       offset: Math.max(offset, 0),
     });
@@ -216,9 +215,21 @@ export class NotificationsController {
       return { error: 'Missing required fields' };
     }
 
-    const notification = await this.notificationsService.createNotification(
-      data as InsertNotification
-    );
+    const payload: InsertNotification = {
+      userId: data.userId,
+      type: data.type,
+      title: data.title,
+      body: data.body,
+      isRead: data.isRead ?? false,
+      metadata: data.metadata ?? {},
+      ...(data.icon !== undefined ? { icon: data.icon } : {}),
+      ...(data.entityType !== undefined ? { entityType: data.entityType } : {}),
+      ...(data.entityId !== undefined ? { entityId: data.entityId } : {}),
+      ...(data.relatedProjectId !== undefined ? { relatedProjectId: data.relatedProjectId } : {}),
+      ...(data.relatedOfferId !== undefined ? { relatedOfferId: data.relatedOfferId } : {}),
+    };
+
+    const notification = await this.notificationsService.createNotification(payload);
     return notification;
   }
 
@@ -327,6 +338,7 @@ export class NotificationsController {
       return { error: 'Unauthorized' };
     }
     await this.notificationsService.deleteNotificationForUser(id, userId);
+    return undefined;
   }
 
   /**

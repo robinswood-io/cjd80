@@ -65,7 +65,7 @@ export function NotificationBell() {
   const markAsReadMutation = useMutation({
     mutationFn: (id: string) => api.put(`/api/notifications/${id}/read`, {}),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     },
     onError: (error: Error) => {
       toast({

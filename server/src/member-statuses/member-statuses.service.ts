@@ -1,5 +1,4 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
-import { StorageService } from '../common/storage/storage.service';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
 import { z } from 'zod';
@@ -30,8 +29,6 @@ const updateStatusSchema = z.object({
  */
 @Injectable()
 export class MemberStatusesService {
-  constructor(private readonly storageService: StorageService) {}
-
   /**
    * Lister tous les statuts (actifs et inactifs)
    */
@@ -54,7 +51,7 @@ export class MemberStatusesService {
       const statuses = await query.orderBy(memberStatuses.displayOrder, memberStatuses.createdAt);
 
       return { success: true, data: statuses };
-    } catch (error) {
+    } catch {
       throw new BadRequestException('Erreur lors de la récupération des statuts');
     }
   }
@@ -250,7 +247,7 @@ export class MemberStatusesService {
       }
 
       return { success: true, message: 'Ordre des statuts mis à jour' };
-    } catch (error) {
+    } catch {
       throw new BadRequestException('Erreur lors du réordonnancement des statuts');
     }
   }

@@ -35,9 +35,7 @@ echo "✅ Cache nettoyé avec succès"
 
 # Construire l'application
 echo "🏗️ Construction de l'application..."
-npm run build
-
-if [ $? -eq 0 ]; then
+if npm run build; then
   echo "✅ Build terminé avec succès"
   
   # Ajouter un timestamp de déploiement

@@ -5,23 +5,31 @@ export function useNotificationHandler() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
+    if (!('serviceWorker' in navigator)) return undefined;
 
     const handleMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'NOTIFICATION_CLICK') {
-        const { targetUrl } = event.data;
-        if (targetUrl) {
-          // Extraire pathname et search
-          const urlObj = new URL(targetUrl, window.location.origin);
-          const pathname = urlObj.pathname;
-          const search = urlObj.search;
-          
-          // Naviguer
-          router.push(pathname + search);
+      const data: unknown = event.data;
+      if (
+        typeof data === 'object' &&
+        data !== null &&
+        !Array.isArray(data) &&
+        'type' in data &&
+        data.type === 'NOTIFICATION_CLICK' &&
+        'targetUrl' in data &&
+        typeof data.targetUrl === 'string' &&
+        data.targetUrl.length > 0
+      ) {
+        const targetUrl = data.targetUrl;
+        // Extraire pathname et search
+        const urlObj = new URL(targetUrl, window.location.origin);
+        const pathname = urlObj.pathname;
+        const search = urlObj.search;
 
-          if (process.env.NODE_ENV === 'development') {
-            console.log('[Notification] Navigation vers:', pathname + search);
-          }
+        // Naviguer
+        router.push(pathname + search);
+
+        if (process.env.NODE_ENV === 'development') {
+          console.log('[Notification] Navigation vers:', pathname + search);
         }
       }
     };

@@ -1,27 +1,56 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, spyOn, vi } from 'bun:test';
+import express, { type Request as ExpressRequest } from 'express';
+import request from 'supertest';
+import {
+  asArray,
+  asRecord,
+  createStubbedStorageService,
+  expectAnything,
+  expectNotObjectContaining,
+  patchMethod,
+  restorePatchedMethods,
+} from '../../../test/utils/bun-test-compat';
 import { TrackingController } from './tracking.controller';
 import { TrackingService } from './tracking.service';
 
 describe('TrackingController', () => {
   let controller: TrackingController;
   let service: TrackingService;
+  let baseReq: ExpressRequest;
+  let getTrackingDashboardMock: ReturnType<typeof vi.fn>;
+  let getTrackingMetricsSpy: ReturnType<typeof spyOn<TrackingService, 'getTrackingMetrics'>>;
+  let createTrackingMetricSpy: ReturnType<typeof spyOn<TrackingService, 'createTrackingMetric'>>;
+  let getTrackingAlertsSpy: ReturnType<typeof spyOn<TrackingService, 'getTrackingAlerts'>>;
+  let createTrackingAlertSpy: ReturnType<typeof spyOn<TrackingService, 'createTrackingAlert'>>;
+  let updateTrackingAlertSpy: ReturnType<typeof spyOn<TrackingService, 'updateTrackingAlert'>>;
+  let generateTrackingAlertsSpy: ReturnType<typeof spyOn<TrackingService, 'generateTrackingAlerts'>>;
+
+  beforeAll(async () => {
+    const app = express();
+    app.post('/probe', (req, res) => {
+      baseReq = req;
+      res.status(200).end();
+    });
+    await request(app).post('/probe').send({});
+    Reflect.set(baseReq, 'user', { email: 'test@example.com' });
+  });
 
   beforeEach(() => {
-    service = {
-      getTrackingDashboard: vi.fn(),
-      getTrackingMetrics: vi.fn(),
-      createTrackingMetric: vi.fn(),
-      getTrackingAlerts: vi.fn(),
-      createTrackingAlert: vi.fn(),
-      updateTrackingAlert: vi.fn(),
-      generateTrackingAlerts: vi.fn(),
-    } as unknown as TrackingService;
+    service = new TrackingService(createStubbedStorageService({}));
+    getTrackingDashboardMock = vi.fn();
+    patchMethod(service, 'getTrackingDashboard', getTrackingDashboardMock);
+    getTrackingMetricsSpy = spyOn(service, 'getTrackingMetrics');
+    createTrackingMetricSpy = spyOn(service, 'createTrackingMetric');
+    getTrackingAlertsSpy = spyOn(service, 'getTrackingAlerts');
+    createTrackingAlertSpy = spyOn(service, 'createTrackingAlert');
+    updateTrackingAlertSpy = spyOn(service, 'updateTrackingAlert');
+    generateTrackingAlertsSpy = spyOn(service, 'generateTrackingAlerts');
 
     controller = new TrackingController(service);
   });
 
-  const createMockRequest = (): Partial<typeof import('express').Request> => ({
-    user: { email: 'test@example.com' },
+  afterEach(() => {
+    restorePatchedMethods();
   });
 
   describe('getTrackingDashboard', () => {
@@ -35,12 +64,12 @@ describe('TrackingController', () => {
         },
       };
 
-      vi.mocked(service.getTrackingDashboard).mockResolvedValueOnce(mockDashboard);
+      getTrackingDashboardMock.mockResolvedValueOnce(mockDashboard);
 
-      const result = await controller.getTrackingDashboard();
+      const result: unknown = await controller.getTrackingDashboard();
 
       expect(result).toEqual(mockDashboard);
-      expect(service.getTrackingDashboard).toHaveBeenCalledOnce();
+      expect(getTrackingDashboardMock).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -61,7 +90,7 @@ describe('TrackingController', () => {
         ],
       };
 
-      vi.mocked(service.getTrackingMetrics).mockResolvedValueOnce(mockMetrics);
+      getTrackingMetricsSpy.mockResolvedValueOnce(mockMetrics);
 
       const result = await controller.getTrackingMetrics(
         'member',
@@ -75,7 +104,7 @@ describe('TrackingController', () => {
 
       expect(result).toEqual(mockMetrics);
 
-      expect(service.getTrackingMetrics).toHaveBeenCalledWith(
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'member',
           entityId: 'member-123',
@@ -94,19 +123,19 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingMetrics).mockResolvedValueOnce(mockMetrics);
+      getTrackingMetricsSpy.mockResolvedValueOnce(mockMetrics);
 
       await controller.getTrackingMetrics('member', undefined, undefined, undefined, undefined, undefined, undefined);
 
-      expect(service.getTrackingMetrics).toHaveBeenCalledWith(
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'member',
         })
       );
 
-      expect(service.getTrackingMetrics).toHaveBeenCalledWith(
-        expect.not.objectContaining({
-          entityId: expect.anything(),
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
+        expectNotObjectContaining({
+          entityId: expectAnything(),
         })
       );
     });
@@ -117,11 +146,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingMetrics).mockResolvedValueOnce(mockMetrics);
+      getTrackingMetricsSpy.mockResolvedValueOnce(mockMetrics);
 
       await controller.getTrackingMetrics(undefined, undefined, undefined, undefined, undefined, undefined, '50');
 
-      expect(service.getTrackingMetrics).toHaveBeenCalledWith(
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           limit: 50,
         })
@@ -134,11 +163,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingMetrics).mockResolvedValueOnce(mockMetrics);
+      getTrackingMetricsSpy.mockResolvedValueOnce(mockMetrics);
 
       await controller.getTrackingMetrics(undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 
-      expect(service.getTrackingMetrics).toHaveBeenCalledWith({});
+      expect(getTrackingMetricsSpy).toHaveBeenCalledWith({});
     });
   });
 
@@ -163,15 +192,14 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.createTrackingMetric).mockResolvedValueOnce(mockCreatedMetric);
+      createTrackingMetricSpy.mockResolvedValueOnce(mockCreatedMetric);
 
-      const result = await controller.createTrackingMetric(requestBody, req, user);
+      const result = await controller.createTrackingMetric(requestBody, baseReq, user);
 
       expect(result).toEqual(mockCreatedMetric);
 
-      expect(service.createTrackingMetric).toHaveBeenCalledWith(requestBody, 'admin@example.com');
+      expect(createTrackingMetricSpy).toHaveBeenCalledWith(requestBody, 'admin@example.com');
     });
 
     it('should pass request body as-is to service', async () => {
@@ -185,16 +213,15 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.createTrackingMetric).mockResolvedValueOnce({
+      createTrackingMetricSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'metric-3' },
       });
 
-      await controller.createTrackingMetric(requestBody, req, user);
+      await controller.createTrackingMetric(requestBody, baseReq, user);
 
-      expect(service.createTrackingMetric).toHaveBeenCalledWith(requestBody, user.email);
+      expect(createTrackingMetricSpy).toHaveBeenCalledWith(requestBody, user.email);
     });
   });
 
@@ -219,7 +246,7 @@ describe('TrackingController', () => {
         ],
       };
 
-      vi.mocked(service.getTrackingAlerts).mockResolvedValueOnce(mockAlerts);
+      getTrackingAlertsSpy.mockResolvedValueOnce(mockAlerts);
 
       const result = await controller.getTrackingAlerts(
         'member',
@@ -232,7 +259,7 @@ describe('TrackingController', () => {
 
       expect(result).toEqual(mockAlerts);
 
-      expect(service.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'member',
           entityId: 'member-123',
@@ -250,11 +277,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingAlerts).mockResolvedValueOnce(mockAlerts);
+      getTrackingAlertsSpy.mockResolvedValueOnce(mockAlerts);
 
       await controller.getTrackingAlerts(undefined, undefined, 'true', 'false', undefined, undefined);
 
-      expect(service.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           isRead: true,
           isResolved: false,
@@ -268,11 +295,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingAlerts).mockResolvedValueOnce(mockAlerts);
+      getTrackingAlertsSpy.mockResolvedValueOnce(mockAlerts);
 
       await controller.getTrackingAlerts(undefined, undefined, undefined, undefined, undefined, undefined);
 
-      expect(service.getTrackingAlerts).toHaveBeenCalledWith({});
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith({});
     });
 
     it('should parse limit string to number', async () => {
@@ -281,11 +308,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingAlerts).mockResolvedValueOnce(mockAlerts);
+      getTrackingAlertsSpy.mockResolvedValueOnce(mockAlerts);
 
       await controller.getTrackingAlerts(undefined, undefined, undefined, undefined, undefined, '50');
 
-      expect(service.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           limit: 50,
         })
@@ -298,11 +325,11 @@ describe('TrackingController', () => {
         data: [],
       };
 
-      vi.mocked(service.getTrackingAlerts).mockResolvedValueOnce(mockAlerts);
+      getTrackingAlertsSpy.mockResolvedValueOnce(mockAlerts);
 
       await controller.getTrackingAlerts('patron', undefined, undefined, undefined, 'critical', undefined);
 
-      expect(service.getTrackingAlerts).toHaveBeenCalledWith(
+      expect(getTrackingAlertsSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           entityType: 'patron',
           severity: 'critical',
@@ -336,15 +363,14 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.createTrackingAlert).mockResolvedValueOnce(mockCreatedAlert);
+      createTrackingAlertSpy.mockResolvedValueOnce(mockCreatedAlert);
 
-      const result = await controller.createTrackingAlert(requestBody, req, user);
+      const result = await controller.createTrackingAlert(requestBody, baseReq, user);
 
       expect(result).toEqual(mockCreatedAlert);
 
-      expect(service.createTrackingAlert).toHaveBeenCalledWith(requestBody, 'admin@example.com');
+      expect(createTrackingAlertSpy).toHaveBeenCalledWith(requestBody, 'admin@example.com');
     });
 
     it('should pass request body as-is to service', async () => {
@@ -358,16 +384,15 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'manager@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.createTrackingAlert).mockResolvedValueOnce({
+      createTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: 'alert-3' },
       });
 
-      await controller.createTrackingAlert(requestBody, req, user);
+      await controller.createTrackingAlert(requestBody, baseReq, user);
 
-      expect(service.createTrackingAlert).toHaveBeenCalledWith(requestBody, 'manager@example.com');
+      expect(createTrackingAlertSpy).toHaveBeenCalledWith(requestBody, 'manager@example.com');
     });
   });
 
@@ -397,15 +422,14 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.updateTrackingAlert).mockResolvedValueOnce(mockUpdatedAlert);
+      updateTrackingAlertSpy.mockResolvedValueOnce(mockUpdatedAlert);
 
-      const result = await controller.updateTrackingAlert(alertId, requestBody, req, user);
+      const result = await controller.updateTrackingAlert(alertId, requestBody, baseReq, user);
 
       expect(result).toEqual(mockUpdatedAlert);
 
-      expect(service.updateTrackingAlert).toHaveBeenCalledWith(alertId, requestBody, 'admin@example.com');
+      expect(updateTrackingAlertSpy).toHaveBeenCalledWith(alertId, requestBody, 'admin@example.com');
     });
 
     it('should pass request body as-is to service', async () => {
@@ -416,16 +440,15 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'manager@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: alertId },
       });
 
-      await controller.updateTrackingAlert(alertId, requestBody, req, user);
+      await controller.updateTrackingAlert(alertId, requestBody, baseReq, user);
 
-      expect(service.updateTrackingAlert).toHaveBeenCalledWith(alertId, requestBody, user.email);
+      expect(updateTrackingAlertSpy).toHaveBeenCalledWith(alertId, requestBody, user.email);
     });
 
     it('should handle partial updates', async () => {
@@ -435,16 +458,15 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.updateTrackingAlert).mockResolvedValueOnce({
+      updateTrackingAlertSpy.mockResolvedValueOnce({
         success: true,
-        data: {} as never,
+        data: { id: alertId },
       });
 
-      await controller.updateTrackingAlert(alertId, requestBody, req, user);
+      await controller.updateTrackingAlert(alertId, requestBody, baseReq, user);
 
-      expect(service.updateTrackingAlert).toHaveBeenCalledWith(alertId, requestBody, 'admin@example.com');
+      expect(updateTrackingAlertSpy).toHaveBeenCalledWith(alertId, requestBody, 'admin@example.com');
     });
   });
 
@@ -459,13 +481,13 @@ describe('TrackingController', () => {
         message: '12 alertes créées, 0 erreurs',
       };
 
-      vi.mocked(service.generateTrackingAlerts).mockResolvedValueOnce(mockGenerationResult);
+      generateTrackingAlertsSpy.mockResolvedValueOnce(mockGenerationResult);
 
       const result = await controller.generateTrackingAlerts();
 
       expect(result).toEqual(mockGenerationResult);
 
-      expect(service.generateTrackingAlerts).toHaveBeenCalledOnce();
+      expect(generateTrackingAlertsSpy).toHaveBeenCalledTimes(1);
     });
 
     it('should handle generation with errors', async () => {
@@ -478,7 +500,7 @@ describe('TrackingController', () => {
         message: '8 alertes créées, 2 erreurs',
       };
 
-      vi.mocked(service.generateTrackingAlerts).mockResolvedValueOnce(mockGenerationResult);
+      generateTrackingAlertsSpy.mockResolvedValueOnce(mockGenerationResult);
 
       const result = await controller.generateTrackingAlerts();
 
@@ -497,7 +519,7 @@ describe('TrackingController', () => {
         message: '0 alertes créées, 0 erreurs',
       };
 
-      vi.mocked(service.generateTrackingAlerts).mockResolvedValueOnce(mockGenerationResult);
+      generateTrackingAlertsSpy.mockResolvedValueOnce(mockGenerationResult);
 
       const result = await controller.generateTrackingAlerts();
 
@@ -526,27 +548,21 @@ describe('TrackingController', () => {
         },
       };
 
-      vi.mocked(service.createTrackingMetric).mockResolvedValueOnce(createdMetric);
+      createTrackingMetricSpy.mockResolvedValueOnce(createdMetric);
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
-      const createResult = await controller.createTrackingMetric(createMetricBody, req, user);
+      const createResult = await controller.createTrackingMetric(createMetricBody, baseReq, user);
 
       expect(createResult.success).toBe(true);
-      expect(createResult.data.id).toBe('metric-1');
+      expect(asRecord(createResult.data)['id']).toBe('metric-1');
 
       // Read
-      const getMetricsBody = {
-        entityType: 'member',
-        entityId: 'member-123',
-      };
-
       const mockMetrics = {
         success: true,
         data: [createdMetric.data],
       };
 
-      vi.mocked(service.getTrackingMetrics).mockResolvedValueOnce(mockMetrics);
+      getTrackingMetricsSpy.mockResolvedValueOnce(mockMetrics);
 
       const readResult = await controller.getTrackingMetrics(
         'member',
@@ -559,7 +575,7 @@ describe('TrackingController', () => {
       );
 
       expect(readResult.data).toHaveLength(1);
-      expect(readResult.data[0].id).toBe('metric-1');
+      expect(asRecord(asArray(readResult.data)[0])['id']).toBe('metric-1');
     });
 
     it('should create and update alerts', async () => {
@@ -587,15 +603,14 @@ describe('TrackingController', () => {
       };
 
       const user = { email: 'admin@example.com' };
-      const req = createMockRequest() as never;
 
-      vi.mocked(service.createTrackingAlert).mockResolvedValueOnce(createdAlert);
+      createTrackingAlertSpy.mockResolvedValueOnce(createdAlert);
 
-      const createResult = await controller.createTrackingAlert(createAlertBody, req, user);
+      const createResult = await controller.createTrackingAlert(createAlertBody, baseReq, user);
 
       expect(createResult.success).toBe(true);
-      expect(createResult.data.id).toBe('alert-1');
-      expect(createResult.data.isRead).toBe(false);
+      expect(asRecord(createResult.data)['id']).toBe('alert-1');
+      expect(asRecord(createResult.data)['isRead']).toBe(false);
 
       // Update
       const updateAlertBody = {
@@ -610,12 +625,12 @@ describe('TrackingController', () => {
         },
       };
 
-      vi.mocked(service.updateTrackingAlert).mockResolvedValueOnce(updatedAlert);
+      updateTrackingAlertSpy.mockResolvedValueOnce(updatedAlert);
 
-      const updateResult = await controller.updateTrackingAlert('alert-1', updateAlertBody, req, user);
+      const updateResult = await controller.updateTrackingAlert('alert-1', updateAlertBody, baseReq, user);
 
       expect(updateResult.success).toBe(true);
-      expect(updateResult.data.isRead).toBe(true);
+      expect(asRecord(updateResult.data)['isRead']).toBe(true);
     });
   });
 });

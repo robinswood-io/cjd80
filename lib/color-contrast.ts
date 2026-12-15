@@ -19,11 +19,12 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   }
 
   const result = /^([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result
+  const [, rHex, gHex, bHex] = result ?? [];
+  return rHex && gHex && bHex
     ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16),
+        r: parseInt(rHex, 16),
+        g: parseInt(gHex, 16),
+        b: parseInt(bHex, 16),
       }
     : null;
 }
@@ -34,7 +35,7 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
  */
 function getLuminance(r: number, g: number, b: number): number {
   // Normaliser les valeurs RGB (0-1)
-  const [rs, gs, bs] = [r, g, b].map((val) => {
+  const [rs = 0, gs = 0, bs = 0] = [r, g, b].map((val) => {
     const normalized = val / 255;
     return normalized <= 0.03928
       ? normalized / 12.92

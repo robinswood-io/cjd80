@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -17,9 +17,7 @@ describe('server/db.js wave32 zeno branch coverage', () => {
     expect(setup.neonPools).toHaveLength(1);
     expect(setup.drizzleNeonMock).toHaveBeenCalledTimes(1);
 
-    const drizzleConfig = setup.drizzleNeonMock.mock.calls[0]?.[0] as
-      | { client: unknown; logger: unknown }
-      | undefined;
+    const drizzleConfig = setup.drizzleNeonMock.mock.calls[0]?.[0];
 
     expect(drizzleConfig?.client).toBe(setup.neonPools[0]);
     expect(drizzleConfig?.logger).toBe(false);

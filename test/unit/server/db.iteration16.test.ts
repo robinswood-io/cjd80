@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it, vi, type Mock } from 'bun:test';
+import { createIsolatedRequire, loadIsolatedModule, stubEnv, unstubAllEnvs } from '../../utils/bun-test-compat';
 
 type DbJsModule = typeof import('../../../server/db.js');
-type EventHandler = (...args: unknown[]) => void;
+type EventHandler = (...args: unknown[]) => Promise<void> | void;
 
 type PoolStats = {
   totalCount: number;
@@ -17,14 +17,6 @@ type LoggerLike = {
   debug: ReturnType<typeof vi.fn>;
 };
 
-type CjsModule = {
-  id: string;
-  filename: string;
-  loaded: boolean;
-  children: unknown[];
-  paths: string[];
-  exports: unknown;
-};
 
 class MockPool {
   public totalCount: number;
@@ -51,7 +43,7 @@ class MockPool {
   public emit(event: string, ...args: unknown[]): void {
     const handler = this.handlers.get(event);
     if (handler) {
-      handler(...args);
+      void handler(...args);
     }
   }
 }
@@ -68,13 +60,13 @@ type LoadResult = {
   module: DbJsModule;
   createdNeonPools: MockPool[];
   createdPgPools: MockPool[];
-  processOnSpy: ReturnType<typeof vi.spyOn>;
-  consoleLogSpy: ReturnType<typeof vi.spyOn>;
-  consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  processOnSpy: Mock<typeof process.on>;
+  consoleLogSpy: Mock<typeof console.log>;
+  consoleErrorSpy: Mock<typeof console.error>;
   loggerMock: LoggerLike;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
@@ -98,7 +90,7 @@ const injectedPaths = [
 ] as const;
 
 function setCjsMock(modulePath: string, moduleExports: unknown): void {
-  const previous = cjsRequire.cache[modulePath] as CjsModule | undefined;
+  const previous = cjsRequire.cache[modulePath];
   cjsRequire.cache[modulePath] = {
     ...(previous ?? {
       id: modulePath,
@@ -108,12 +100,12 @@ function setCjsMock(modulePath: string, moduleExports: unknown): void {
       paths: [],
     }),
     exports: moduleExports,
-  } as CjsModule;
+  };
 }
 
 function loadDbJsModule(params: LoadParams): LoadResult {
-  process.env.DATABASE_URL = params.databaseUrl;
-  process.env.NODE_ENV = params.nodeEnv;
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const defaultStats: PoolStats = { totalCount: 0, idleCount: 0, waitingCount: 0 };
   const createdNeonPools: MockPool[] = [];
@@ -178,7 +170,7 @@ function loadDbJsModule(params: LoadParams): LoadResult {
   });
 
   delete cjsRequire.cache[dbModulePath];
-  const module = cjsRequire(dbModulePath) as DbJsModule;
+  const module = loadIsolatedModule<DbJsModule>(cjsRequire, dbModulePath, ['db', 'pool']);
 
   return {
     module,
@@ -197,8 +189,7 @@ describe('server/db.js iteration16 runtime handlers', () => {
     injectedPaths.forEach((modulePath) => {
       delete cjsRequire.cache[modulePath];
     });
-    delete process.env.DATABASE_URL;
-    delete process.env.NODE_ENV;
+    unstubAllEnvs();
   });
 
   it('registers SIGTERM/SIGINT handlers and closes pool once on repeated signal (standard provider)', async () => {
@@ -217,19 +208,24 @@ describe('server/db.js iteration16 runtime handlers', () => {
     expect(setup.consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Nouvelle connexion établie'));
     expect(setup.consoleLogSpy).toHaveBeenCalledWith(expect.stringContaining('Connexion fermée'));
 
-    const sigtermCall = setup.processOnSpy.mock.calls.find((call) => call[0] === 'SIGTERM');
-    const sigintCall = setup.processOnSpy.mock.calls.find((call) => call[0] === 'SIGINT');
+    const processOnCalls: readonly (readonly unknown[])[] = setup.processOnSpy.mock.calls;
+    const sigtermCall = processOnCalls.find((call) => call[0] === 'SIGTERM');
+    const sigintCall = processOnCalls.find((call) => call[0] === 'SIGINT');
 
     expect(sigtermCall).toBeDefined();
     expect(sigintCall).toBeDefined();
 
-    const sigtermHandler = sigtermCall?.[1] as (() => Promise<void>) | undefined;
-    const sigintHandler = sigintCall?.[1] as (() => Promise<void>) | undefined;
-    expect(sigtermHandler).toBeDefined();
-    expect(sigintHandler).toBeDefined();
+    const sigtermHandler: unknown = sigtermCall?.[1];
+    const sigintHandler: unknown = sigintCall?.[1];
+    expect(typeof sigtermHandler).toBe('function');
+    expect(typeof sigintHandler).toBe('function');
 
-    await sigtermHandler?.();
-    await sigintHandler?.();
+    if (typeof sigtermHandler === 'function') {
+      await Reflect.apply(sigtermHandler, process, []);
+    }
+    if (typeof sigintHandler === 'function') {
+      await Reflect.apply(sigintHandler, process, []);
+    }
 
     expect(pool?.end).toHaveBeenCalledTimes(1);
     expect(setup.consoleLogSpy).toHaveBeenCalledWith('[DB] Fermeture gracieuse du pool de connexions...');
@@ -247,11 +243,14 @@ describe('server/db.js iteration16 runtime handlers', () => {
     const pool = setup.createdNeonPools[0];
     expect(pool).toBeDefined();
 
-    const sigtermCall = setup.processOnSpy.mock.calls.find((call) => call[0] === 'SIGTERM');
+    const processOnCalls: readonly (readonly unknown[])[] = setup.processOnSpy.mock.calls;
+    const sigtermCall = processOnCalls.find((call) => call[0] === 'SIGTERM');
     expect(sigtermCall).toBeDefined();
 
-    const sigtermHandler = sigtermCall?.[1] as (() => Promise<void>) | undefined;
-    await sigtermHandler?.();
+    const sigtermHandler: unknown = sigtermCall?.[1];
+    if (typeof sigtermHandler === 'function') {
+      await Reflect.apply(sigtermHandler, process, []);
+    }
 
     expect(pool?.end).toHaveBeenCalledTimes(1);
     expect(setup.consoleErrorSpy).toHaveBeenCalledWith(

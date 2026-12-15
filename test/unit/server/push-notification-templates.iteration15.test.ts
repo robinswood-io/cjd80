@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type NotificationPayload = {
   title: string;
@@ -33,53 +38,36 @@ type NotificationServiceInternals = NotificationServiceLike & {
 };
 
 type NotificationServiceModule = {
-  NotificationService: new () => NotificationServiceLike;
+  NotificationService: new () => NotificationServiceInternals;
 };
 
 type PreparedDeps = {
   sendNotificationMock: ReturnType<typeof vi.fn>;
 };
 
-const cjsRequire = createRequire(import.meta.url);
+const cjsRequire = createIsolatedRequire(import.meta.url);
 const notificationModulePath = cjsRequire.resolve('../../../server/notification-service.js');
 const dbModulePath = cjsRequire.resolve('../../../server/db.js');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.js');
 const webPushModulePath = cjsRequire.resolve('web-push');
 
-const asInternals = (service: NotificationServiceLike): NotificationServiceInternals => {
-  return service as unknown as NotificationServiceInternals;
+const asInternals = (service: NotificationServiceInternals): NotificationServiceInternals => {
+  return service;
 };
 
-function setCjsModule(path: string, exportsValue: unknown): void {
-  const previous = cjsRequire.cache[path];
-  cjsRequire.cache[path] = {
-    ...(previous ?? {
-      id: path,
-      filename: path,
-      loaded: true,
-      children: [],
-      paths: [],
-    }),
-    exports: exportsValue,
-  };
-}
-
 function setupDependencies(options?: { batchSize?: string }): PreparedDeps {
-  process.env.VAPID_PUBLIC_KEY = 'iteration15-public';
-  process.env.VAPID_PRIVATE_KEY = 'iteration15-private';
-  process.env.VAPID_SUBJECT = 'mailto:iteration15@example.com';
+  cjsRequire.resetModules();
 
-  if (options?.batchSize === undefined) {
-    delete process.env.PUSH_BATCH_SIZE;
-  } else {
-    process.env.PUSH_BATCH_SIZE = options.batchSize;
-  }
+  stubEnv('VAPID_PUBLIC_KEY', 'iteration15-public');
+  stubEnv('VAPID_PRIVATE_KEY', 'iteration15-private');
+  stubEnv('VAPID_SUBJECT', 'mailto:iteration15@example.com');
+  stubEnv('PUSH_BATCH_SIZE', options?.batchSize);
 
-  setCjsModule(dbModulePath, {
+  cjsRequire.mockModule(dbModulePath, () => ({
     pool: {},
     dbResilience: {},
     QUERY_TIMEOUT_PROFILES: {},
-    runDbQuery: vi.fn(async (_queryFn: () => Promise<unknown> | unknown, profile: string) => {
+    runDbQuery: vi.fn(async (_queryFn: () => unknown, profile: string) => {
       if (profile === 'background' || profile === 'normal') {
         return [];
       }
@@ -92,21 +80,20 @@ function setupDependencies(options?: { batchSize?: string }): PreparedDeps {
       update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(() => undefined) })) })),
       delete: vi.fn(() => ({ where: vi.fn(() => undefined) })),
     },
-  });
+  }));
 
-  setCjsModule(loggerModulePath, {
+  cjsRequire.mockModule(loggerModulePath, () => ({
     logger: {
       info: vi.fn(),
       warn: vi.fn(),
       error: vi.fn(),
       debug: vi.fn(),
     },
-  });
+  }));
 
   const sendNotificationMock = vi.fn();
 
-  setCjsModule(webPushModulePath, {
-    __esModule: true,
+  cjsRequire.mockModule(webPushModulePath, () => ({
     default: {
       setVapidDetails: vi.fn(),
       sendNotification: sendNotificationMock,
@@ -115,23 +102,32 @@ function setupDependencies(options?: { batchSize?: string }): PreparedDeps {
         privateKey: 'generated-private-key',
       })),
     },
-  });
+  }));
 
   return { sendNotificationMock };
 }
 
 function loadNotificationModule(): NotificationServiceModule {
-  delete cjsRequire.cache[notificationModulePath];
-  return cjsRequire(notificationModulePath) as NotificationServiceModule;
+  return loadIsolatedModule<NotificationServiceModule>(
+    cjsRequire,
+    notificationModulePath,
+    ['NotificationService'],
+  );
 }
 
 describe('push notification templates iteration 15 (branch coverage)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    delete process.env.VAPID_PUBLIC_KEY;
-    delete process.env.VAPID_PRIVATE_KEY;
-    delete process.env.VAPID_SUBJECT;
-    delete process.env.PUSH_BATCH_SIZE;
+    unstubAllEnvs();
+    stubEnv('VAPID_PUBLIC_KEY', undefined);
+    stubEnv('VAPID_PRIVATE_KEY', undefined);
+    stubEnv('VAPID_SUBJECT', undefined);
+    stubEnv('PUSH_BATCH_SIZE', undefined);
+  });
+
+  afterEach(() => {
+    unstubAllEnvs();
+    cjsRequire.resetModules();
   });
 
   it('sets batchSize to provided positive value under cap', async () => {

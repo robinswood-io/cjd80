@@ -30,14 +30,18 @@ const helloAssoSettingsSchema = z.object({
 export type HelloAssoSettings = z.infer<typeof helloAssoSettingsSchema>;
 export type FetchLike = (input: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; statusText: string; json: () => Promise<unknown>; text?: () => Promise<string> }>;
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return isPlainRecord(value) ? value : {};
 }
 
 export function parseHelloAssoSettings(settings: Record<string, unknown>): HelloAssoSettings {
   try {
     return helloAssoSettingsSchema.parse(settings ?? {});
-  } catch (error) {
+  } catch {
     throw new BadRequestException('Configuration HelloAsso invalide: clientId, environment et organizationSlug/formSlug doivent être renseignés correctement.');
   }
 }
@@ -62,11 +66,11 @@ function ensureSecret(clientSecret: string | null | undefined) {
 export async function requestHelloAssoToken(options: {
   settings: Record<string, unknown>;
   clientSecret: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseHelloAssoSettings(options.settings);
   const secret = ensureSecret(options.clientSecret);
-  const fetchImpl = options.fetchImpl ?? fetch as FetchLike;
+  const fetchImpl: FetchLike = options.fetchImpl ?? fetch;
   const bases = getHelloAssoBases(settings.environment);
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
@@ -80,13 +84,14 @@ export async function requestHelloAssoToken(options: {
     body,
   });
   const data = asRecord(await response.json().catch(() => ({})));
-  if (!response.ok || !data.access_token) {
+  const accessToken = typeof data['access_token'] === 'string' ? data['access_token'] : '';
+  if (!response.ok || !accessToken) {
     throw new BadRequestException(`Authentification HelloAsso échouée (${response.status} ${response.statusText})`);
   }
   return {
-    accessToken: String(data.access_token),
-    tokenType: String(data.token_type ?? 'Bearer'),
-    expiresIn: Number(data.expires_in ?? 0),
+    accessToken,
+    tokenType: typeof data['token_type'] === 'string' ? data['token_type'] : 'Bearer',
+    expiresIn: Number(data['expires_in'] ?? 0),
     environment: settings.environment,
   };
 }
@@ -95,10 +100,10 @@ export async function helloAssoGet(options: {
   settings: HelloAssoSettings;
   accessToken: string;
   path: string;
-  params?: Record<string, string | number | boolean | undefined>;
-  fetchImpl?: FetchLike;
+  params?: Record<string, string | number | boolean | undefined> | undefined;
+  fetchImpl?: FetchLike | undefined;
 }) {
-  const fetchImpl = options.fetchImpl ?? fetch as FetchLike;
+  const fetchImpl: FetchLike = options.fetchImpl ?? fetch;
   const bases = getHelloAssoBases(options.settings.environment);
   const response = await fetchImpl(buildUrl(bases.api, options.path, options.params), {
     method: 'GET',
@@ -114,35 +119,38 @@ export async function helloAssoGet(options: {
 function extractArray(payload: unknown): unknown[] {
   const data = asRecord(payload);
   if (Array.isArray(payload)) return payload;
-  if (Array.isArray(data.data)) return data.data;
-  if (Array.isArray(data.resources)) return data.resources;
-  if (Array.isArray(data.results)) return data.results;
+  const nestedData = data['data'];
+  const resources = data['resources'];
+  const results = data['results'];
+  if (Array.isArray(nestedData)) return nestedData;
+  if (Array.isArray(resources)) return resources;
+  if (Array.isArray(results)) return results;
   return [];
 }
 
 function continuationToken(payload: unknown): string | null {
   const data = asRecord(payload);
-  const pagination = asRecord(data.pagination);
-  const token = pagination.continuationToken ?? data.continuationToken ?? data.nextContinuationToken;
+  const pagination = asRecord(data['pagination']);
+  const token = pagination['continuationToken'] ?? data['continuationToken'] ?? data['nextContinuationToken'];
   return typeof token === 'string' ? token : null;
 }
 
 function publicFormSummary(form: unknown) {
   const data = asRecord(form);
   return {
-    name: data.title ?? data.name ?? null,
-    slug: data.formSlug ?? data.slug ?? null,
-    type: data.formType ?? data.type ?? null,
-    state: data.state ?? null,
-    updatedAt: data.updateDate ?? data.updatedAt ?? null,
-    url: data.url ?? data.widgetFullUrl ?? null,
+    name: data['title'] ?? data['name'] ?? null,
+    slug: data['formSlug'] ?? data['slug'] ?? null,
+    type: data['formType'] ?? data['type'] ?? null,
+    state: data['state'] ?? null,
+    updatedAt: data['updateDate'] ?? data['updatedAt'] ?? null,
+    url: data['url'] ?? data['widgetFullUrl'] ?? null,
   };
 }
 
 export async function testHelloAssoConnection(options: {
   settings: Record<string, unknown>;
   clientSecret: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseHelloAssoSettings(options.settings);
   const token = await requestHelloAssoToken({ settings, clientSecret: options.clientSecret, fetchImpl: options.fetchImpl });
@@ -162,8 +170,8 @@ export async function testHelloAssoConnection(options: {
       params: { page_size: 1 },
       fetchImpl: options.fetchImpl,
     });
-    result.verifiedScopes = ['oauth_token', 'organization_forms'];
-    result.formsPreviewCount = extractArray(forms).length;
+    result['verifiedScopes'] = ['oauth_token', 'organization_forms'];
+    result['formsPreviewCount'] = extractArray(forms).length;
   }
 
   return result;
@@ -172,7 +180,7 @@ export async function testHelloAssoConnection(options: {
 export async function syncHelloAssoCatalog(options: {
   settings: Record<string, unknown>;
   clientSecret: string | null | undefined;
-  fetchImpl?: FetchLike;
+  fetchImpl?: FetchLike | undefined;
 }) {
   const settings = parseHelloAssoSettings(options.settings);
   if (!settings.organizationSlug) throw new BadRequestException('organizationSlug est requis pour synchroniser HelloAsso');

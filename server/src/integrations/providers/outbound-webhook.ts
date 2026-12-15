@@ -93,11 +93,13 @@ export async function deliverOutboundWebhook(options: {
   timeoutMs?: number;
   fetchImpl?: FetchLike;
 }) {
-  const fetchImpl = options.fetchImpl ?? fetch as FetchLike;
+  const fetchImpl: FetchLike = options.fetchImpl ?? fetch;
   const body = JSON.stringify(options.payload);
   const signature = signOutboundWebhook(body, options.signingSecret);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 5000);
+  const rawId = options.payload['id'];
+  const deliveryHeader = typeof rawId === 'string' || typeof rawId === 'number' ? String(rawId) : '';
   try {
     const response = await fetchImpl(options.targetUrl, {
       method: 'POST',
@@ -105,7 +107,7 @@ export async function deliverOutboundWebhook(options: {
         'content-type': 'application/json',
         'user-agent': 'Komuno-Outbound-Webhooks/1.0',
         'x-komuno-event': options.eventType,
-        'x-komuno-delivery': String(options.payload.id ?? ''),
+        'x-komuno-delivery': deliveryHeader,
         'x-komuno-signature': signature.header,
       },
       body,

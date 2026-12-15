@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'bun:test';
 
 import { cleanupDbHarness, loadDbJsModule } from './db.iteration-helper';
 
@@ -19,8 +19,8 @@ describe('server/db.js wave6 zeno branch coverage', () => {
       },
     });
 
-    expect(setup.pgPools[0].options.min).toBe(2);
-    expect(setup.pgPools[0].options.max).toBe(5);
+    expect(setup.pgPools[0]?.options.min).toBe(2);
+    expect(setup.pgPools[0]?.options.max).toBe(5);
 
     const stats = setup.module.getPoolStats();
     expect(stats.minConnections).toBe(2);

@@ -25,10 +25,10 @@ echo "=================================================="
 
 # 1. Build local
 echo "🏗️  Build local de l'application..."
-npm run check && npm run build || {
+if ! { npm run check && npm run build; }; then
     echo "❌ ERREUR: Build local échoué"
     exit 1
-}
+fi
 echo "✅ Build local terminé"
 
 # 2. Créer l'archive

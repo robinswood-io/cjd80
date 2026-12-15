@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { MembersService } from '../../server/src/members/members.service';
-import type { StorageService } from '../../server/src/common/storage/storage.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 interface TaskRow {
   id: string;
@@ -12,7 +12,7 @@ describe('Wave47 Leibniz - MembersService.getAllTasks forwards filters object', 
 
   beforeEach(() => {
     allTasksMock = vi.fn();
-    const mockedStorage = { instance: { getAllTasks: allTasksMock } } as unknown as StorageService;
+    const mockedStorage = createStubbedStorageService({ getAllTasks: allTasksMock });
     service = new MembersService(mockedStorage);
   });
 
@@ -24,6 +24,7 @@ describe('Wave47 Leibniz - MembersService.getAllTasks forwards filters object', 
     const result = await service.getAllTasks(filters);
 
     expect(allTasksMock).toHaveBeenCalledWith(filters);
-    expect(result).toEqual({ success: true, data: rows });
+    const actualResult: unknown = result;
+    expect(actualResult).toEqual({ success: true, data: rows });
   });
 });

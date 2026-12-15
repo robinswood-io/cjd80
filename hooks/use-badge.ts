@@ -6,7 +6,7 @@ export function useBadge() {
     // Effacer le badge quand l'app est ouverte/active
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        badgeService.clearBadge();
+        void badgeService.clearBadge();
         
         // Envoyer un message au Service Worker pour synchroniser
         if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
@@ -20,7 +20,7 @@ export function useBadge() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     // Effacer au mount
-    badgeService.clearBadge();
+    void badgeService.clearBadge();
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({
         type: 'CLEAR_BADGE'

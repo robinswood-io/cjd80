@@ -1,6 +1,5 @@
-/** @vitest-environment jsdom */
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
 import { reducer, useToast } from '@/hooks/use-toast';
 
 type ReducerState = Parameters<typeof reducer>[0];
@@ -29,14 +28,14 @@ describe('use-toast reducer and lifecycle', () => {
       result.current.dismiss();
     });
     act(() => {
-      vi.runOnlyPendingTimers();
+      vi.runAllTimers();
     });
     unmount();
   });
 
   afterEach(() => {
     act(() => {
-      vi.runOnlyPendingTimers();
+      vi.runAllTimers();
     });
     vi.useRealTimers();
   });

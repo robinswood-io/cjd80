@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { hasPermission, ADMIN_ROLES } from '../../../../shared/schema';
+import { hasPermission } from '../../../../shared/schema';
 import { PERMISSION_KEY } from '../decorators/permissions.decorator';
 
 /**
@@ -18,15 +18,15 @@ export class PermissionGuard implements CanActivate {
       return true; // Pas de permission requise
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<{ user?: { role?: unknown } }>();
     const user = request.user;
 
-    if (!user) {
+    if (!user || typeof user.role !== 'string') {
       throw new ForbiddenException('Authentication required');
     }
 
     // Vérifier la permission
-    const hasAccess = hasPermission(user.role as keyof typeof ADMIN_ROLES, requiredPermission);
+    const hasAccess = hasPermission(user.role, requiredPermission);
     
     if (!hasAccess) {
       throw new ForbiddenException(`Permission '${requiredPermission}' required`);

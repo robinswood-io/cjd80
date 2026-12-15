@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import {
+  createIsolatedRequire,
+  expectRejection,
+  loadIsolatedModule,
+  stubEnv,
+  unstubAllEnvs,
+} from '../../utils/bun-test-compat';
 
 type QueryExecutionOptions = {
   timeout: number;
@@ -42,7 +49,7 @@ class MockPool {
 }
 
 type ModuleSetupResult = {
-  module: typeof import('../../../server/db.ts');
+  module: typeof import('../../../server/db');
   neonConfigMock: {
     webSocketConstructor?: unknown;
     poolQueryViaFetch?: boolean;
@@ -54,25 +61,18 @@ type ModuleSetupResult = {
   createdPgPools: MockPool[];
 };
 
+const cjsRequire = createIsolatedRequire(import.meta.url);
+
 const loadDbModule = async (params: {
-  databaseUrl?: string;
-  nodeEnv?: string;
+  databaseUrl?: string | undefined;
+  nodeEnv?: string | undefined;
   neonStats?: { totalCount: number; idleCount: number; waitingCount: number };
   pgStats?: { totalCount: number; idleCount: number; waitingCount: number };
 }): Promise<ModuleSetupResult> => {
-  vi.resetModules();
+  cjsRequire.resetModules();
 
-  if (params.databaseUrl === undefined) {
-    delete process.env.DATABASE_URL;
-  } else {
-    process.env.DATABASE_URL = params.databaseUrl;
-  }
-
-  if (params.nodeEnv === undefined) {
-    delete process.env.NODE_ENV;
-  } else {
-    process.env.NODE_ENV = params.nodeEnv;
-  }
+  stubEnv('DATABASE_URL', params.databaseUrl);
+  stubEnv('NODE_ENV', params.nodeEnv);
 
   const neonConfigMock: {
     webSocketConstructor?: unknown;
@@ -84,7 +84,7 @@ const loadDbModule = async (params: {
   const createdNeonPools: MockPool[] = [];
   const createdPgPools: MockPool[] = [];
 
-  vi.doMock('@neondatabase/serverless', () => {
+  cjsRequire.mockModule('@neondatabase/serverless', () => {
     class NeonPoolMock extends MockPool {
       public constructor(options: Record<string, unknown>) {
         super(options, params.neonStats ?? defaultStats);
@@ -98,7 +98,7 @@ const loadDbModule = async (params: {
     };
   });
 
-  vi.doMock('pg', () => {
+  cjsRequire.mockModule('pg', () => {
     class PgPoolMock extends MockPool {
       public constructor(options: Record<string, unknown>) {
         super(options, params.pgStats ?? defaultStats);
@@ -109,22 +109,22 @@ const loadDbModule = async (params: {
     return { Pool: PgPoolMock };
   });
 
-  vi.doMock('drizzle-orm/neon-serverless', () => ({
+  cjsRequire.mockModule('drizzle-orm/neon-serverless', () => ({
     drizzle: vi.fn(() => ({ mode: 'neon' })),
   }));
 
-  vi.doMock('drizzle-orm/node-postgres', () => ({
+  cjsRequire.mockModule('drizzle-orm/node-postgres', () => ({
     drizzle: vi.fn(() => ({ mode: 'pg' })),
   }));
 
-  vi.doMock('ws', () => ({
+  cjsRequire.mockModule('ws', () => ({
     default: { kind: 'ws-constructor' },
   }));
 
-  vi.doMock('../../../shared/schema', () => ({}));
+  cjsRequire.mockModule('../../../shared/schema', () => ({}));
 
   const loggerErrorMock = vi.fn();
-  vi.doMock('../../../server/lib/logger', () => ({
+  cjsRequire.mockModule('../../../server/lib/logger', () => ({
     logger: {
       error: loggerErrorMock,
       info: vi.fn(),
@@ -137,13 +137,17 @@ const loadDbModule = async (params: {
     async <T>(queryFn: QueryFunction<T>, _options: QueryExecutionOptions): Promise<T> => queryFn(),
   );
 
-  vi.doMock('../../../server/lib/db-resilience', () => ({
+  cjsRequire.mockModule('../../../server/lib/db-resilience', () => ({
     DatabaseResilience: class {
       public executeQuery = executeQueryMock;
     },
   }));
 
-  const module = await import('../../../server/db.ts');
+  const module = loadIsolatedModule<typeof import('../../../server/db')>(
+    cjsRequire,
+    '../../../server/db',
+    ['runDbQuery', 'getPoolStats'],
+  );
 
   return {
     module,
@@ -160,10 +164,14 @@ describe('server/db.ts', () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+    unstubAllEnvs();
+    cjsRequire.resetModules();
+  });
+
   it('throws when DATABASE_URL is missing', async () => {
-    await expect(loadDbModule({ databaseUrl: undefined, nodeEnv: 'testing' })).rejects.toThrow(
-      'DATABASE_URL must be set',
-    );
+    await expectRejection(loadDbModule({ databaseUrl: undefined, nodeEnv: 'testing' }), 'DATABASE_URL must be set');
   });
 
   it('initializes Neon provider and configures neonConfig', async () => {

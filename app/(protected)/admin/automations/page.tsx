@@ -87,9 +87,9 @@ function statusVariant(status: string): 'default' | 'secondary' | 'destructive' 
 }
 
 function parseJsonObject(value: string): Record<string, unknown> {
-  const parsed = JSON.parse(value);
+  const parsed: unknown = JSON.parse(value);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Le JSON doit être un objet.');
-  return parsed as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(parsed));
 }
 
 function formatDate(value?: string | null) {
@@ -121,7 +121,7 @@ export default function AdminAutomationsPage() {
     queryFn: () => api.get('/api/admin/automations/runs', { limit: 50 }),
   });
 
-  const workflows = workflowsQuery.data?.data ?? [];
+  const workflows = useMemo(() => workflowsQuery.data?.data ?? [], [workflowsQuery.data?.data]);
   const runs = runsQuery.data?.data ?? [];
 
   const invalidateAutomations = async () => {

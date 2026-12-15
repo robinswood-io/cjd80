@@ -49,8 +49,8 @@ export default function AdminSettingsPage() {
 
   // Configuration Email
   const [emailConfig, setEmailConfig] = useState({
-    smtpHost: process.env.NEXT_PUBLIC_SMTP_HOST || '',
-    smtpPort: process.env.NEXT_PUBLIC_SMTP_PORT || '587',
+    smtpHost: process.env['NEXT_PUBLIC_SMTP_HOST'] || '',
+    smtpPort: process.env['NEXT_PUBLIC_SMTP_PORT'] || '587',
     smtpUser: '',
     smtpPassword: '',
     fromEmail: '',
@@ -107,7 +107,7 @@ export default function AdminSettingsPage() {
         title: 'Configuration Email',
         description: 'Les paramètres email ont été enregistrés avec succès',
       });
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erreur',
         description: 'Impossible d\'enregistrer la configuration email',
@@ -126,7 +126,7 @@ export default function AdminSettingsPage() {
         title: 'Configuration Notifications',
         description: 'Les paramètres de notifications ont été enregistrés avec succès',
       });
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erreur',
         description: 'Impossible d\'enregistrer la configuration des notifications',
@@ -145,7 +145,7 @@ export default function AdminSettingsPage() {
         title: 'Configuration Sécurité',
         description: 'Les paramètres de sécurité ont été enregistrés avec succès',
       });
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erreur',
         description: 'Impossible d\'enregistrer la configuration de sécurité',
@@ -164,7 +164,7 @@ export default function AdminSettingsPage() {
         title: 'Configuration Maintenance',
         description: 'Les paramètres de maintenance ont été enregistrés avec succès',
       });
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erreur',
         description: 'Impossible d\'enregistrer la configuration de maintenance',
@@ -183,7 +183,7 @@ export default function AdminSettingsPage() {
         title: 'Configuration Générale',
         description: 'Les paramètres généraux ont été enregistrés avec succès',
       });
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erreur',
         description: 'Impossible d\'enregistrer la configuration générale',

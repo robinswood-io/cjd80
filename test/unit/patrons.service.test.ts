@@ -1,6 +1,22 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-const mockStorage = {
+type PatronsStorageStub = {
+  createPatron: ReturnType<typeof vi.fn>;
+  getPatrons: ReturnType<typeof vi.fn>;
+  getPatronById: ReturnType<typeof vi.fn>;
+  updatePatron: ReturnType<typeof vi.fn>;
+  deletePatron: ReturnType<typeof vi.fn>;
+  createPatronDonation: ReturnType<typeof vi.fn>;
+  getPatronDonations: ReturnType<typeof vi.fn>;
+  createPatronUpdate: ReturnType<typeof vi.fn>;
+  createEventSponsorship: ReturnType<typeof vi.fn>;
+  getEventSponsorships: ReturnType<typeof vi.fn>;
+  proposeIdeaPatron: ReturnType<typeof vi.fn>;
+  createTrackingMetric: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: PatronsStorageStub = {
   createPatron: vi.fn(),
   getPatrons: vi.fn(),
   getPatronById: vi.fn(),
@@ -17,16 +33,32 @@ const mockStorage = {
 
 const mockStorageService = { storage: mockStorage };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageResponse = {
+  success: boolean;
+  data?: unknown;
+};
+
+type PatronsPageResponse = {
+  success: boolean;
+  data: {
+    data: unknown[];
+    total: number;
+  };
+};
+
+function requireStorageResponse(value: unknown): StorageResponse {
+  if (!hasObjectKeys<StorageResponse>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
 
 class PatronsService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { storage: PatronsStorageStub }) {}
 
-  async proposePatron(data: unknown, userEmail?: string) {
-    const result = await this.storageService.storage.createPatron(data);
-    if (result.success) {
+  async proposePatron(data: unknown): Promise<StorageResponse> {
+    const result = requireStorageResponse(await this.storageService.storage.createPatron(data));
+    if (result.success && hasObjectKeys<{ id: string }>(result.data, ['id'])) {
       await this.storageService.storage.createTrackingMetric({
         entityType: 'patron',
         entityId: result.data.id,
@@ -37,22 +69,26 @@ class PatronsService {
     return result;
   }
 
-  async getPatrons(page = 1, limit = 20, status?: string, search?: string) {
-    return this.storageService.storage.getPatrons({ page, limit, status, search });
+  async getPatrons(page = 1, limit = 20, status?: string, search?: string): Promise<PatronsPageResponse> {
+    const raw: unknown = await this.storageService.storage.getPatrons({ page, limit, status, search });
+    if (!hasObjectKeys<PatronsPageResponse>(raw, ['success', 'data'])) {
+      throw new Error('Unexpected patrons response');
+    }
+    return raw;
   }
 
-  async createPatronDonation(data: unknown) {
+  async createPatronDonation(data: { patronId?: string; amount?: number; description?: string }): Promise<StorageResponse> {
     if (!data.amount || data.amount <= 0) {
       throw new Error('Invalid donation amount');
     }
-    return this.storageService.storage.createPatronDonation(data);
+    return requireStorageResponse(await this.storageService.storage.createPatronDonation(data));
   }
 
-  async createEventSponsorship(data: unknown) {
+  async createEventSponsorship(data: { patronId?: string; eventId?: string; amount?: number }): Promise<StorageResponse> {
     if (!data.patronId || !data.eventId) {
       throw new Error('Patron and event are required');
     }
-    return this.storageService.storage.createEventSponsorship(data);
+    return requireStorageResponse(await this.storageService.storage.createEventSponsorship(data));
   }
 }
 
@@ -133,13 +169,17 @@ describe('PatronsService', () => {
     });
 
     it('should reject donation with zero amount', async () => {
-      await expect(patronsService.createPatronDonation({ patronId: '1', amount: 0 }))
-        .rejects.toThrow('Invalid donation amount');
+      await expectRejection(
+        patronsService.createPatronDonation({ patronId: '1', amount: 0 }),
+        'Invalid donation amount',
+      );
     });
 
     it('should reject donation with negative amount', async () => {
-      await expect(patronsService.createPatronDonation({ patronId: '1', amount: -100 }))
-        .rejects.toThrow('Invalid donation amount');
+      await expectRejection(
+        patronsService.createPatronDonation({ patronId: '1', amount: -100 }),
+        'Invalid donation amount',
+      );
     });
   });
 
@@ -154,13 +194,17 @@ describe('PatronsService', () => {
     });
 
     it('should reject sponsorship without patron', async () => {
-      await expect(patronsService.createEventSponsorship({ eventId: '1' }))
-        .rejects.toThrow('Patron and event are required');
+      await expectRejection(
+        patronsService.createEventSponsorship({ eventId: '1' }),
+        'Patron and event are required',
+      );
     });
 
     it('should reject sponsorship without event', async () => {
-      await expect(patronsService.createEventSponsorship({ patronId: '1' }))
-        .rejects.toThrow('Patron and event are required');
+      await expectRejection(
+        patronsService.createEventSponsorship({ patronId: '1' }),
+        'Patron and event are required',
+      );
     });
   });
 });

@@ -65,8 +65,10 @@ show_overview() {
     # Docker
     echo "🐳 Docker:"
     if docker info &> /dev/null; then
-      local containers=$(docker ps -q | wc -l | tr -d ' ')
-      local running=$(docker ps --format "{{.Status}}" | grep -c "Up" || echo "0")
+      local containers
+      containers=$(docker ps -q | wc -l | tr -d ' ')
+      local running
+      running=$(docker ps --format "{{.Status}}" | grep -c "Up" || echo "0")
       echo "  Conteneurs: $running/$containers en cours"
       docker stats --no-stream --format "  {{.Name}}: CPU {{.CPUPerc}} | RAM {{.MemUsage}}" | head -5
     else
@@ -112,11 +114,13 @@ show_overview() {
     echo "🌐 Réseau:"
     case "$OS" in
       macos)
-        local ports=$(lsof -iTCP -sTCP:LISTEN -n -P | grep LISTEN | wc -l | tr -d ' ')
+        local ports
+        ports=$(lsof -iTCP -sTCP:LISTEN -n -P | grep -c LISTEN || true)
         echo "  Ports en écoute: $ports"
         ;;
       linux)
-        local ports=$(ss -tlnp | grep LISTEN | wc -l | tr -d ' ')
+        local ports
+        ports=$(ss -tlnp | grep -c LISTEN || true)
         echo "  Ports en écoute: $ports"
         ;;
     esac
@@ -251,9 +255,6 @@ COMMAND="${1:-overview}"
 shift || true
 
 INTERVAL=5
-JSON=false
-ALERTS=false
-
 while [[ $# -gt 0 ]]; do
   case $1 in
     --interval)
@@ -261,11 +262,9 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --json)
-      JSON=true
       shift
       ;;
     --alerts)
-      ALERTS=true
       shift
       ;;
     -h|--help)

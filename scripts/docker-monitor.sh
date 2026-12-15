@@ -70,18 +70,20 @@ show_logs_realtime() {
     exit 1
   fi
   
-  local cmd="$COMPOSE_CMD -f $compose_file logs"
-  
+  local -a compose_parts=()
+  read -ra compose_parts <<< "$COMPOSE_CMD"
+  local -a cmd=("${compose_parts[@]}" -f "$compose_file" logs)
+
   if [ "$follow" = "true" ]; then
-    cmd="$cmd --follow"
+    cmd+=(--follow)
   fi
-  
+
   if [ -n "$service" ]; then
-    cmd="$cmd $service"
+    cmd+=("$service")
   fi
-  
+
   echo "📋 Logs en temps réel (Ctrl+C pour quitter):"
-  eval $cmd
+  "${cmd[@]}"
 }
 
 # Surveillance de la santé
@@ -102,22 +104,29 @@ monitor_health() {
     echo "⏱️  $(date '+%Y-%m-%d %H:%M:%S')"
     echo ""
     
-    local services=$($COMPOSE_CMD -f $compose_file config --services 2>/dev/null || echo "")
-    
+    local services
+    services=$($COMPOSE_CMD -f "$compose_file" config --services 2>/dev/null || echo "")
+
     if [ -z "$services" ]; then
       # Pas de docker-compose, utiliser docker ps
       docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
     else
       for service in $services; do
-        local container_id=$($COMPOSE_CMD -f $compose_file ps -q $service 2>/dev/null || echo "")
-        
+        local container_id
+        container_id=$($COMPOSE_CMD -f "$compose_file" ps -q "$service" 2>/dev/null || echo "")
+
         if [ -n "$container_id" ]; then
-          local status=$(docker inspect --format='{{.State.Status}}' "$container_id" 2>/dev/null || echo "unknown")
-          local health=$(docker inspect --format='{{.State.Health.Status}}' "$container_id" 2>/dev/null || echo "none")
-          local uptime=$(docker inspect --format='{{.State.StartedAt}}' "$container_id" 2>/dev/null | xargs -I {} date -u -d {} +%s 2>/dev/null || echo "0")
-          local now=$(date +%s)
+          local status
+          status=$(docker inspect --format='{{.State.Status}}' "$container_id" 2>/dev/null || echo "unknown")
+          local health
+          health=$(docker inspect --format='{{.State.Health.Status}}' "$container_id" 2>/dev/null || echo "none")
+          local uptime
+          uptime=$(docker inspect --format='{{.State.StartedAt}}' "$container_id" 2>/dev/null | xargs -I {} date -u -d {} +%s 2>/dev/null || echo "0")
+          local now
+          now=$(date +%s)
           local uptime_sec=$((now - uptime))
-          local uptime_str=$(printf '%dd %dh %dm' $((uptime_sec/86400)) $((uptime_sec%86400/3600)) $((uptime_sec%3600/60)))
+          local uptime_str
+          uptime_str=$(printf '%dd %dh %dm' $((uptime_sec/86400)) $((uptime_sec%86400/3600)) $((uptime_sec%3600/60)))
           
           if [ "$status" = "running" ]; then
             if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
@@ -156,7 +165,9 @@ watch_overview() {
     # Conteneurs
     echo "📦 Conteneurs:"
     if [ -n "$COMPOSE_CMD" ] && [ -f "$compose_file" ]; then
-      $COMPOSE_CMD -f $compose_file ps 2>/dev/null || docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+      local -a compose_parts=()
+      read -ra compose_parts <<< "$COMPOSE_CMD"
+      "${compose_parts[@]}" -f "$compose_file" ps 2>/dev/null || docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
     else
       docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
     fi

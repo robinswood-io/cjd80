@@ -5,6 +5,32 @@ import { apiRequest, invalidateAndRefetch } from "@/lib/queryClient";
 import { IDEA_STATUS } from "@shared/schema";
 import type { IdeaWithVotes } from "@/types/admin";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isIdeaWithVotes(value: unknown): value is IdeaWithVotes {
+  return (
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    typeof value["title"] === "string" &&
+    typeof value["status"] === "string"
+  );
+}
+
+function parseAdminIdeasPayload(raw: unknown): IdeaWithVotes[] {
+  const list = isUnknownArray(raw)
+    ? raw
+    : isRecord(raw) && isUnknownArray(raw["data"])
+      ? raw["data"]
+      : [];
+  return list.filter(isIdeaWithVotes);
+}
+
 export function useAdminIdeas(enabled: boolean = true) {
   const { toast } = useToast();
 
@@ -13,7 +39,8 @@ export function useAdminIdeas(enabled: boolean = true) {
     queryFn: async () => {
       const res = await fetch('/api/admin/ideas?limit=1000');
       if (!res.ok) throw new Error('Failed to fetch ideas');
-      return res.json();
+      const raw: unknown = await res.json();
+      return parseAdminIdeasPayload(raw);
     },
     enabled,
   });

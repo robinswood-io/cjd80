@@ -2,6 +2,10 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { StorageService } from '../common/storage/storage.service';
 import { MinIOService } from '../integrations/minio/minio.service';
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 @Injectable()
 export class BrandingService {
   private static readonly LOGO_FILENAME_REGEX = /^[a-zA-Z0-9._-]+$/;
@@ -104,9 +108,14 @@ export class BrandingService {
 
       // Récupérer la config actuelle
       const currentConfig = await this.getBrandingConfig();
-      const config = currentConfig.isDefault
-        ? { logoFilename: filename, logoUrl }
-        : { ...JSON.parse(currentConfig.config), logoFilename: filename, logoUrl };
+      let baseConfig: Record<string, unknown> = {};
+      if (!currentConfig.isDefault) {
+        const parsed: unknown = JSON.parse(currentConfig.config);
+        if (isPlainRecord(parsed)) {
+          baseConfig = parsed;
+        }
+      }
+      const config: Record<string, unknown> = { ...baseConfig, logoFilename: filename, logoUrl };
 
       // Sauvegarder la config avec le nouveau logo
       await this.updateBrandingConfig(JSON.stringify(config), userEmail);
@@ -160,29 +169,30 @@ export class BrandingService {
       return { config: configString, changed: false };
     }
 
-    const config = parsed as Record<string, unknown>;
-    const currentLogoFilename = this.extractLogoFilename(config.logoFilename);
-    const currentLogoUrl = typeof config.logoUrl === 'string' ? config.logoUrl : undefined;
+    const config: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
+    const currentLogoFilename = this.extractLogoFilename(config['logoFilename']);
+    const rawLogoUrl = config['logoUrl'];
+    const currentLogoUrl = typeof rawLogoUrl === 'string' ? rawLogoUrl : undefined;
     let nextLogoFilename = currentLogoFilename;
     let changed = false;
 
     if (!nextLogoFilename && currentLogoUrl) {
       nextLogoFilename = this.extractLogoFilenameFromUrl(currentLogoUrl);
       if (nextLogoFilename) {
-        config.logoFilename = nextLogoFilename;
+        config['logoFilename'] = nextLogoFilename;
         changed = true;
       }
     }
 
     if (nextLogoFilename) {
       const normalizedLogoUrl = this.buildInternalLogoUrl(nextLogoFilename);
-      if (config.logoUrl !== normalizedLogoUrl) {
-        config.logoUrl = normalizedLogoUrl;
+      if (config['logoUrl'] !== normalizedLogoUrl) {
+        config['logoUrl'] = normalizedLogoUrl;
         changed = true;
       }
     } else if (typeof currentLogoUrl === 'string' && this.isAbsoluteUrl(currentLogoUrl)) {
       // Nettoyer les URLs absolues legacy non compatibles navigateur
-      delete config.logoUrl;
+      delete config['logoUrl'];
       changed = true;
     }
 
@@ -245,8 +255,8 @@ export class BrandingService {
 
   private isAbsoluteUrl(url: string): boolean {
     try {
-      new URL(url);
-      return true;
+      const parsed = new URL(url);
+      return Boolean(parsed.href);
     } catch {
       return false;
     }

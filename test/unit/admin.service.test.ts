@@ -1,7 +1,32 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
+import { expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-// Mock dependencies
-const mockStorage = {
+type AdminStorageStub = {
+  getAllIdeas: ReturnType<typeof vi.fn>;
+  updateIdeaStatus: ReturnType<typeof vi.fn>;
+  toggleIdeaFeatured: ReturnType<typeof vi.fn>;
+  transformIdeaToEvent: ReturnType<typeof vi.fn>;
+  updateIdea: ReturnType<typeof vi.fn>;
+  getAllEvents: ReturnType<typeof vi.fn>;
+  updateEvent: ReturnType<typeof vi.fn>;
+  updateEventStatus: ReturnType<typeof vi.fn>;
+  getEventInscriptions: ReturnType<typeof vi.fn>;
+  createInscription: ReturnType<typeof vi.fn>;
+  deleteInscription: ReturnType<typeof vi.fn>;
+  getAllAdmins: ReturnType<typeof vi.fn>;
+  getPendingAdmins: ReturnType<typeof vi.fn>;
+  createUser: ReturnType<typeof vi.fn>;
+  approveAdmin: ReturnType<typeof vi.fn>;
+  updateAdminRole: ReturnType<typeof vi.fn>;
+  updateAdminStatus: ReturnType<typeof vi.fn>;
+  updateAdminInfo: ReturnType<typeof vi.fn>;
+  deleteAdmin: ReturnType<typeof vi.fn>;
+  getVotesByIdea: ReturnType<typeof vi.fn>;
+  createVote: ReturnType<typeof vi.fn>;
+  deleteVote: ReturnType<typeof vi.fn>;
+};
+
+const mockStorage: AdminStorageStub = {
   getAllIdeas: vi.fn(),
   updateIdeaStatus: vi.fn(),
   toggleIdeaFeatured: vi.fn(),
@@ -30,27 +55,34 @@ const mockStorageService = {
   storage: mockStorage,
 };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
-}));
+type StorageResponse = {
+  success: boolean;
+  data?: unknown;
+};
 
-// Simulated AdminService
+function requireStorageResponse(value: unknown): StorageResponse {
+  if (!hasObjectKeys<StorageResponse>(value, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  return value;
+}
+
 class AdminService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { storage: AdminStorageStub }) {}
 
-  async getAllIdeas(page = 1, limit = 20) {
+  async getAllIdeas(page = 1, limit = 20): Promise<unknown> {
     return this.storageService.storage.getAllIdeas({ page, limit });
   }
 
-  async updateIdeaStatus(id: string, status: string) {
+  async updateIdeaStatus(id: string, status: string): Promise<unknown> {
     return this.storageService.storage.updateIdeaStatus(id, status);
   }
 
-  async getAllAdministrators() {
-    return this.storageService.storage.getAllAdmins();
+  async getAllAdministrators(): Promise<StorageResponse> {
+    return requireStorageResponse(await this.storageService.storage.getAllAdmins());
   }
 
-  async createAdministrator(data: unknown, addedBy: string) {
+  async createAdministrator(data: Record<string, unknown>, addedBy: string): Promise<unknown> {
     return this.storageService.storage.createUser({
       ...data,
       addedBy,
@@ -59,28 +91,28 @@ class AdminService {
     });
   }
 
-  async updateAdministratorRole(email: string, role: string, currentUserEmail: string) {
+  async updateAdministratorRole(email: string, role: string, currentUserEmail: string): Promise<unknown> {
     if (email === currentUserEmail) {
       throw new Error('Cannot modify your own role');
     }
     return this.storageService.storage.updateAdminRole(email, role);
   }
 
-  async updateAdministratorStatus(email: string, isActive: boolean, currentUserEmail: string) {
+  async updateAdministratorStatus(email: string, isActive: boolean, currentUserEmail: string): Promise<unknown> {
     if (email === currentUserEmail) {
       throw new Error('Cannot modify your own status');
     }
     return this.storageService.storage.updateAdminStatus(email, isActive);
   }
 
-  async deleteAdministrator(email: string, currentUserEmail: string) {
+  async deleteAdministrator(email: string, currentUserEmail: string): Promise<unknown> {
     if (email === currentUserEmail) {
       throw new Error('Cannot delete yourself');
     }
     return this.storageService.storage.deleteAdmin(email);
   }
 
-  async approveAdministrator(email: string, role: string) {
+  async approveAdministrator(email: string, role: string): Promise<unknown> {
     const validRoles = ['super_admin', 'ideas_reader', 'ideas_manager', 'events_reader', 'events_manager'];
     if (!validRoles.includes(role)) {
       throw new Error('Invalid role');
@@ -88,14 +120,16 @@ class AdminService {
     return this.storageService.storage.approveAdmin(email, role);
   }
 
-  async bulkCreateInscriptions(eventId: string, inscriptions: unknown[]) {
-    const results = { success: 0, errors: 0, data: [] as unknown[] };
+  async bulkCreateInscriptions(eventId: string, inscriptions: Array<Record<string, unknown>>) {
+    const results: { success: number; errors: number; data: unknown[] } = { success: 0, errors: 0, data: [] };
     for (const inscription of inscriptions) {
       try {
-        const result = await this.storageService.storage.createInscription({
-          ...inscription,
-          eventId,
-        });
+        const result = requireStorageResponse(
+          await this.storageService.storage.createInscription({
+            ...inscription,
+            eventId,
+          }),
+        );
         if (result.success) {
           results.success++;
           results.data.push(result.data);
@@ -166,7 +200,7 @@ describe('AdminService', () => {
         data: { ...newAdmin, status: 'pending', isActive: false },
       });
 
-      const result = await adminService.createAdministrator(newAdmin, 'creator@example.com');
+      await adminService.createAdministrator(newAdmin, 'creator@example.com');
 
       expect(mockStorage.createUser).toHaveBeenCalledWith({
         ...newAdmin,
@@ -190,9 +224,10 @@ describe('AdminService', () => {
     });
 
     it('should prevent self role modification', async () => {
-      await expect(
-        adminService.updateAdministratorRole('current@example.com', 'ideas_reader', 'current@example.com')
-      ).rejects.toThrow('Cannot modify your own role');
+      await expectRejection(
+        adminService.updateAdministratorRole('current@example.com', 'ideas_reader', 'current@example.com'),
+        'Cannot modify your own role',
+      );
     });
   });
 
@@ -209,9 +244,10 @@ describe('AdminService', () => {
     });
 
     it('should prevent self status modification', async () => {
-      await expect(
-        adminService.updateAdministratorStatus('current@example.com', false, 'current@example.com')
-      ).rejects.toThrow('Cannot modify your own status');
+      await expectRejection(
+        adminService.updateAdministratorStatus('current@example.com', false, 'current@example.com'),
+        'Cannot modify your own status',
+      );
     });
   });
 
@@ -225,9 +261,10 @@ describe('AdminService', () => {
     });
 
     it('should prevent self deletion', async () => {
-      await expect(
-        adminService.deleteAdministrator('current@example.com', 'current@example.com')
-      ).rejects.toThrow('Cannot delete yourself');
+      await expectRejection(
+        adminService.deleteAdministrator('current@example.com', 'current@example.com'),
+        'Cannot delete yourself',
+      );
     });
   });
 
@@ -244,17 +281,19 @@ describe('AdminService', () => {
     });
 
     it('should reject invalid role', async () => {
-      await expect(
-        adminService.approveAdministrator('pending@example.com', 'invalid_role')
-      ).rejects.toThrow('Invalid role');
+      await expectRejection(
+        adminService.approveAdministrator('pending@example.com', 'invalid_role'),
+        'Invalid role',
+      );
     });
 
     const validRoles = ['super_admin', 'ideas_reader', 'ideas_manager', 'events_reader', 'events_manager'];
     validRoles.forEach((role) => {
       it(`should accept ${role} role`, async () => {
         mockStorage.approveAdmin.mockResolvedValue({ success: true });
-        
-        await expect(adminService.approveAdministrator('test@example.com', role)).resolves.not.toThrow();
+
+        await adminService.approveAdministrator('test@example.com', role);
+        expect(mockStorage.approveAdmin).toHaveBeenCalledWith('test@example.com', role);
       });
     });
   });

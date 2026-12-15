@@ -3,6 +3,21 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * @typedef {{ major: number; minor: number; patch: number }} Semver
+ * @typedef {'majeurs' | 'nouveautes' | 'corrections' | 'ameliorations' | 'securite' | 'maintenance'} CategoryKey
+ * @typedef {'major' | 'minor' | 'patch'} BumpType
+ * @typedef {{
+ *   majeurs: string[];
+ *   nouveautes: string[];
+ *   corrections: string[];
+ *   ameliorations: string[];
+ *   securite: string[];
+ *   maintenance: string[];
+ * }} SectionsMap
+ * @typedef {{ hash: string; subject: string; body: string; files: string[] }} CommitEntry
+ */
+
 const DRY_RUN = process.argv.includes('--dry-run');
 const rootDir = process.cwd();
 
@@ -28,10 +43,34 @@ const RELEASE_IGNORED_EXACT_PATHS = new Set([
   'tsconfig.tsbuildinfo',
 ]);
 
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, unknown>}
+ */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is unknown[]}
+ */
+function isUnknownArray(value) {
+  return Array.isArray(value);
+}
+
+/**
+ * @param {string} cmd
+ * @returns {string}
+ */
 function run(cmd) {
   return execSync(cmd, { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
+/**
+ * @param {unknown} input
+ * @returns {Semver | null}
+ */
 function parseSemver(input) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(input).trim());
   if (!match) return null;
@@ -42,47 +81,85 @@ function parseSemver(input) {
   };
 }
 
+/**
+ * @param {Semver} v
+ * @returns {string}
+ */
 function semverToString(v) {
   return `${v.major}.${v.minor}.${v.patch}`;
 }
 
+/**
+ * @param {Semver} a
+ * @param {Semver} b
+ * @returns {number}
+ */
 function compareSemver(a, b) {
   if (a.major !== b.major) return a.major - b.major;
   if (a.minor !== b.minor) return a.minor - b.minor;
   return a.patch - b.patch;
 }
 
+/**
+ * @param {Semver} version
+ * @param {BumpType} bump
+ * @returns {Semver}
+ */
 function incrementSemver(version, bump) {
   if (bump === 'major') return { major: version.major + 1, minor: 0, patch: 0 };
   if (bump === 'minor') return { major: version.major, minor: version.minor + 1, patch: 0 };
   return { major: version.major, minor: version.minor, patch: version.patch + 1 };
 }
 
+/**
+ * @param {string} filePath
+ * @returns {Record<string, unknown>}
+ */
 function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  /** @type {unknown} */
+  const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  return isRecord(parsed) ? parsed : {};
 }
 
+/**
+ * @param {string} filePath
+ * @param {unknown} data
+ * @returns {void}
+ */
 function writeJson(filePath, data) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
 }
 
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 function capitalize(text) {
   if (!text) return text;
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/**
+ * @param {string} subject
+ * @returns {string}
+ */
 function cleanDescription(subject) {
   const conventional = /^([a-zA-Z]+)(\([^)]+\))?(!)?:\s+(.+)$/;
   const match = subject.match(conventional);
-  const description = match ? match[4] : subject;
+  const description = match?.[4] ?? subject;
   return capitalize(description.trim().replace(/[.]$/, ''));
 }
 
+/**
+ * @param {string} subject
+ * @param {string} body
+ * @returns {{ category: CategoryKey; bump: BumpType; description: string }}
+ */
 function classifyCommit(subject, body) {
   const conventional = /^([a-zA-Z]+)(\([^)]+\))?(!)?:\s+(.+)$/;
   const match = subject.match(conventional);
 
-  const bodyText = String(body || '');
+  const bodyText = body || '';
   const lowerSubject = subject.toLowerCase();
   const lowerBody = bodyText.toLowerCase();
 
@@ -132,6 +209,9 @@ function classifyCommit(subject, body) {
   }
 }
 
+/**
+ * @returns {string | null}
+ */
 function getLatestVersionTag() {
   const tagLines = run("git tag --list 'v*' --sort=-v:refname");
   const tags = tagLines ? tagLines.split('\n').filter(Boolean) : [];
@@ -141,6 +221,9 @@ function getLatestVersionTag() {
   return null;
 }
 
+/**
+ * @returns {{ hash: string; version: Semver } | null}
+ */
 function getLatestReleaseCommit() {
   const raw = run("git log --pretty=format:%H%x1f%s --max-count=80");
   if (!raw) return null;
@@ -153,29 +236,54 @@ function getLatestReleaseCommit() {
   return null;
 }
 
+/**
+ * @param {...(Semver | null | undefined)} versions
+ * @returns {Semver | null}
+ */
 function maxVersion(...versions) {
-  return versions.filter(Boolean).reduce((current, candidate) => {
-    if (!current) return candidate;
-    return compareSemver(candidate, current) > 0 ? candidate : current;
-  }, null);
+  /** @type {Semver | null} */
+  let best = null;
+  for (const candidate of versions) {
+    if (!candidate) continue;
+    if (!best || compareSemver(candidate, best) > 0) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
+/**
+ * @param {string} hash
+ * @returns {string[]}
+ */
 function getCommitFiles(hash) {
   if (!/^[0-9a-f]{7,40}$/i.test(hash)) return [];
   const raw = run(`git diff-tree --no-commit-id --name-only -r ${hash}`);
   return raw ? raw.split('\n').map((file) => file.trim()).filter(Boolean) : [];
 }
 
+/**
+ * @param {string} file
+ * @returns {boolean}
+ */
 function isReleaseIgnoredFile(file) {
   return RELEASE_IGNORED_EXACT_PATHS.has(file)
     || RELEASE_IGNORED_PATH_PREFIXES.some((prefix) => file.startsWith(prefix));
 }
 
+/**
+ * @param {CommitEntry} commit
+ * @returns {boolean}
+ */
 function isReleaseRelevantCommit(commit) {
   if (!commit.files.length) return true;
   return commit.files.some((file) => !isReleaseIgnoredFile(file));
 }
 
+/**
+ * @param {string | null} tag
+ * @returns {CommitEntry[]}
+ */
 function getCommitsSince(tag) {
   const range = tag ? `${tag}..HEAD` : 'HEAD';
   const raw = run(`git log ${range} --pretty=format:%H%x1f%s%x1f%b%x1e`);
@@ -186,20 +294,25 @@ function getCommitsSince(tag) {
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map((entry) => {
-      const [hash, subject, body] = entry.split('\x1f');
+      const [hash = '', subject = '', body = ''] = entry.split('\x1f');
       return {
         hash,
-        subject: (subject || '').trim(),
-        body: (body || '').trim(),
+        subject: subject.trim(),
+        body: body.trim(),
         files: getCommitFiles(hash),
       };
     })
-    .filter((c) => c.subject)
+    .filter((c) => Boolean(c.subject))
     .filter((c) => !/^chore\(release\):\s*v\d+\.\d+\.\d+/i.test(c.subject))
     .filter(isReleaseRelevantCommit);
 }
 
+/**
+ * @param {Record<CategoryKey, number>} counts
+ * @returns {string}
+ */
 function summaryForHumans(counts) {
+  /** @type {string[]} */
   const parts = [];
   if (counts.nouveautes) parts.push(`${counts.nouveautes} nouveaute(s)`);
   if (counts.corrections) parts.push(`${counts.corrections} correction(s)`);
@@ -210,7 +323,15 @@ function summaryForHumans(counts) {
   return `Cette version apporte ${parts.join(', ')}.`;
 }
 
+/**
+ * @param {string} version
+ * @param {string} date
+ * @param {string} summary
+ * @param {SectionsMap} sections
+ * @returns {string}
+ */
 function buildMarkdownEntry(version, date, summary, sections) {
+  /** @type {Array<[CategoryKey, string]>} */
   const order = [
     ['majeurs', 'Changements majeurs'],
     ['nouveautes', 'Nouveautes'],
@@ -220,6 +341,7 @@ function buildMarkdownEntry(version, date, summary, sections) {
     ['maintenance', 'Maintenance'],
   ];
 
+  /** @type {string[]} */
   const lines = [];
   lines.push(`## [${version}] - ${date}`);
   lines.push('');
@@ -229,7 +351,7 @@ function buildMarkdownEntry(version, date, summary, sections) {
   lines.push('');
 
   for (const [key, title] of order) {
-    const items = sections[key] || [];
+    const items = sections[key];
     if (!items.length) continue;
     lines.push(`### ${title}`);
     lines.push('');
@@ -242,10 +364,20 @@ function buildMarkdownEntry(version, date, summary, sections) {
   return lines.join('\n').trimEnd() + '\n\n';
 }
 
+/**
+ * @param {string[]} values
+ * @returns {string[]}
+ */
 function uniqueList(values) {
   return [...new Set(values.filter(Boolean))];
 }
 
+/**
+ * @param {string} current
+ * @param {string} entryMarkdown
+ * @param {string} version
+ * @returns {string}
+ */
 function upsertChangelog(current, entryMarkdown, version) {
   if (current.includes(`## [${version}]`)) return current;
 
@@ -259,9 +391,10 @@ function upsertChangelog(current, entryMarkdown, version) {
 
 function main() {
   const pkg = readJson(packageJsonPath);
-  const pkgVersion = parseSemver(pkg.version);
+  const rawPkgVersion = pkg['version'];
+  const pkgVersion = parseSemver(rawPkgVersion);
   if (!pkgVersion) {
-    throw new Error(`Version package.json invalide: ${pkg.version}`);
+    throw new Error(`Version package.json invalide: ${String(rawPkgVersion)}`);
   }
 
   const latestTag = getLatestVersionTag();
@@ -280,6 +413,7 @@ function main() {
     return;
   }
 
+  /** @type {SectionsMap} */
   const sections = {
     majeurs: [],
     nouveautes: [],
@@ -289,6 +423,7 @@ function main() {
     maintenance: [],
   };
 
+  /** @type {BumpType} */
   let bump = 'patch';
 
   for (const commit of commits) {
@@ -302,7 +437,9 @@ function main() {
     }
   }
 
-  for (const key of Object.keys(sections)) {
+  /** @type {CategoryKey[]} */
+  const sectionKeys = ['majeurs', 'nouveautes', 'corrections', 'ameliorations', 'securite', 'maintenance'];
+  for (const key of sectionKeys) {
     sections[key] = uniqueList(sections[key]);
   }
 
@@ -336,6 +473,7 @@ function main() {
     changelogUrl: '/changelog',
   };
 
+  /** @type {Record<string, unknown>} */
   let existingChangelogJson = { history: [] };
   if (fs.existsSync(changelogJsonPath)) {
     try {
@@ -345,8 +483,8 @@ function main() {
     }
   }
 
-  const currentHistory = Array.isArray(existingChangelogJson.history)
-    ? existingChangelogJson.history
+  const currentHistory = isUnknownArray(existingChangelogJson['history'])
+    ? existingChangelogJson['history']
     : [];
 
   const entryJson = {
@@ -359,7 +497,7 @@ function main() {
 
   const history = [
     entryJson,
-    ...currentHistory.filter((item) => item && item.version !== nextVersion),
+    ...currentHistory.filter((item) => isRecord(item) && item['version'] !== nextVersion),
   ].slice(0, 30);
 
   const changelogJson = {
@@ -379,15 +517,16 @@ function main() {
     return;
   }
 
-  pkg.version = nextVersion;
+  pkg['version'] = nextVersion;
   fs.writeFileSync(packageJsonPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 
   if (fs.existsSync(packageLockPath)) {
     try {
       const lock = readJson(packageLockPath);
-      lock.version = nextVersion;
-      if (lock.packages && lock.packages['']) {
-        lock.packages[''].version = nextVersion;
+      lock['version'] = nextVersion;
+      const packages = lock['packages'];
+      if (isRecord(packages) && isRecord(packages[''])) {
+        packages['']['version'] = nextVersion;
       }
       writeJson(packageLockPath, lock);
     } catch (error) {

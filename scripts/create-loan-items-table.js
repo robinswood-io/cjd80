@@ -15,10 +15,10 @@ import { fileURLToPath } from 'url';
 // Charger le .env
 config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = dirname(currentFilename);
 
-if (!process.env.DATABASE_URL) {
+if (!process.env['DATABASE_URL']) {
   console.error('❌ Erreur: DATABASE_URL n\'est pas définie');
   console.log('\n💡 Pour définir DATABASE_URL:');
   console.log('   export DATABASE_URL="postgresql://user:password@host:port/database"');
@@ -27,14 +27,39 @@ if (!process.env.DATABASE_URL) {
 }
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: process.env['DATABASE_URL'],
 });
+
+/**
+ * @param {unknown} value
+ * @returns {value is unknown[]}
+ */
+function isUnknownArray(value) {
+  return Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function hasExistingTable(value) {
+  if (typeof value !== 'object' || value === null || !('rows' in value) || !isUnknownArray(value.rows)) {
+    return false;
+  }
+  const firstRow = value.rows[0];
+  return (
+    typeof firstRow === 'object' &&
+    firstRow !== null &&
+    'exists' in firstRow &&
+    Boolean(firstRow.exists)
+  );
+}
 
 async function createTable() {
   try {
     console.log('📦 Création de la table loan_items...');
     
-    const sqlFile = join(__dirname, 'create-loan-items-table.sql');
+    const sqlFile = join(currentDirname, 'create-loan-items-table.sql');
     const sql = readFileSync(sqlFile, 'utf-8');
     
     // Exécuter le SQL
@@ -44,6 +69,7 @@ async function createTable() {
     console.log('✅ Index créés avec succès!');
     
     // Vérifier que la table existe
+    /** @type {unknown} */
     const result = await pool.query(`
       SELECT EXISTS (
         SELECT FROM information_schema.tables 
@@ -51,14 +77,14 @@ async function createTable() {
         AND table_name = 'loan_items'
       );
     `);
-    
-    if (result.rows[0].exists) {
+
+    if (hasExistingTable(result)) {
       console.log('✅ Vérification: La table existe bien dans la base de données');
     }
     
   } catch (error) {
-    console.error('❌ Erreur lors de la création de la table:', error.message);
-    if (error.message.includes('does not exist')) {
+    console.error('❌ Erreur lors de la création de la table:', error instanceof Error ? error.message : String(error));
+    if (error instanceof Error && error.message.includes('does not exist')) {
       console.log('\n💡 La table existe peut-être déjà. Vérifiez avec:');
       console.log('   SELECT * FROM loan_items LIMIT 1;');
     }
@@ -68,5 +94,5 @@ async function createTable() {
   }
 }
 
-createTable();
+void createTable();
 

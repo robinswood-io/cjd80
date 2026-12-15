@@ -62,7 +62,7 @@ export default function MembersStatsPage() {
             <CardDescription>Impossible de charger les statistiques des membres</CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">{(error as Error).message}</p>
+            <p className="text-sm text-muted-foreground">{error.message}</p>
           </CardContent>
         </Card>
       </div>

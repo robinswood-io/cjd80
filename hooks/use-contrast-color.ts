@@ -14,35 +14,41 @@ export function useContrastColor(
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Récupérer la couleur de la variable CSS
-    const rootStyles = getComputedStyle(document.documentElement);
-    const bgColor = rootStyles.getPropertyValue(cssVariable).trim();
+    const computeNextColor = (): string => {
+      const rootStyles = getComputedStyle(document.documentElement);
+      const bgColor = rootStyles.getPropertyValue(cssVariable).trim();
 
-    if (!bgColor) {
-      setContrastColor(defaultColor);
-      return;
-    }
+      if (!bgColor) {
+        return defaultColor;
+      }
 
-    // Si c'est une couleur HSL (format Tailwind), extraire les valeurs
-    if (bgColor.includes('hsl')) {
-      // Pour HSL, on peut convertir en hex ou utiliser une heuristique basée sur la luminosité
-      const match = bgColor.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/);
-      if (match) {
-        const lightness = parseInt(match[3]);
-        // Si la luminosité est > 50%, c'est clair, donc texte foncé
-        setContrastColor(lightness > 50 ? '#000000' : '#FFFFFF');
+      if (bgColor.includes('hsl')) {
+        const match = bgColor.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/);
+        const lightnessStr = match?.[3];
+        if (lightnessStr !== undefined) {
+          const lightness = parseInt(lightnessStr, 10);
+          return lightness > 50 ? '#000000' : '#FFFFFF';
+        }
+      } else if (bgColor.startsWith('#')) {
+        return getContrastColor(bgColor);
+      } else if (bgColor.startsWith('rgb')) {
+        const match = bgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+        const rStr = match?.[1];
+        const gStr = match?.[2];
+        const bStr = match?.[3];
+        if (rStr !== undefined && gStr !== undefined && bStr !== undefined) {
+          const hex = `#${parseInt(rStr, 10).toString(16).padStart(2, '0')}${parseInt(gStr, 10).toString(16).padStart(2, '0')}${parseInt(bStr, 10).toString(16).padStart(2, '0')}`;
+          return getContrastColor(hex);
+        }
       }
-    } else if (bgColor.startsWith('#')) {
-      // Couleur hex directe
-      setContrastColor(getContrastColor(bgColor));
-    } else if (bgColor.startsWith('rgb')) {
-      // Convertir RGB en hex puis calculer
-      const match = bgColor.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
-      if (match) {
-        const hex = `#${parseInt(match[1]).toString(16).padStart(2, '0')}${parseInt(match[2]).toString(16).padStart(2, '0')}${parseInt(match[3]).toString(16).padStart(2, '0')}`;
-        setContrastColor(getContrastColor(hex));
-      }
-    }
+
+      return defaultColor;
+    };
+
+    const nextColor = computeNextColor();
+    queueMicrotask(() => {
+      setContrastColor(nextColor);
+    });
   }, [cssVariable, defaultColor]);
 
   return contrastColor;

@@ -15,7 +15,7 @@ import {
   TableRow
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Plus, Pencil, Trash2, Mail, Lock } from 'lucide-react';
+import { Loader2, Plus, Pencil, Trash2, Mail } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -117,7 +117,7 @@ export function AdministratorsTab() {
       return api.post<AdministratorCreationResponse>('/api/admin/administrators', data);
     },
     onSuccess: (response) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
       setCreateDialogOpen(false);
       setCreateForm({
         email: '',
@@ -150,7 +150,7 @@ export function AdministratorsTab() {
       return api.patch<ApiResponse<Administrator>>(`/api/admin/administrators/${email}/info`, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
       toast({
         title: "Administrateur modifié",
         description: "Les informations ont été mises à jour.",
@@ -171,7 +171,7 @@ export function AdministratorsTab() {
       return api.patch<ApiResponse<Administrator>>(`/api/admin/administrators/${email}/role`, { role });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
       toast({
         title: "Rôle modifié",
         description: "Le rôle a été mis à jour.",
@@ -192,7 +192,7 @@ export function AdministratorsTab() {
       return api.patch<ApiResponse<Administrator>>(`/api/admin/administrators/${email}/status`, { isActive });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
       toast({
         title: "Statut modifié",
         description: "Le statut de l'administrateur a été mis à jour.",
@@ -213,7 +213,7 @@ export function AdministratorsTab() {
       return api.delete<ApiResponse<void>>(`/api/admin/administrators/${email}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.administrators.all });
       setDeleteAlertOpen(false);
       setSelectedAdmin(null);
       toast({

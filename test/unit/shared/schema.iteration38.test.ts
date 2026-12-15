@@ -1,15 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'bun:test';
+import { createIsolatedRequire, hasObjectKeys } from '../../utils/bun-test-compat';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
-type SchemaModule = typeof import('../../../shared/schema.js');
+type SchemaModule = typeof import('../../../shared/schema');
 
-const cjsRequire = createRequire(import.meta.url);
-const schemaModulePath = cjsRequire.resolve('../../../shared/schema.js');
+const cjsRequire = createIsolatedRequire(import.meta.url);
+const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 
 function loadSchemaModule(): SchemaModule {
   delete cjsRequire.cache[schemaModulePath];
-  return cjsRequire(schemaModulePath) as SchemaModule;
+  const loaded = cjsRequire(schemaModulePath);
+  if (!hasObjectKeys<SchemaModule>(loaded, ['users', 'ideas'])) {
+    throw new Error('Failed to load shared/schema module');
+  }
+  return loaded;
 }
 
 describe('shared/schema.js iteration 38 - explicit execution proof for stubborn source-map lines', () => {
@@ -33,14 +37,14 @@ describe('shared/schema.js iteration 38 - explicit execution proof for stubborn 
     const originalId = schema.financialCategories.id;
     const sentinelColumn = { name: 'iteration38-sentinel-foreign-id' };
 
-    schema.financialCategories.id = sentinelColumn as typeof originalId;
+    Reflect.set(schema.financialCategories, 'id', sentinelColumn);
 
     const evaluated = foreignKey?.reference();
 
-    expect(evaluated?.foreignColumns[0]).toBe(sentinelColumn);
+    expect(Object.is(evaluated?.foreignColumns[0], sentinelColumn)).toBe(true);
     expect(evaluated?.columns[0]?.name).toBe('category');
 
-    schema.financialCategories.id = originalId;
+    Reflect.set(schema.financialCategories, 'id', originalId);
 
     const restored = foreignKey?.reference();
     expect(restored?.foreignColumns[0]).toBe(originalId);
@@ -48,8 +52,8 @@ describe('shared/schema.js iteration 38 - explicit execution proof for stubborn 
   });
 
   it('proves branding config refine executes JSON.parse try and catch branches (line 1600 path)', () => {
-    const originalParse = JSON.parse;
-    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string) => {
+    const originalParse: (text: string) => unknown = JSON.parse;
+    const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation((text: string): unknown => {
       if (text === 'iteration38-force-catch') {
         throw new SyntaxError('forced-iteration38');
       }

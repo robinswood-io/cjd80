@@ -1,8 +1,21 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { asRecord, expectRejection, hasObjectKeys } from '../utils/bun-test-compat';
 
-// Mock services
-const mockStorageInstance = {
+type IdeasInstanceStub = {
+  getIdeas: ReturnType<typeof vi.fn>;
+  createIdea: ReturnType<typeof vi.fn>;
+  deleteIdea: ReturnType<typeof vi.fn>;
+  updateIdeaStatus: ReturnType<typeof vi.fn>;
+  getIdea: ReturnType<typeof vi.fn>;
+  getVotesByIdea: ReturnType<typeof vi.fn>;
+  createVote: ReturnType<typeof vi.fn>;
+  hasUserVoted: ReturnType<typeof vi.fn>;
+  createOrUpdateMember: ReturnType<typeof vi.fn>;
+  trackMemberActivity: ReturnType<typeof vi.fn>;
+};
+
+const mockStorageInstance: IdeasInstanceStub = {
   getIdeas: vi.fn(),
   createIdea: vi.fn(),
   deleteIdea: vi.fn(),
@@ -28,90 +41,151 @@ const mockEmailNotificationService = {
   notifyNewIdea: vi.fn(),
 };
 
-vi.mock('../../server/lib/logger', () => ({
-  logger: {
-    info: vi.fn(),
-    error: vi.fn(),
-    warn: vi.fn(),
-    debug: vi.fn(),
-  },
-}));
+type IdeaEntity = {
+  id: string;
+  title: string;
+  description?: string;
+  proposedBy: string;
+  proposedByEmail: string;
+  status: string;
+  createdAt?: Date;
+};
 
-vi.mock('../../server/notification-service', () => ({
-  notificationService: mockNotificationService,
-}));
+type VoteEntity = {
+  id: string;
+  ideaId: string;
+  voterName: string;
+  voterEmail: string;
+};
 
-vi.mock('../../server/email-notification-service', () => ({
-  emailNotificationService: mockEmailNotificationService,
-}));
+type PaginatedIdeas = {
+  data: unknown[];
+  total: number;
+  page: number;
+  limit: number;
+};
 
-// ZodError will be available from actual zod module if needed
+type StorageResult<T> =
+  | { success: true; data: T }
+  | { success: false; error?: Error };
 
-// Simulated IdeasService matching real implementation
+function parseStorageResult<T>(
+  raw: unknown,
+  parseData: (value: unknown) => T,
+): StorageResult<T> {
+  if (!hasObjectKeys<{ success: boolean }>(raw, ['success'])) {
+    throw new Error('Unexpected storage response');
+  }
+  const rec = asRecord(raw);
+  if (rec['success'] === true) {
+    return {
+      success: true,
+      data: parseData(rec['data']),
+    };
+  }
+  const err = rec['error'];
+  return {
+    success: false,
+    error: err instanceof Error ? err : new Error('Unknown error'),
+  };
+}
+
+function parseIdeaEntity(value: unknown): IdeaEntity {
+  if (!hasObjectKeys<IdeaEntity>(value, ['id', 'title', 'proposedBy', 'proposedByEmail', 'status'])) {
+    throw new Error('Unexpected idea entity');
+  }
+  return value;
+}
+
+function parseVoteEntity(value: unknown): VoteEntity {
+  if (!hasObjectKeys<VoteEntity>(value, ['id', 'ideaId', 'voterName', 'voterEmail'])) {
+    throw new Error('Unexpected vote entity');
+  }
+  return value;
+}
+
+function parseArrayValue(value: unknown): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new Error('Expected array data');
+  }
+  return value;
+}
+
+function parseOptionalTitle(value: unknown): { title?: string } {
+  if (!value || typeof value !== 'object') {
+    return {};
+  }
+  const title = asRecord(value)['title'];
+  return typeof title === 'string' ? { title } : {};
+}
+
 class IdeasService {
-  constructor(private storageService: unknown) {}
+  constructor(private readonly storageService: { instance: IdeasInstanceStub }) {}
 
-  async getIdeas(page: number = 1, limit: number = 20) {
-    return await this.storageService.instance.getIdeas({ page, limit });
-  }
-
-  async createIdea(data: unknown) {
-    try {
-      // Simulate Zod validation
-      if (!data || typeof data !== 'object') {
-        throw new Error('Invalid data');
-      }
-      const validated = data as unknown;
-      if (!validated.title || validated.title.length < 3) {
-        throw new BadRequestException('Title must be at least 3 characters');
-      }
-      if (!validated.proposedByEmail || !validated.proposedByEmail.includes('@')) {
-        throw new BadRequestException('Invalid email address');
-      }
-
-      const result = await this.storageService.instance.createIdea(validated);
-
-      if (!result.success) {
-        const error = 'error' in result ? result.error : new Error('Unknown error');
-        throw new BadRequestException(error.message);
-      }
-
-      // Track member activity
-      await this.trackMemberActivity(
-        result.data.proposedByEmail,
-        result.data.proposedBy,
-        'idea_proposed',
-        'idea',
-        result.data.id,
-        result.data.title,
-        validated.company,
-        validated.phone
-      );
-
-      // Send notifications
-      try {
-        await mockNotificationService.notifyNewIdea({
-          title: result.data.title,
-          proposedBy: result.data.proposedBy,
-        });
-        await mockEmailNotificationService.notifyNewIdea(result.data);
-      } catch (notifError) {
-        // Don't fail if notifications fail
-      }
-
-      return result.data;
-    } catch (error) {
-      if (error instanceof BadRequestException) {
-        throw error;
-      }
-      throw error;
+  async getIdeas(page: number = 1, limit: number = 20): Promise<PaginatedIdeas> {
+    const raw: unknown = await this.storageService.instance.getIdeas({ page, limit });
+    if (!hasObjectKeys<PaginatedIdeas>(raw, ['data', 'total', 'page', 'limit'])) {
+      throw new Error('Unexpected getIdeas response');
     }
+    return raw;
   }
 
-  async deleteIdea(id: string) {
-    const result = await this.storageService.instance.deleteIdea(id);
+  async createIdea(data: unknown): Promise<IdeaEntity> {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('Invalid data');
+    }
+    const validated = asRecord(data);
+    const title = validated['title'];
+    const proposedByEmail = validated['proposedByEmail'];
+    if (typeof title !== 'string' || title.length < 3) {
+      throw new BadRequestException('Title must be at least 3 characters');
+    }
+    if (typeof proposedByEmail !== 'string' || !proposedByEmail.includes('@')) {
+      throw new BadRequestException('Invalid email address');
+    }
+
+    const result = parseStorageResult(
+      await this.storageService.instance.createIdea(validated),
+      parseIdeaEntity,
+    );
     if (!result.success) {
-      const error = 'error' in result ? result.error : new Error('Unknown error');
+      throw new BadRequestException((result.error ?? new Error('Unknown error')).message);
+    }
+
+    const company = typeof validated['company'] === 'string' ? validated['company'] : undefined;
+    const phone = typeof validated['phone'] === 'string' ? validated['phone'] : undefined;
+
+    await this.trackMemberActivity(
+      result.data.proposedByEmail,
+      result.data.proposedBy,
+      'idea_proposed',
+      'idea',
+      result.data.id,
+      result.data.title,
+      company,
+      phone,
+    );
+
+    try {
+      await mockNotificationService.notifyNewIdea({
+        title: result.data.title,
+        proposedBy: result.data.proposedBy,
+      });
+      await mockEmailNotificationService.notifyNewIdea(result.data);
+    } catch {
+      // Don't fail if notifications fail
+    }
+
+    return result.data;
+  }
+
+  async deleteIdea(id: string): Promise<void> {
+    const result = parseStorageResult(
+      await this.storageService.instance.deleteIdea(id),
+      (value) => value,
+    );
+    if (!result.success) {
+      const error = result.error ?? new Error('Unknown error');
       if (error.name === 'NotFoundError') {
         throw new NotFoundException(error.message);
       }
@@ -119,109 +193,99 @@ class IdeasService {
     }
   }
 
-  async updateIdeaStatus(id: string, status: unknown) {
-    try {
-      // Validate status
-      const validStatuses = [
-        'pending',
-        'approved',
-        'rejected',
-        'under_review',
-        'postponed',
-        'completed',
-      ];
+  async updateIdeaStatus(id: string, status: unknown): Promise<unknown> {
+    const validStatuses = [
+      'pending',
+      'approved',
+      'rejected',
+      'under_review',
+      'postponed',
+      'completed',
+    ];
 
-      if (!status || !validStatuses.includes(status as string)) {
-        throw new BadRequestException('Invalid status');
-      }
-
-      const result = await this.storageService.instance.updateIdeaStatus(id, status);
-
-      if (!result.success) {
-        const error = 'error' in result ? result.error : new Error('Unknown error');
-        if (error.name === 'NotFoundError') {
-          throw new NotFoundException(error.message);
-        }
-        throw new BadRequestException(error.message);
-      }
-
-      // Send notification
-      try {
-        await mockNotificationService.notifyIdeaStatusChange({
-          title: `Idea ${id}`,
-          status: status,
-          proposedBy: 'User',
-        });
-      } catch (notifError) {
-        // Don't fail if notification fails
-      }
-
-      return result.data;
-    } catch (error) {
-      if (error instanceof BadRequestException || error instanceof NotFoundException) {
-        throw error;
-      }
-      throw error;
+    if (typeof status !== 'string' || !validStatuses.includes(status)) {
+      throw new BadRequestException('Invalid status');
     }
+
+    const result = parseStorageResult(
+      await this.storageService.instance.updateIdeaStatus(id, status),
+      (value) => value,
+    );
+
+    if (!result.success) {
+      const error = result.error ?? new Error('Unknown error');
+      if (error.name === 'NotFoundError') {
+        throw new NotFoundException(error.message);
+      }
+      throw new BadRequestException(error.message);
+    }
+
+    try {
+      await mockNotificationService.notifyIdeaStatusChange({
+        title: `Idea ${id}`,
+        status,
+        proposedBy: 'User',
+      });
+    } catch {
+      // Don't fail if notification fails
+    }
+
+    return result.data;
   }
 
-  async getVotesByIdea(ideaId: string) {
-    const result = await this.storageService.instance.getVotesByIdea(ideaId);
+  async getVotesByIdea(ideaId: string): Promise<unknown[]> {
+    const result = parseStorageResult(
+      await this.storageService.instance.getVotesByIdea(ideaId),
+      parseArrayValue,
+    );
     if (!result.success) {
-      const error = 'error' in result ? result.error : new Error('Unknown error');
-      throw new BadRequestException(error.message);
+      throw new BadRequestException((result.error ?? new Error('Unknown error')).message);
     }
     return result.data;
   }
 
-  async createVote(data: unknown) {
-    try {
-      if (!data || typeof data !== 'object') {
-        throw new BadRequestException('Invalid data');
-      }
-
-      const validated = data as unknown;
-      if (!validated.ideaId || !validated.voterEmail || !validated.voterName) {
-        throw new BadRequestException('Missing required fields');
-      }
-
-      // Check for duplicate vote
-      const hasVoted = await this.storageService.instance.hasUserVoted(
-        validated.ideaId,
-        validated.voterEmail
-      );
-      if (hasVoted) {
-        throw new BadRequestException('You have already voted for this idea');
-      }
-
-      const result = await this.storageService.instance.createVote(validated);
-
-      if (!result.success) {
-        const error = 'error' in result ? result.error : new Error('Unknown error');
-        throw new BadRequestException(error.message);
-      }
-
-      // Get idea title for activity
-      const ideaResult = await this.storageService.instance.getIdea(validated.ideaId);
-      const ideaTitle = ideaResult.success ? ideaResult.data?.title || 'Idea' : 'Idea';
-
-      // Track member activity
-      await this.trackMemberActivity(
-        validated.voterEmail,
-        validated.voterName,
-        'vote_cast',
-        'vote',
-        result.data.id,
-        ideaTitle
-      );
-
-      return result.data;
-    } catch (error) {
-      if (error instanceof BadRequestException) {
-        throw error;
-      }
-      throw error;
+  async createVote(data: unknown): Promise<VoteEntity> {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new BadRequestException('Invalid data');
     }
+
+    const validated = asRecord(data);
+    const ideaId = validated['ideaId'];
+    const voterEmail = validated['voterEmail'];
+    const voterName = validated['voterName'];
+    if (
+      typeof ideaId !== 'string' ||
+      !ideaId ||
+      typeof voterEmail !== 'string' ||
+      !voterEmail ||
+      typeof voterName !== 'string' ||
+      !voterName
+    ) {
+      throw new BadRequestException('Missing required fields');
+    }
+
+    const hasVoted = Boolean(await this.storageService.instance.hasUserVoted(ideaId, voterEmail));
+    if (hasVoted) {
+      throw new BadRequestException('You have already voted for this idea');
+    }
+
+    const result = parseStorageResult(
+      await this.storageService.instance.createVote(validated),
+      parseVoteEntity,
+    );
+    if (!result.success) {
+      throw new BadRequestException((result.error ?? new Error('Unknown error')).message);
+    }
+
+    const ideaResult = parseStorageResult(
+      await this.storageService.instance.getIdea(ideaId),
+      parseOptionalTitle,
+    );
+    const ideaTitle = ideaResult.success ? ideaResult.data.title || 'Idea' : 'Idea';
+
+    await this.trackMemberActivity(voterEmail, voterName, 'vote_cast', 'vote', result.data.id, ideaTitle);
+
+    return result.data;
   }
 
   private async trackMemberActivity(
@@ -232,8 +296,8 @@ class IdeasService {
     entityId: string,
     entityTitle: string,
     company?: string,
-    phone?: string
-  ) {
+    phone?: string,
+  ): Promise<void> {
     try {
       await this.storageService.instance.createOrUpdateMember({
         email,
@@ -256,7 +320,7 @@ class IdeasService {
         entityTitle,
         scoreImpact,
       });
-    } catch (error) {
+    } catch {
       // Don't fail the main request if tracking fails
     }
   }
@@ -270,7 +334,6 @@ describe('IdeasService', () => {
     ideasService = new IdeasService(mockStorageService);
   });
 
-  // ==================== getIdeas() ====================
   describe('getIdeas', () => {
     it('should return paginated ideas with default values', async () => {
       const mockIdeas = [
@@ -332,7 +395,6 @@ describe('IdeasService', () => {
     });
   });
 
-  // ==================== createIdea() ====================
   describe('createIdea', () => {
     const validIdeaData = {
       title: 'New Team Building Activity',
@@ -381,25 +443,25 @@ describe('IdeasService', () => {
     it('should reject idea with title too short', async () => {
       const invalidData = { ...validIdeaData, title: 'AB' };
 
-      await expect(ideasService.createIdea(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createIdea(invalidData), BadRequestException);
     });
 
     it('should reject idea with invalid email', async () => {
       const invalidData = { ...validIdeaData, proposedByEmail: 'not-an-email' };
 
-      await expect(ideasService.createIdea(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createIdea(invalidData), BadRequestException);
     });
 
     it('should reject idea with missing title', async () => {
       const invalidData = { ...validIdeaData, title: undefined };
 
-      await expect(ideasService.createIdea(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createIdea(invalidData), BadRequestException);
     });
 
     it('should reject idea with missing email', async () => {
       const invalidData = { ...validIdeaData, proposedByEmail: undefined };
 
-      await expect(ideasService.createIdea(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createIdea(invalidData), BadRequestException);
     });
 
     it('should continue on notification failure', async () => {
@@ -413,7 +475,7 @@ describe('IdeasService', () => {
 
       const result = await ideasService.createIdea(validIdeaData);
 
-      expect(result.id).toBe('idea-123'); // Should not fail
+      expect(result.id).toBe('idea-123');
     });
 
     it('should track member activity with all fields', async () => {
@@ -442,11 +504,10 @@ describe('IdeasService', () => {
         error: new Error('Database error'),
       });
 
-      await expect(ideasService.createIdea(validIdeaData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createIdea(validIdeaData), BadRequestException);
     });
   });
 
-  // ==================== deleteIdea() ====================
   describe('deleteIdea', () => {
     it('should delete idea successfully', async () => {
       mockStorageInstance.deleteIdea.mockResolvedValue({ success: true });
@@ -465,21 +526,20 @@ describe('IdeasService', () => {
         error: notFoundError,
       });
 
-      await expect(ideasService.deleteIdea('non-existent')).rejects.toThrow(NotFoundException);
+      await expectRejection(ideasService.deleteIdea('non-existent'), NotFoundException);
     });
 
     it('should throw BadRequestException on other errors', async () => {
       const error = new Error('Database error');
       mockStorageInstance.deleteIdea.mockResolvedValue({
         success: false,
-        error: error,
+        error,
       });
 
-      await expect(ideasService.deleteIdea('idea-123')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.deleteIdea('idea-123'), BadRequestException);
     });
   });
 
-  // ==================== updateIdeaStatus() ====================
   describe('updateIdeaStatus', () => {
     it('should update status to approved', async () => {
       mockStorageInstance.updateIdeaStatus.mockResolvedValue({ success: true, data: { status: 'approved' } });
@@ -523,17 +583,18 @@ describe('IdeasService', () => {
     });
 
     it('should reject invalid status', async () => {
-      await expect(ideasService.updateIdeaStatus('idea-123', 'invalid_status')).rejects.toThrow(
-        BadRequestException
+      await expectRejection(
+        ideasService.updateIdeaStatus('idea-123', 'invalid_status'),
+        BadRequestException,
       );
     });
 
     it('should reject null status', async () => {
-      await expect(ideasService.updateIdeaStatus('idea-123', null)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.updateIdeaStatus('idea-123', null), BadRequestException);
     });
 
     it('should reject undefined status', async () => {
-      await expect(ideasService.updateIdeaStatus('idea-123', undefined)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.updateIdeaStatus('idea-123', undefined), BadRequestException);
     });
 
     it('should throw NotFoundException when idea not found', async () => {
@@ -545,7 +606,10 @@ describe('IdeasService', () => {
         error: notFoundError,
       });
 
-      await expect(ideasService.updateIdeaStatus('non-existent', 'approved')).rejects.toThrow(NotFoundException);
+      await expectRejection(
+        ideasService.updateIdeaStatus('non-existent', 'approved'),
+        NotFoundException,
+      );
     });
 
     it('should send notification on status change', async () => {
@@ -564,11 +628,11 @@ describe('IdeasService', () => {
       mockStorageInstance.updateIdeaStatus.mockResolvedValue({ success: true, data: { status: 'approved' } });
       mockNotificationService.notifyIdeaStatusChange.mockRejectedValue(new Error('Notification failed'));
 
-      await expect(ideasService.updateIdeaStatus('idea-123', 'approved')).resolves.not.toThrow();
+      const result = await ideasService.updateIdeaStatus('idea-123', 'approved');
+      expect(result).toEqual({ status: 'approved' });
     });
   });
 
-  // ==================== Voting System ====================
   describe('getVotesByIdea', () => {
     it('should return votes for idea', async () => {
       const mockVotes = [
@@ -609,7 +673,7 @@ describe('IdeasService', () => {
         error: new Error('Database error'),
       });
 
-      await expect(ideasService.getVotesByIdea('idea-123')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.getVotesByIdea('idea-123'), BadRequestException);
     });
   });
 
@@ -643,25 +707,25 @@ describe('IdeasService', () => {
     it('should prevent duplicate votes', async () => {
       mockStorageInstance.hasUserVoted.mockResolvedValue(true);
 
-      await expect(ideasService.createVote(validVoteData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(validVoteData), BadRequestException);
     });
 
     it('should reject vote without idea ID', async () => {
       const invalidData = { ...validVoteData, ideaId: undefined };
 
-      await expect(ideasService.createVote(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(invalidData), BadRequestException);
     });
 
     it('should reject vote without voter email', async () => {
       const invalidData = { ...validVoteData, voterEmail: undefined };
 
-      await expect(ideasService.createVote(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(invalidData), BadRequestException);
     });
 
     it('should reject vote without voter name', async () => {
       const invalidData = { ...validVoteData, voterName: undefined };
 
-      await expect(ideasService.createVote(invalidData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(invalidData), BadRequestException);
     });
 
     it('should track member activity on successful vote', async () => {
@@ -704,7 +768,7 @@ describe('IdeasService', () => {
 
       const result = await ideasService.createVote(validVoteData);
 
-      expect(result.id).toBe('vote-1'); // Should not fail
+      expect(result.id).toBe('vote-1');
     });
 
     it('should throw error on vote creation failure', async () => {
@@ -714,15 +778,15 @@ describe('IdeasService', () => {
         error: new Error('Database error'),
       });
 
-      await expect(ideasService.createVote(validVoteData)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(validVoteData), BadRequestException);
     });
 
     it('should handle null data', async () => {
-      await expect(ideasService.createVote(null)).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote(null), BadRequestException);
     });
 
     it('should handle invalid data type', async () => {
-      await expect(ideasService.createVote('invalid')).rejects.toThrow(BadRequestException);
+      await expectRejection(ideasService.createVote('invalid'), BadRequestException);
     });
 
     it('should parse multi-word names correctly', async () => {

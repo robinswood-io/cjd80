@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -155,12 +155,12 @@ export function MemberDetailPanel({
 
           {totalConnections > 0 ? (
             <div className="space-y-3">
-              {Object.entries(relationsGrouped).map(([type, rels]) => {
+              {(['sponsor', 'team', 'custom'] as const).map((relationType) => {
+                const rels = relationsGrouped[relationType];
                 if (rels.length === 0) return null;
-                const relationType = type as MemberRelation['relationType'];
 
                 return (
-                  <div key={type} className="space-y-2">
+                  <div key={relationType} className="space-y-2">
                     <div className="flex items-center gap-2 text-sm">
                       <span>{RELATION_TYPE_ICONS[relationType]}</span>
                       <span className="font-medium text-muted-foreground">

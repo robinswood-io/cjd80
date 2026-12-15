@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { StorageService } from '../common/storage/storage.service';
-import { insertIdeaSchema, insertVoteSchema, updateIdeaStatusSchema, type Idea, type Vote, ideas, votes } from '../../../shared/schema';
+import { insertIdeaSchema, insertVoteSchema, updateIdeaStatusSchema, type Vote, ideas, votes } from '../../../shared/schema';
 import { ZodError } from 'zod';
 import { fromZodError } from 'zod-validation-error';
 import { logger } from '../../lib/logger';
@@ -185,14 +185,14 @@ export class IdeasService {
         .limit(5);
 
       return {
-        total: ideasStats.total,
-        pending: ideasStats.pending,
-        approved: ideasStats.approved,
-        rejected: ideasStats.rejected,
-        totalVotes: Number(votesCount.count),
+        total: ideasStats?.total ?? 0,
+        pending: ideasStats?.pending ?? 0,
+        approved: ideasStats?.approved ?? 0,
+        rejected: ideasStats?.rejected ?? 0,
+        totalVotes: votesCount?.count ?? 0,
         topIdeas: topIdeas.map(idea => ({
           ...idea,
-          voteCount: Number(idea.voteCount),
+          voteCount: idea.voteCount,
         })),
       };
     } catch (error) {

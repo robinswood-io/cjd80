@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'bun:test';
 import { FinancialController } from '../../server/src/financial/financial.controller';
 import { FinancialService } from '../../server/src/financial/financial.service';
+import { createStubbedStorageService } from '../utils/bun-test-compat';
 
 type ExpensesResponse = { success: true; data: unknown[] };
 
 type ServiceMock = {
-  getExpenses: ReturnType<typeof vi.fn<[Record<string, string | number>], Promise<ExpensesResponse>>>;
+  getExpenses: ReturnType<typeof vi.fn<(arg0: Record<string, string | number>) => Promise<ExpensesResponse>>>;
 };
 
 describe('FinancialController wave16 lorentz - getExpenses full-options branch', () => {
@@ -17,7 +18,10 @@ describe('FinancialController wave16 lorentz - getExpenses full-options branch',
       getExpenses: vi.fn(),
     };
 
-    const service = serviceMock as unknown as FinancialService;
+    const service = new FinancialService(createStubbedStorageService({}));
+    for (const [key, fn] of Object.entries(serviceMock)) {
+      Reflect.set(service, key, fn);
+    }
     controller = new FinancialController(service);
   });
 
