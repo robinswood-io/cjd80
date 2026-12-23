@@ -13,7 +13,7 @@ type PoolStats = {
   activeCount: number;
   maxConnections: number;
   minConnections: number;
-  provider: 'neon' | 'standard';
+  provider: 'standard';
   utilization: { percent: number; status: string };
   availableConnections: number;
   availableFromIdle: number;

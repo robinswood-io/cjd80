@@ -1,22 +1,10 @@
-import { Pool as NeonPool, neonConfig } from '@neondatabase/serverless';
 import { Pool as PgPool } from 'pg';
-import { drizzle as drizzleNeon } from 'drizzle-orm/neon-serverless';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
-import ws from "ws";
 import * as schema from "@shared/schema";
 import { logger } from "./lib/logger";
 import { DatabaseResilience } from "./lib/db-resilience";
 
-// ========================================
-// DÉTECTION AUTOMATIQUE DU PROVIDER
-// ========================================
-
-/**
- * Détecte le type de provider PostgreSQL basé sur DATABASE_URL
- * - Neon: contient "neon.tech" (utilise neon-serverless)
- * - Supabase/Standard PostgreSQL: format postgresql:// standard (utilise node-postgres)
- */
-function detectDatabaseConfig(): { provider: 'neon' | 'standard'; databaseUrl: string } {
+function detectDatabaseConfig(): { provider: 'standard'; databaseUrl: string } {
   const databaseUrl = process.env['DATABASE_URL'];
   if (!databaseUrl) {
     throw new Error(
@@ -24,19 +12,12 @@ function detectDatabaseConfig(): { provider: 'neon' | 'standard'; databaseUrl: s
     );
   }
   return {
-    provider: databaseUrl.includes('neon.tech') ? 'neon' : 'standard',
+    provider: 'standard',
     databaseUrl,
   };
 }
 
 const { provider: dbProvider, databaseUrl: detectedDatabaseUrl } = detectDatabaseConfig();
-
-// Configuration Neon (seulement si provider est Neon)
-if (dbProvider === 'neon') {
-  neonConfig.webSocketConstructor = ws;
-  neonConfig.poolQueryViaFetch = true;
-  neonConfig.fetchEndpoint = (host) => `https://${host}/sql`;
-}
 
 // ========================================
 // CONFIGURATION DU POOL DE CONNEXIONS
@@ -88,59 +69,29 @@ const getPoolConfig = () => {
 
 const poolConfig = getPoolConfig();
 
-const neonPool = dbProvider === 'neon'
-  ? new NeonPool({
-      connectionString: detectedDatabaseUrl,
-      max: poolConfig.max,
-      min: poolConfig.min,
-      idleTimeoutMillis: poolConfig.idleTimeoutMillis,
-      connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
-      maxUses: poolConfig.maxUses,
-      allowExitOnIdle: false, // Important pour serverless
-    })
-  : null;
+const pgPool = new PgPool({
+  connectionString: detectedDatabaseUrl,
+  max: poolConfig.max,
+  min: poolConfig.min,
+  idleTimeoutMillis: poolConfig.idleTimeoutMillis,
+  connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
+  application_name: 'komuno-app',
+});
 
-const pgPool = neonPool
-  ? null
-  : new PgPool({
-      connectionString: detectedDatabaseUrl,
-      max: poolConfig.max,
-      min: poolConfig.min,
-      idleTimeoutMillis: poolConfig.idleTimeoutMillis,
-      connectionTimeoutMillis: poolConfig.connectionTimeoutMillis,
-      application_name: 'komuno-app',
-    });
-
-const activePool: NeonPool | PgPool = neonPool ?? pgPool ?? (() => {
-  throw new Error('Failed to initialize PostgreSQL connection pool');
-})();
-
-export const pool: NeonPool | PgPool = activePool;
-export const dbResilience = new DatabaseResilience(
-  activePool,
-  neonPool ? 'neon-database' : 'postgresql-database',
-);
+export const pool: PgPool = pgPool;
+export const dbResilience = new DatabaseResilience(pgPool, 'postgresql-database');
 
 // Gestionnaire d'événements pour le monitoring du pool (logs réduits)
 if (process.env.NODE_ENV === 'development') {
-  if (neonPool) {
-    neonPool.on('connect', () => {
-      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${neonPool.totalCount})`);
-    });
-    neonPool.on('remove', () => {
-      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${neonPool.totalCount})`);
-    });
-  } else if (pgPool) {
-    pgPool.on('connect', () => {
-      console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
-    });
-    pgPool.on('remove', () => {
-      console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
-    });
-  }
+  pgPool.on('connect', () => {
+    console.log(`[DB] Nouvelle connexion établie (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
+  });
+  pgPool.on('remove', () => {
+    console.log(`[DB] Connexion fermée (provider: ${dbProvider}, pool: ${pgPool.totalCount})`);
+  });
 }
 
-function logPoolError(err: Error, targetPool: NeonPool | PgPool) {
+function logPoolError(err: Error, targetPool: PgPool) {
   logger.error('CRITICAL: Database pool error', {
     type: 'dbPoolError',
     provider: dbProvider,
@@ -155,11 +106,7 @@ function logPoolError(err: Error, targetPool: NeonPool | PgPool) {
   });
 }
 
-if (neonPool) {
-  neonPool.on('error', (err: Error, _client: unknown) => logPoolError(err, neonPool));
-} else if (pgPool) {
-  pgPool.on('error', (err: Error, _client: unknown) => logPoolError(err, pgPool));
-}
+pgPool.on('error', (err: Error, _client: unknown) => logPoolError(err, pgPool));
 
 const queryLogger = process.env.NODE_ENV === 'development'
   ? {
@@ -169,13 +116,7 @@ const queryLogger = process.env.NODE_ENV === 'development'
     }
   : false;
 
-export const db = neonPool
-  ? drizzleNeon({ client: neonPool, schema, logger: queryLogger })
-  : pgPool
-    ? drizzlePg({ client: pgPool, schema, logger: queryLogger })
-    : (() => {
-        throw new Error('Failed to initialize Drizzle database instance');
-      })();
+export const db = drizzlePg({ client: pgPool, schema, logger: queryLogger });
 
 
 // Profils de timeout pour différents types de requêtes
@@ -240,17 +181,11 @@ export async function runDbQuery<T>(
 export const getPoolStats = () => {
   const poolCfg = getPoolConfig();
 
-  const stats = neonPool
-    ? {
-        totalCount: neonPool.totalCount,
-        idleCount: neonPool.idleCount,
-        waitingCount: neonPool.waitingCount,
-      }
-    : {
-        totalCount: pool.totalCount,
-        idleCount: pool.idleCount,
-        waitingCount: pool.waitingCount,
-      };
+  const stats = {
+    totalCount: pool.totalCount,
+    idleCount: pool.idleCount,
+    waitingCount: pool.waitingCount,
+  };
 
   // Calcul du taux d'utilisation
   const activeConnections = stats.totalCount - stats.idleCount;

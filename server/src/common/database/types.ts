@@ -1,18 +1,13 @@
-import { drizzle as drizzleNeon } from 'drizzle-orm/neon-serverless';
 import { drizzle as drizzlePg } from 'drizzle-orm/node-postgres';
-import { Pool as NeonPool } from '@neondatabase/serverless';
 import { Pool as PgPool } from 'pg';
 import * as schema from '../../../../shared/schema';
 
 /**
- * Type for Drizzle ORM database instance
- * Supports both Neon (serverless) and standard PostgreSQL providers
+ * Type for Drizzle ORM database instance (PostgreSQL 19 / node-postgres)
  */
-export type DrizzleDb =
-  | ReturnType<typeof drizzleNeon<typeof schema>>
-  | ReturnType<typeof drizzlePg<typeof schema>>;
+export type DrizzleDb = ReturnType<typeof drizzlePg<typeof schema>>;
 
 /**
- * Type for database pool (either Neon or PostgreSQL)
+ * Type for PostgreSQL connection pool
  */
-export type DatabasePool = NeonPool | PgPool;
+export type DatabasePool = PgPool;

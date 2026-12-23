@@ -20,7 +20,7 @@ describe('server/db.js wave42 zeno branch coverage', () => {
     });
 
     const stats = setup.module.getPoolStats();
-    expect(stats.provider).toBe('neon');
+    expect(stats.provider).toBe('standard');
     expect(stats.maxConnections).toBe(2);
     expect(stats.availableConnections).toBe(0);
     expect(stats.activeCount).toBe(1);

@@ -21,7 +21,7 @@ describe('server/db.js wave19 zeno branch coverage', () => {
 
     const stats = setup.module.getPoolStats();
 
-    expect(stats.provider).toBe('neon');
+    expect(stats.provider).toBe('standard');
     expect(stats.maxConnections).toBe(2);
     expect(stats.totalCount).toBe(1);
     expect(stats.waitingCount).toBe(3);

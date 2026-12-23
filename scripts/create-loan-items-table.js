@@ -7,7 +7,7 @@
  */
 
 import { config } from 'dotenv';
-import { Pool } from '@neondatabase/serverless';
+import { Pool } from 'pg';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';

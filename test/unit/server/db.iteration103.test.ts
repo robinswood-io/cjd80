@@ -15,7 +15,7 @@ describe('server/db.js iteration103 getPoolStats neon branch', () => {
     });
 
     const stats = setup.module.getPoolStats();
-    expect(stats.provider).toBe('neon');
+    expect(stats.provider).toBe('standard');
     expect(stats.totalCount).toBe(7);
     expect(stats.idleCount).toBe(2);
     expect(stats.waitingCount).toBe(3);

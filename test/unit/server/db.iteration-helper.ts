@@ -81,22 +81,16 @@ type LoadParams = {
 const cjsRequire = createIsolatedRequire(import.meta.url);
 export const dbTestRequire = cjsRequire;
 const dbModulePath = cjsRequire.resolve('../../../server/db.ts');
-const neonModulePath = cjsRequire.resolve('@neondatabase/serverless');
 const pgModulePath = cjsRequire.resolve('pg');
-const drizzleNeonModulePath = cjsRequire.resolve('drizzle-orm/neon-serverless');
 const drizzlePgModulePath = cjsRequire.resolve('drizzle-orm/node-postgres');
-const wsModulePath = cjsRequire.resolve('ws');
 const schemaModulePath = cjsRequire.resolve('../../../shared/schema.ts');
 const loggerModulePath = cjsRequire.resolve('../../../server/lib/logger.ts');
 const resilienceModulePath = cjsRequire.resolve('../../../server/lib/db-resilience.ts');
 
 const injectedPaths = [
   dbModulePath,
-  neonModulePath,
   pgModulePath,
-  drizzleNeonModulePath,
   drizzlePgModulePath,
-  wsModulePath,
   schemaModulePath,
   loggerModulePath,
   resilienceModulePath,
@@ -145,13 +139,6 @@ export function loadDbJsModule(params: LoadParams): {
   const pgPools: MockPool[] = [];
   const signalHandlers = new Map<string, () => Promise<void>>();
 
-  class NeonPoolMock extends MockPool {
-    public constructor(options: PoolOptionsShape) {
-      super(options, stats);
-      neonPools.push(this);
-    }
-  }
-
   class PgPoolMock extends MockPool {
     public constructor(options: PoolOptionsShape) {
       super(options, stats);
@@ -183,11 +170,8 @@ export function loadDbJsModule(params: LoadParams): {
     (_config: { client: unknown; schema: unknown; logger: DrizzleLoggerShape }) => ({ mode: 'pg' }),
   );
 
-  setCjsMock(neonModulePath, { neonConfig: neonConfigRef, Pool: NeonPoolMock });
   setCjsMock(pgModulePath, { Pool: PgPoolMock });
-  setCjsMock(drizzleNeonModulePath, { drizzle: drizzleNeonMock });
   setCjsMock(drizzlePgModulePath, { drizzle: drizzlePgMock });
-  setCjsMock(wsModulePath, params.wsExports ?? { __esModule: true, default: { kind: 'ws' } });
   setCjsMock(schemaModulePath, params.schemaExports ?? {});
   setCjsMock(loggerModulePath, {
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },

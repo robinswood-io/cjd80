@@ -1,39 +1,99 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { Client } from 'minio';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { readdir, stat } from 'fs/promises';
+import { Readable } from 'node:stream';
+import { SeaweedS3WormClient, signS3Request } from '@robinswood/s3-worm';
 import { logger } from '../../../lib/logger';
 import { getErrorMessage, hasErrorCode } from '../../common/utils/error-utils';
 
+function encodeRfc3986(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*]/gu, (ch) =>
+    `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 @Injectable()
 export class MinIOService implements OnModuleInit {
-  private client: Client | null = null;
+  private client: SeaweedS3WormClient | null = null;
   private endpoint: string;
   private port: number;
   private externalPort: number;
   private useSSL: boolean;
   private accessKey: string;
   private secretKey: string;
+  private region: string;
   private bucketLoanItems: string;
   private bucketAssets: string;
   private initialized: boolean = false;
 
   constructor() {
-    this.endpoint = process.env['MINIO_ENDPOINT'] || 'localhost';
-    this.port = parseInt(process.env['MINIO_PORT'] || '9000', 10);
+    this.endpoint = process.env['S3_ENDPOINT'] || process.env['MINIO_ENDPOINT'] || '172.18.0.1';
+    this.port = parseInt(process.env['S3_PORT'] || process.env['MINIO_PORT'] || '8333', 10);
     this.externalPort = parseInt(process.env['MINIO_EXTERNAL_PORT'] || '9002', 10);
     this.useSSL = process.env['MINIO_USE_SSL'] === 'true';
-    this.accessKey = process.env['MINIO_ACCESS_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
-    this.secretKey = process.env['MINIO_SECRET_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
+    this.accessKey = process.env['S3_ACCESS_KEY_ID'] || process.env['MINIO_ACCESS_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
+    this.secretKey = process.env['S3_SECRET_ACCESS_KEY'] || process.env['MINIO_SECRET_ACCESS_KEY'] || (process.env.NODE_ENV === 'production' ? '' : 'minioadmin');
+    this.region = process.env['S3_REGION'] || 'eu-west-3';
     this.bucketLoanItems = process.env['MINIO_BUCKET_LOAN_ITEMS'] || 'loan-items';
     this.bucketAssets = process.env['MINIO_BUCKET_ASSETS'] || 'assets';
   }
 
+  private getBaseEndpointUrl(): string {
+    if (this.endpoint.includes('://')) {
+      return this.endpoint.replace(/\/+$/u, '');
+    }
+    const protocol = this.useSSL ? 'https' : 'http';
+    return `${protocol}://${this.endpoint}:${String(this.port)}`;
+  }
+
+  private buildObjectUrl(bucket: string, key?: string): URL {
+    const url = new URL(this.getBaseEndpointUrl());
+    const parts = key === undefined
+      ? [bucket]
+      : [bucket, ...key.replace(/^\/+/u, '').split('/')];
+    url.pathname = `/${parts.map((part) => encodeRfc3986(part)).join('/')}`;
+    url.search = '';
+    return url;
+  }
+
+  private async signedFetch(method: 'GET' | 'HEAD' | 'DELETE', url: URL): Promise<Response> {
+    const headers = signS3Request({
+      method,
+      url,
+      credentials: {
+        accessKeyId: this.accessKey,
+        secretAccessKey: this.secretKey,
+        region: this.region,
+      },
+    });
+    return fetch(url.toString(), {
+      method,
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+  }
+
+  private async listBucketNames(): Promise<string[]> {
+    const url = new URL(this.getBaseEndpointUrl());
+    url.pathname = '/';
+    url.search = '';
+    const res = await this.signedFetch('GET', url);
+    if (!res.ok) {
+      throw new Error(`S3 listBuckets failed HTTP ${String(res.status)}`);
+    }
+    const xml = await res.text();
+    const names: string[] = [];
+    for (const match of xml.matchAll(/<Name>([^<]+)<\/Name>/gu)) {
+      const name = match[1];
+      if (name) names.push(name);
+    }
+    return names;
+  }
+
   async onModuleInit() {
-    // Initialisation optionnelle non bloquante
     void this.initialize().catch((error: unknown) => {
-      logger.warn('MinIO initialization failed at module init, will retry on first use', { error });
+      logger.warn('S3 initialization failed at module init, will retry on first use', { error });
     });
   }
 
@@ -42,33 +102,31 @@ export class MinIOService implements OnModuleInit {
       return;
     }
     if (!this.accessKey || !this.secretKey) {
-      throw new Error('Identifiants MinIO absents');
+      throw new Error('Identifiants S3 absents');
     }
 
     try {
-      this.client = new Client({
-        endPoint: this.endpoint,
-        port: this.port,
-        useSSL: this.useSSL,
-        accessKey: this.accessKey,
-        secretKey: this.secretKey,
+      this.client = new SeaweedS3WormClient({
+        endpoint: this.getBaseEndpointUrl(),
+        accessKeyId: this.accessKey,
+        secretAccessKey: this.secretKey,
+        region: this.region,
       });
 
       try {
-        await this.client.listBuckets();
+        await this.listBucketNames();
       } catch (listError) {
-        logger.warn('MinIO connection test failed, will retry on first operation', { error: listError });
+        logger.warn('S3 connection test failed, will retry on first operation', { error: listError });
       }
 
       await this.ensureBuckets();
       this.initialized = true;
-      logger.info('MinIO service initialized', {
-        endpoint: this.endpoint,
-        port: this.port,
+      logger.info('SeaweedFS S3 service initialized (@robinswood/s3-worm)', {
+        endpoint: this.getBaseEndpointUrl(),
         buckets: [this.bucketLoanItems, this.bucketAssets],
       });
     } catch (error) {
-      logger.error('Failed to initialize MinIO service', { error });
+      logger.error('Failed to initialize SeaweedFS S3 service', { error });
       this.initialized = false;
       throw error;
     }
@@ -76,35 +134,16 @@ export class MinIOService implements OnModuleInit {
 
   async ensureBuckets(): Promise<void> {
     if (!this.client) {
-      throw new Error('MinIO client not initialized');
+      throw new Error('S3 client not initialized');
     }
 
     try {
       const buckets = [this.bucketLoanItems, this.bucketAssets];
-
       for (const bucket of buckets) {
-        const exists = await this.client.bucketExists(bucket);
-        if (!exists) {
-          await this.client.makeBucket(bucket, 'us-east-1');
-          await this.client.setBucketPolicy(
-            bucket,
-            JSON.stringify({
-              Version: '2012-10-17',
-              Statement: [
-                {
-                  Effect: 'Allow',
-                  Principal: { AWS: ['*'] },
-                  Action: ['s3:GetObject'],
-                  Resource: [`arn:aws:s3:::${bucket}/*`],
-                },
-              ],
-            })
-          );
-          logger.info('MinIO bucket created', { bucket });
-        }
+        await this.client.createBucket(bucket);
       }
     } catch (error) {
-      logger.error('Failed to ensure MinIO buckets', { error });
+      logger.error('Failed to ensure S3 buckets', { error });
       throw error;
     }
   }
@@ -113,28 +152,25 @@ export class MinIOService implements OnModuleInit {
     bucket: string,
     filename: string,
     buffer: Buffer,
-    mimetype: string
+    mimetype: string,
   ): Promise<void> {
     if (!this.client || !this.initialized) {
       await this.initialize();
     }
-
     if (!this.client) {
-      throw new Error('MinIO client not initialized');
+      throw new Error('S3 client not initialized');
     }
 
     try {
-      const bucketExists = await this.client.bucketExists(bucket);
-      if (!bucketExists) {
-        await this.ensureBuckets();
-      }
-
-      await this.client.putObject(bucket, filename, buffer, buffer.length, {
-        'Content-Type': mimetype,
+      await this.client.putObject({
+        bucket,
+        key: filename,
+        body: buffer,
+        contentType: mimetype,
       });
-      logger.debug('File uploaded to MinIO', { bucket, filename, size: buffer.length });
+      logger.debug('File uploaded to SeaweedFS S3', { bucket, filename, size: buffer.length });
     } catch (error) {
-      logger.error('Failed to upload file to MinIO', { bucket, filename, error });
+      logger.error('Failed to upload file to SeaweedFS S3', { bucket, filename, error });
       throw error;
     }
   }
@@ -143,17 +179,19 @@ export class MinIOService implements OnModuleInit {
     if (!this.client) {
       await this.initialize();
     }
-
     if (!this.client) {
-      throw new Error('MinIO client not initialized');
+      throw new Error('S3 client not initialized');
     }
 
     try {
-      await this.client.removeObject(bucket, filename);
-      logger.debug('File deleted from MinIO', { bucket, filename });
+      const res = await this.signedFetch('DELETE', this.buildObjectUrl(bucket, filename));
+      if (!res.ok && res.status !== 404) {
+        throw new Error(`S3 deleteFile(${bucket}/${filename}) failed HTTP ${String(res.status)}`);
+      }
+      logger.debug('File deleted from SeaweedFS S3', { bucket, filename });
     } catch (error) {
       if (!hasErrorCode(error, 'NoSuchKey')) {
-        logger.error('Failed to delete file from MinIO', { bucket, filename, error });
+        logger.error('Failed to delete file from SeaweedFS S3', { bucket, filename, error });
         throw error;
       }
     }
@@ -163,21 +201,23 @@ export class MinIOService implements OnModuleInit {
     if (!this.client || !this.initialized) {
       await this.initialize();
     }
-
     if (!this.client) {
-      throw new Error('MinIO client not initialized');
+      throw new Error('S3 client not initialized');
     }
 
     try {
-      const stream = await this.client.getObject(bucket, filename);
-      return stream;
+      const obj = await this.client.getObjectVerified({ bucket, key: filename });
+      return Readable.from([Buffer.from(obj.body)]);
     } catch (error) {
-      logger.error('Failed to get object stream from MinIO', { bucket, filename, error });
+      logger.error('Failed to get object stream from SeaweedFS S3', { bucket, filename, error });
       throw error;
     }
   }
 
   getFileUrl(bucket: string, filename: string): string {
+    if (this.endpoint.includes('://')) {
+      return `${this.getBaseEndpointUrl()}/${bucket}/${filename}`;
+    }
     const protocol = this.useSSL ? 'https' : 'http';
     const host = this.endpoint === 'minio' ? 'localhost' : this.endpoint;
     const port = this.endpoint === 'minio' ? this.externalPort : this.port;
@@ -205,22 +245,19 @@ export class MinIOService implements OnModuleInit {
       if (!this.client) {
         await this.initialize();
       }
-
       if (!this.client) {
         return {
           status: 'unhealthy',
           connected: false,
           buckets: [],
-          error: 'Client not initialized'
+          error: 'Client not initialized',
         };
       }
 
-      const buckets = await this.client.listBuckets();
-      const bucketNames = buckets.map((b: { name: string }) => b.name);
-      
+      const bucketNames = await this.listBucketNames();
       const requiredBuckets = [this.bucketLoanItems, this.bucketAssets];
       const missingBuckets = requiredBuckets.filter((b: string) => !bucketNames.includes(b));
-      
+
       if (missingBuckets.length > 0) {
         await this.ensureBuckets();
       }
@@ -228,15 +265,15 @@ export class MinIOService implements OnModuleInit {
       return {
         status: 'healthy',
         connected: true,
-        buckets: bucketNames
+        buckets: bucketNames,
       };
     } catch (error) {
-      logger.error('MinIO health check failed', { error });
+      logger.error('S3 health check failed', { error });
       return {
         status: 'unhealthy',
         connected: false,
         buckets: [],
-        error: getErrorMessage(error)
+        error: getErrorMessage(error),
       };
     }
   }
@@ -268,7 +305,6 @@ export class MinIOService implements OnModuleInit {
               const mimetype = this.getMimeType(ext || '');
               await this.uploadFile(this.bucketLoanItems, file, buffer, mimetype);
               results.loanItems.success++;
-
               if (deleteAfterMigration) {
                 await fs.unlink(filePath);
               }
@@ -297,7 +333,6 @@ export class MinIOService implements OnModuleInit {
               const mimetype = this.getMimeType(ext || '');
               await this.uploadFile(this.bucketAssets, file, buffer, mimetype);
               results.assets.success++;
-
               if (deleteAfterMigration) {
                 await fs.unlink(filePath);
               }
@@ -313,10 +348,10 @@ export class MinIOService implements OnModuleInit {
         }
       }
 
-      logger.info('MinIO migration completed', results);
+      logger.info('SeaweedFS S3 migration completed', results);
       return results;
     } catch (error) {
-      logger.error('Failed to migrate files to MinIO', { error });
+      logger.error('Failed to migrate files to SeaweedFS S3', { error });
       throw error;
     }
   }

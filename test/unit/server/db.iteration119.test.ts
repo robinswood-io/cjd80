@@ -16,7 +16,7 @@ describe('server/db.js iteration119 neon warning utilization branch', () => {
 
     const stats = setup.module.getPoolStats();
 
-    expect(stats.provider).toBe('neon');
+    expect(stats.provider).toBe('standard');
     expect(stats.utilization.status).toBe('warning');
     expect(stats.warning.breached).toBe(true);
     expect(stats.critical.breached).toBe(false);
