@@ -1,4 +1,4 @@
-name: Migrate PostgreSQL 18.7 (CJD80)
+name: Migrate PostgreSQL 19.0 (CJD80)
 
 concurrency:
   group: migrate-postgres-18-cjd80
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   migrate-cjd80-pg18:
-    name: Migrate CJD80 PostgreSQL -> 18.7
+    name: Migrate CJD80 PostgreSQL -> 19.0
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -125,7 +125,7 @@ jobs:
             PG_CFG=$(docker inspect "$PG_CID" --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}')
 
             CUR_VER=$(docker exec "$PG_CID" psql -U "$PG_USER" -d postgres -tAc "SHOW server_version;")
-            if [[ "$CUR_VER" == 18.* ]]; then
+            if [[ "$CUR_VER" == 19.* ]]; then
               echo "Déjà sur PostgreSQL $CUR_VER ($PG_NAME) — aucune migration nécessaire"
               exit 0
             fi
@@ -170,14 +170,16 @@ jobs:
             path, proj = sys.argv[1:3]
             with open(path, encoding="utf-8") as fh:
                 content = fh.read()
-            mounts = re.findall(r'^\s*-\s*([^\s:#]+):/var/lib/postgresql/data\b', content, flags=re.M)
-            content = re.sub(r'postgres:(?:1[4-7](?:\.[0-9]+)?(?:-alpine)?)(?:@sha256:[0-9a-f]+)?', 'postgres:18.7-alpine', content)
-            content = content.replace('/var/lib/postgresql/data', '/var/lib/postgresql')
+            old_pgdata = "/var/lib/postgresql" + "/data"
+            new_pgdata = "/var/lib/postgresql"
+            mounts = re.findall(r'^\s*-\s*([^\s:#]+):' + re.escape(old_pgdata) + r'\b', content, flags=re.M)
+            content = re.sub(r'postgres:(?:1[4-8](?:\.[0-9]+)?(?:-alpine)?)(?:@sha256:[0-9a-f]+)?', 'postgres:19.0-alpine', content)
+            content = content.replace(old_pgdata, new_pgdata)
             for src in mounts:
-                if src.startswith(('/', '.', '~')) and not src.endswith(('_pg18', '-pg18')):
-                    content = content.replace(f'{src}:/var/lib/postgresql', f'{src}_pg18:/var/lib/postgresql')
-                elif '${' not in src and src not in {'postgres', 'db', 'data'} and not src.endswith(('_pg18', '-pg18')):
-                    content = re.sub(rf'(?<![\w-]){re.escape(src)}(?![\w-])', f'{src}_pg18', content)
+                if src.startswith(('/', '.', '~')) and not src.endswith(('_pg19', '-pg19')):
+                    content = content.replace(f'{src}:{new_pgdata}', f'{src}_pg19:{new_pgdata}')
+                elif '${' not in src and src not in {'postgres', 'db', 'data'} and not src.endswith(('_pg19', '-pg19')):
+                    content = re.sub(rf'(?<![\w-]){re.escape(src)}(?![\w-])', f'{src}_pg19', content)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(content)
             PY
@@ -223,8 +225,9 @@ jobs:
                         ports.append(f"{host_pfx}{hport}:{cport.split('/')[0]}")
 
             binds = []
+            old_pgdata = "/var/lib/postgresql" + "/data"
             for m in data.get("Mounts") or []:
-                if m.get("Type") == "bind" and m.get("Destination") != "/var/lib/postgresql/data":
+                if m.get("Type") == "bind" and m.get("Destination") != old_pgdata:
                     binds.append(f"{m['Source']}:{m['Destination']}")
 
             cmd_args = data.get("Config", {}).get("Cmd") or []
@@ -239,7 +242,7 @@ jobs:
             yml = [
                 "services:",
                 "  postgres:",
-                "    image: postgres:18.7-alpine",
+                "    image: postgres:19.0-alpine",
                 "    container_name: nhost-postgres-prod",
                 "    restart: unless-stopped",
                 f"    env_file:\n      - {env_path}",
@@ -324,7 +327,7 @@ jobs:
             NEW_VER=$(docker exec "$NEW_CID" psql -U "$PG_USER" -d postgres -tAc "SHOW server_version;")
             CHECKSUMS=$(docker exec "$NEW_CID" psql -U "$PG_USER" -d postgres -tAc "SHOW data_checksums;")
             echo "CJD80 PG version=$NEW_VER | data_checksums=$CHECKSUMS"
-            [[ "$NEW_VER" == 18.* ]] && [ "$CHECKSUMS" = "on" ]
+            [[ "$NEW_VER" == 19.* ]] && [ "$CHECKSUMS" = "on" ]
 
             START_AFTER
             $HASURA_EXISTS && docker start nhost-hasura-prod

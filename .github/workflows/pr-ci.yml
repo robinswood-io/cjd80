@@ -53,23 +53,21 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
 
-      - name: Expose MinIO service port
-        run: echo "MINIO_PORT=${{ job.services.minio.ports[9000] }}" >> "$GITHUB_ENV"
-
-      - name: Start MinIO
+      - name: Start SeaweedFS S3 (Apache-2.0)
         run: |
-          docker rm -f komuno-ci-minio >/dev/null 2>&1 || true
-          docker run -d --rm --name komuno-ci-minio \
-            -e MINIO_ROOT_USER=ci-minio-access \
-            -e MINIO_ROOT_PASSWORD=ci-minio-secret-at-least-32-characters \
+          docker rm -f komuno-ci-seaweedfs >/dev/null 2>&1 || true
+          docker run -d --rm --name komuno-ci-seaweedfs \
             -p 127.0.0.1::9000 \
-            quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z server /data
-          echo "MINIO_PORT=$(docker port komuno-ci-minio 9000/tcp | sed 's/.*://')" >> "$GITHUB_ENV"
-          for attempt in $(seq 1 15); do
-            curl -fsS "http://127.0.0.1:$(docker port komuno-ci-minio 9000/tcp | sed 's/.*://')/minio/health/live" && exit 0
+            chrislusf/seaweedfs:latest \
+            server -dir=/data -s3 -s3.port=9000 -s3.allowEmptyFolder=true -master.volumeSizeLimitMB=512
+          S3_PORT="$(docker port komuno-ci-seaweedfs 9000/tcp | sed 's/.*://')"
+          echo "MINIO_PORT=${S3_PORT}" >> "$GITHUB_ENV"
+          echo "S3_ENDPOINT=http://127.0.0.1:${S3_PORT}" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 20); do
+            curl -fsS "http://127.0.0.1:${S3_PORT}/status" >/dev/null && exit 0
             sleep 1
           done
-          docker logs komuno-ci-minio
+          docker logs komuno-ci-seaweedfs
           exit 1
 
       - name: Setup Bun
@@ -118,9 +116,9 @@ jobs:
       - name: Build check
         run: bun run build
 
-      - name: Cleanup MinIO
+      - name: Cleanup SeaweedFS
         if: always()
-        run: docker rm -f komuno-ci-minio >/dev/null 2>&1 || true
+        run: docker rm -f komuno-ci-seaweedfs >/dev/null 2>&1 || true
 
       - name: CI Summary
         if: always()
