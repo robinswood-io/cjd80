@@ -189,14 +189,14 @@ echo "   Taille de l'image: $IMAGE_SIZE"
 echo ""
 echo "🗄️  Exécution des migrations de base de données..."
 
-echo "   Exécution de drizzle-kit push..."
+echo "   Exécution de drizzle-kit migrate..."
 # Exécuter les migrations dans un conteneur temporaire avec la nouvelle image
 docker run --rm \
     --env-file "$DEPLOY_DIR/.env" \
     --network proxy \
     --user root \
     "$IMAGE_NAME:$IMAGE_TAG" \
-    sh -c "cd /app && npx drizzle-kit push" || {
+    sh -c "cd /app && npx drizzle-kit migrate" || {
     echo "⚠️  Warning: Migration failed, continuing anyway (might be up to date)"
     echo "   Vérifiez les logs ci-dessus pour plus de détails"
 }

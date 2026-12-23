@@ -52,7 +52,7 @@ docker run --rm \
     --env-file "$DEPLOY_DIR/.env" \
     --network proxy \
     "$IMAGE_NAME:$IMAGE_TAG" \
-    sh -c "cd /app && npx drizzle-kit push" 2>&1 | tail -3 || echo "⚠️  Migrations: voir logs ci-dessus"
+    sh -c "cd /app && npx drizzle-kit migrate" 2>&1 | tail -3 || echo "⚠️  Migrations: voir logs ci-dessus"
 
 # 6. Démarrage
 echo "🚀 Démarrage de l'application..."

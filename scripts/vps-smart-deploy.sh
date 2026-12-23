@@ -192,7 +192,7 @@ docker run --rm \
     --network proxy \
     --user root \
     "$IMAGE_NAME:$IMAGE_TAG" \
-    sh -c "cd /app && npx drizzle-kit push" || {
+    sh -c "cd /app && npx drizzle-kit migrate" || {
     echo "⚠️  Warning: Migration failed, continuing anyway"
 }
 

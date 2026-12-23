@@ -104,14 +104,14 @@ fi
 
 # Exécuter les migrations dans un conteneur temporaire avec la nouvelle image
 # Note: drizzle.config.ts, shared/schema.ts et drizzle-kit sont maintenant dans l'image Docker
-echo "   Exécution de drizzle-kit push..."
+echo "   Exécution de drizzle-kit migrate..."
 # Utiliser root temporairement pour les migrations (nécessaire pour certaines opérations)
 docker run --rm \
     --env-file "$DEPLOY_DIR/.env" \
     --network proxy \
     --user root \
     "$DOCKER_IMAGE" \
-    sh -c "cd /app && npx drizzle-kit push" || {
+    sh -c "cd /app && npx drizzle-kit migrate" || {
     echo "⚠️  Warning: Migration failed, continuing anyway (might be up to date)"
     echo "   Vérifiez les logs ci-dessus pour plus de détails"
 }
