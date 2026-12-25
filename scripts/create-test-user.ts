@@ -9,9 +9,14 @@ import { admins } from '../shared/schema';
 import * as bcrypt from 'bcrypt';
 import { eq } from 'drizzle-orm';
 
+const testPassword = process.env['TEST_USER_PASSWORD'];
+if (!testPassword) {
+  throw new Error('TEST_USER_PASSWORD requis pour exécuter scripts/create-test-user.ts');
+}
+
 const TEST_USER = {
   email: 'admin@test.cjd80.fr',
-  password: 'TestCJD2024!',
+  password: testPassword,
   role: 'super_admin' as const,
   firstName: 'Admin',
   lastName: 'Test',
@@ -21,7 +26,7 @@ async function createTestUser() {
   try {
     console.log('🔐 Création utilisateur de test...');
     console.log(`Email: ${TEST_USER.email}`);
-    console.log(`Password: ${TEST_USER.password}`);
+    console.log('Password: [défini via TEST_USER_PASSWORD]');
     console.log('');
 
     // Vérifier si l'utilisateur existe déjà
@@ -75,7 +80,7 @@ async function createTestUser() {
     console.log('');
     console.log('🎯 Credentials de test:');
     console.log(`   Email: ${TEST_USER.email}`);
-    console.log(`   Password: ${TEST_USER.password}`);
+    console.log('   Password: [défini via TEST_USER_PASSWORD]');
     console.log('');
     console.log('⚠️  IMPORTANT: Changez ce mot de passe en production!');
 

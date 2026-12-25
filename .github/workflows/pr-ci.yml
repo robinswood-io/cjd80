@@ -29,7 +29,7 @@ jobs:
       MINIO_ENDPOINT: localhost
       MINIO_ACCESS_KEY: ci-minio-access
       MINIO_SECRET_KEY: ci-minio-secret-at-least-32-characters
-      SESSION_SECRET: ci-session-secret-at-least-32-characters
+      SESSION_SECRET: dummy-ci-session-secret-at-least-32-characters
     services:
       postgres:
         image: postgres:19.0-alpine

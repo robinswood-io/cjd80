@@ -37,24 +37,4 @@ ON CONFLICT (email) DO UPDATE SET
   is_active = true,
   updated_at = NOW();
 
-INSERT INTO password_reset_tokens (
-  email,
-  token,
-  expires_at,
-  created_at
-)
-SELECT
-  't.francois37@gmail.com',
-  '1d3dfce87a274cff41c759d684534504343e7a32ccf8398b20102f12a2927e84',
-  NOW() + INTERVAL '24 hours',
-  NOW()
-WHERE EXISTS (
-  SELECT 1 FROM admins WHERE email = 't.francois37@gmail.com'
-)
-AND EXISTS (
-  SELECT 1 FROM events WHERE id = '8c5cf9a1-e9cc-42dc-a4ed-5042216b0d57'
-)
-AND NOT EXISTS (
-  SELECT 1 FROM password_reset_tokens
-  WHERE token = '1d3dfce87a274cff41c759d684534504343e7a32ccf8398b20102f12a2927e84'
-);
+-- Historical one-shot password_reset_tokens insert redacted (R54; token expired).

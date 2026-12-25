@@ -43,7 +43,7 @@ export function parseStripeCredentials(secret: string | null | undefined): Strip
     try {
       parsed = schema.parse(JSON.parse(trimmed));
     } catch {
-      throw new BadRequestException('Secret Stripe JSON invalide: utilisez {"apiKey":"sk_/rk_...","webhookSigningSecret":"whsec_..."}.');
+      throw new BadRequestException('Secret Stripe JSON invalide: utilisez {"apiKey":"<sk_/rk_...>","webhookSigningSecret":"<whsec_...>"}.');
     }
     return {
       apiKey: ensureApiKey(parsed.apiKey),

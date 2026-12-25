@@ -70,11 +70,7 @@ cat ~/.ssh/github-deploy-cjd80
 
 Exemple de format :
 ```
------BEGIN OPENSSH PRIVATE KEY-----
-b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
-QyNTUxOQAAACB1234567890abcdefghijklmnopqrstuvwxyz...
-...plusieurs lignes...
------END OPENSSH PRIVATE KEY-----
+<SSH_PRIVATE_KEY_PEM_CONTENT>
 ```
 
 ⚠️ **Important** : Copiez EXACTEMENT tout, sans espace supplémentaire avant/après.
