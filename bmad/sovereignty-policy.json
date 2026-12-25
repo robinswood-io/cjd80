@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "project": "komuno",
+  "locations": [
+    {
+      "flow": "application_data",
+      "provider": "ovhcloud-fr",
+      "account": "komuno-cjd80-prod-db-seaweedfs",
+      "country": "FR",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/production-target.json",
+        "sha256": "d90307be0e0c13ffb16de0b01f6226efff23fbd1a2a26f8e454cc66020b3bf68"
+      }
+    },
+    {
+      "flow": "application_data",
+      "provider": "stripe",
+      "account": "komuno-stripe-integration",
+      "country": "UNVERIFIED_GLOBAL",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/quality-policy.json",
+        "sha256": "1b4455be415e7248ea7c30f27582a13a7bf7f6893be0779a99ef464685da6975"
+      }
+    },
+    {
+      "flow": "source_code",
+      "provider": "ovhcloud-dev",
+      "account": "komuno-dev-workspace",
+      "country": "FR",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/PROJECT-POLICY.md",
+        "sha256": "1b460da4b22f9545ef081057b2240a05c738a871fb232c9c850b96bc9ddc338a"
+      }
+    },
+    {
+      "flow": "source_code",
+      "provider": "github",
+      "account": "robinswood-io/komuno",
+      "country": "UNVERIFIED_GLOBAL",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/production-target.json",
+        "sha256": "d90307be0e0c13ffb16de0b01f6226efff23fbd1a2a26f8e454cc66020b3bf68"
+      }
+    },
+    {
+      "flow": "ai_prompts",
+      "provider": "openai",
+      "account": "komuno-openai-sdk",
+      "country": "UNVERIFIED_GLOBAL",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "package.json",
+        "sha256": "94fe2cfabc0ef65d4a529aba4fd3460dd7496173810bdf14e1badd70fa7464a3"
+      }
+    },
+    {
+      "flow": "logs",
+      "provider": "ovhcloud-fr",
+      "account": "komuno-docker-logs-fr",
+      "country": "FR",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/production-target.json",
+        "sha256": "d90307be0e0c13ffb16de0b01f6226efff23fbd1a2a26f8e454cc66020b3bf68"
+      }
+    },
+    {
+      "flow": "backups",
+      "provider": "ovhcloud-fr",
+      "account": "komuno-pg-backups-fr",
+      "country": "FR",
+      "starts_on": "2026-12-25",
+      "expires": "2027-03-17",
+      "evidence": {
+        "path": "bmad/production-target.json",
+        "sha256": "d90307be0e0c13ffb16de0b01f6226efff23fbd1a2a26f8e454cc66020b3bf68"
+      }
+    }
+  ],
+  "preauthorization": {
+    "status": "proposed",
+    "responsible_name": null,
+    "policy_id": null,
+    "starts_on": null,
+    "expires": null,
+    "user_approval": null,
+    "scopes": []
+  },
+  "exceptions": []
+}

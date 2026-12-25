@@ -11,6 +11,9 @@ on:
     # Nightly smoke against the isolated demo instance (03:30 UTC on weekdays).
     - cron: '30 3 * * 1-5'
 
+permissions:
+  contents: read
+
 concurrency:
   group: deep-ui-e2e-${{ github.event.inputs.base_url || 'demo' }}
   cancel-in-progress: false

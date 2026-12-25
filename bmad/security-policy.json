@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "project": "komuno",
+  "environment": "dev",
+  "owner": "Robinswood",
+  "controls_due": "2027-03-17",
+  "controls": {
+    "supply": {
+      "artifact": "bmad/quality-policy.json",
+      "sha256": "1b4455be415e7248ea7c30f27582a13a7bf7f6893be0779a99ef464685da6975",
+      "sbom": {
+        "path": "bmad/security/sbom-komuno.cdx.json",
+        "sha256": "e2815a9b951f495fed7ef24cdcba8a7d2d5a28104757990fea4474ae66f0231e"
+      },
+      "public_key": {
+        "path": "bmad/security/builder-ed25519.pub.pem",
+        "sha256": "8b650c1cccb62b353239db851a5ca7e455025c72903ccdb7c452d4abb984a110"
+      },
+      "provenance": {
+        "path": "bmad/security/provenance-komuno.dsse.json",
+        "sha256": "06cd70785c06049b9051c26a59f0fb647379d73ca21d145a180bbea8278a93c4"
+      },
+      "builder": "https://robinswood.io/builders/komuno-dev-local/v1"
+    }
+  },
+  "inventory": [
+    {
+      "id": "git-source",
+      "kind": "tls",
+      "owner": "Robinswood",
+      "data": "Sources Git du dépôt komuno",
+      "provider": "GitHub",
+      "implementation": "Git HTTPS / OpenSSL",
+      "version": "2.43.0 / 3.0.13",
+      "algorithm": "TLSv1.3 / X25519 (mesuré 2026-12-25 depuis DEV)",
+      "critical": true,
+      "protect_until": "2031-01-01",
+      "review_on": "2027-03-17",
+      "migration": "Suivre le support hybride X25519MLKEM768 chez GitHub et qualifier le client Git avant obligation.",
+      "phase": "observe",
+      "prefer_on": "2027-03-17",
+      "require_on": "2027-12-17",
+      "segments": [
+        {
+          "id": "dev-github-https",
+          "evidence": {
+            "path": "bmad/security/tls-dev-github-https.json",
+            "sha256": "a1cdc3f3576437d4adb0d03b149837ba836fe5067fd13337b14f0a1866eae5a5"
+          }
+        }
+      ]
+    },
+    {
+      "id": "prod-edge",
+      "kind": "tls",
+      "owner": "Robinswood",
+      "data": "PROD HTTPS (sonde externe depuis DEV)",
+      "provider": "OVHcloud FR",
+      "implementation": "HTTPS cjd80.fr (sonde Node TLS / OpenSSL 3.0.13)",
+      "version": "OpenSSL 3.0.13",
+      "algorithm": "TLSv1.3 / X25519 (mesuré 2026-12-25 depuis DEV ; cert défaut sur SNI inconnu)",
+      "critical": true,
+      "protect_until": "2031-01-01",
+      "review_on": "2027-03-17",
+      "migration": "Bascule Traefik/nginx vers groupe hybride X25519MLKEM768 (RFC 10024), tester refus classique, alerte et charge. Les segments internes post-proxy restent à mesurer.",
+      "phase": "observe",
+      "prefer_on": "2027-03-17",
+      "require_on": "2027-12-17",
+      "segments": [
+        {
+          "id": "edge-cjd80-fr-https",
+          "evidence": {
+            "path": "bmad/security/tls-edge-cjd80-fr-https.json",
+            "sha256": "fb4b6868432ceef24d3ffc0be5f88fe15d111bf2fa537564900136e663e2358a"
+          }
+        }
+      ]
+    },
+    {
+      "id": "storage-oltp",
+      "kind": "storage",
+      "owner": "Robinswood",
+      "data": "Base PostgreSQL 19 et objets SeaweedFS S3",
+      "provider": "OVHcloud FR",
+      "implementation": "PostgreSQL 19 / Drizzle / SeaweedFS / @robinswood/s3-worm",
+      "version": "19.0",
+      "algorithm": "Chiffrement au repos et restauration après rotation à prouver",
+      "critical": true,
+      "protect_until": "2031-01-01",
+      "review_on": "2027-03-17",
+      "migration": "Confirmer chiffrement authentifié AES-256-GCM des sauvegardes, séparation des clés et restauration vérifiée après rotation (contrôle backups)."
+    },
+    {
+      "id": "attestations",
+      "kind": "signature",
+      "owner": "Robinswood",
+      "data": "Provenance des artefacts (DSSE / SLSA v1)",
+      "provider": "Robinswood",
+      "implementation": "Bun node:crypto DSSE",
+      "version": "1.4.4",
+      "algorithm": "Ed25519",
+      "critical": true,
+      "protect_until": "2031-01-01",
+      "review_on": "2027-03-17",
+      "migration": "Évaluer la double signature parallèle ML-DSA / SLH-DSA, la distribution indépendante des clés publiques et le contrôle des anciennes signatures."
+    }
+  ]
+}

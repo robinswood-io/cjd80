@@ -10,6 +10,9 @@ on:
         required: false
         default: 'https://cjd80.fr,https://cjd-hdf.fr,https://saint-omer.cjd-hdf.fr'
 
+permissions:
+  contents: read
+
 jobs:
   release-drift:
     name: Compare production releases
